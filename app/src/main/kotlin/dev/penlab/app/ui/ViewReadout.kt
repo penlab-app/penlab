@@ -14,6 +14,7 @@ import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.widthIn
+import androidx.compose.foundation.layout.wrapContentSize
 import androidx.compose.foundation.selection.toggleable
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
@@ -188,6 +189,8 @@ private fun Chip(text: String, modifier: Modifier) {
         .then(modifier)
         .heightIn(min = PenLabSpacing.touchTarget)
         .widthIn(min = PenLabSpacing.touchTarget)
+        // Centre the text in the 48 dp chip; a bare Text draws at the top and left a band under it.
+        .wrapContentSize(Alignment.Center)
         .padding(horizontal = 14.dp, vertical = 10.dp),
   )
 }

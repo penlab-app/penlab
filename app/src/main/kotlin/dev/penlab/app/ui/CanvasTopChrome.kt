@@ -356,14 +356,13 @@ fun FileQuickMenuPopover(
 }
 
 /**
- * Anchored popover under [FileChromePill]'s `⋮` button: Export PDF, Share, Save to Google Drive,
+ * Anchored popover under [FileChromePill]'s `⋮` button: Export PDF (its save picker lists Drive too), Share,
  * Present mode, Settings, Bug / idea, plus any registered `SELECTION_EMPTY` plugin actions.
  */
 @Composable
 fun FileOptionsPopover(
   onExportPdf: () -> Unit,
   onShare: () -> Unit,
-  onSyncGoogleDrive: () -> Unit,
   onPresentMode: () -> Unit,
   onOpenSettings: () -> Unit,
   /** Null when no external display is connected: then the entry is hidden. */
@@ -388,7 +387,7 @@ fun FileOptionsPopover(
       PenLabMenuSectionTitle("Share this notebook")
       PenLabMenuItem(
         label = "Export PDF",
-        subtitle = "Every page, as one PDF file",
+        subtitle = "Every page as one PDF: Files, Drive, …",
         icon = PenLabIcons.Save,
         onClick = onExportPdf,
         iconWell = true,
@@ -397,12 +396,6 @@ fun FileOptionsPopover(
         label = "Share",
         icon = PenLabIcons.Export,
         onClick = onShare,
-        iconWell = true,
-      )
-      PenLabMenuItem(
-        label = "Save to Google Drive",
-        icon = PenLabIcons.CloudSync,
-        onClick = onSyncGoogleDrive,
         iconWell = true,
       )
       PenLabMenuSectionTitle("In class")

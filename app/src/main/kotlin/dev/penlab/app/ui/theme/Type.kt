@@ -6,6 +6,7 @@ import androidx.compose.ui.text.font.Font
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontVariation
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.LineHeightStyle
 import androidx.compose.ui.unit.em
 import androidx.compose.ui.unit.sp
 import dev.penlab.app.R
@@ -32,7 +33,7 @@ val TitleFont =
 
 private val base = Typography()
 
-val PenLabTypography =
+private val PenLabTypographyRaw =
   Typography(
     displaySmall =
       base.displaySmall.copy(
@@ -125,6 +126,36 @@ val PenLabTypography =
         letterSpacing = 0.2.sp,
       ),
   )
+
+/**
+ * Every style centres its glyphs in the line box, as Material's own defaults do. The label styles
+ * above are built from scratch and had no line-height style, so a number in a 48 dp chip sat
+ * high with an empty band under it (Akram, 28 Nov: "a chin to each number").
+ */
+private val Centered = LineHeightStyle(alignment = LineHeightStyle.Alignment.Center, trim = LineHeightStyle.Trim.None)
+
+private fun TextStyle.centered() = copy(lineHeightStyle = Centered)
+
+val PenLabTypography: Typography =
+  PenLabTypographyRaw.run {
+    Typography(
+      displayLarge = displayLarge.centered(),
+      displayMedium = displayMedium.centered(),
+      displaySmall = displaySmall.centered(),
+      headlineLarge = headlineLarge.centered(),
+      headlineMedium = headlineMedium.centered(),
+      headlineSmall = headlineSmall.centered(),
+      titleLarge = titleLarge.centered(),
+      titleMedium = titleMedium.centered(),
+      titleSmall = titleSmall.centered(),
+      bodyLarge = bodyLarge.centered(),
+      bodyMedium = bodyMedium.centered(),
+      bodySmall = bodySmall.centered(),
+      labelLarge = labelLarge.centered(),
+      labelMedium = labelMedium.centered(),
+      labelSmall = labelSmall.centered(),
+    )
+  }
 
 /** Alias preserved for existing references. */
 val Typography: Typography = PenLabTypography

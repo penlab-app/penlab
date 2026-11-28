@@ -1,5 +1,8 @@
 package dev.penlab.app.ui
 
+import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.selection.toggleable
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.animateColorAsState
 import androidx.compose.foundation.background
@@ -104,6 +107,8 @@ fun SettingsSheet(
   onPluginRetry: (packageName: String) -> Unit = {},
   /** Picks a plugin's .apk from the device's files and hands it to Android's installer (null hides the row). */
   onInstallPlugin: (() -> Unit)? = null,
+  /** Opens Android's uninstall prompt for a plugin app (null hides the button). */
+  onUninstallPlugin: ((String) -> Unit)? = null,
   /** This build's version, shown in Updates ("1.0.81 (9496cd9)"). */
   appVersion: String = "",
   /** What the last update check found (null before any check). */
@@ -502,35 +507,11 @@ fun SettingsSheet(
             )
           } else {
             for (row in pluginRows) {
-              // What it adds first; package, certificate and permissions one tap away (Details).
-              var showDetails by remember(row.packageName) { mutableStateOf(false) }
-              PenLabSwitchRow(
-                label = row.name,
-                subtitle = pluginSummary(row),
-                checked = row.switchOn,
-                enabled = row.switchEnabled,
+              PluginSettingsRow(
+                row = row,
                 onCheckedChange = { on -> if (!onPluginEnabled(row.packageName, on)) consentFor = row },
-                horizontalPadding = 0.dp,
+                onUninstall = onUninstallPlugin?.let { u -> { u(row.packageName) } },
               )
-              TextButton(
-                onClick = { showDetails = !showDetails },
-                contentPadding = PaddingValues(horizontal = 0.dp),
-                modifier = Modifier.heightIn(min = PenLabSpacing.touchTarget),
-              ) {
-                Text(
-                  if (showDetails) "Hide details" else "Details",
-                  color = scheme.primary,
-                  style = MaterialTheme.typography.labelLarge,
-                )
-              }
-              if (showDetails) {
-                Text(
-                  text = pluginSubtitle(row),
-                  color = scheme.onSurfaceVariant,
-                  style = MaterialTheme.typography.bodySmall,
-                  modifier = Modifier.padding(bottom = PenLabSpacing.sm),
-                )
-              }
               if (row.canRetry) {
                 TextButton(
                   onClick = { onPluginRetry(row.packageName) },
@@ -633,6 +614,82 @@ fun SettingsSheet(
         color = scheme.onSurface,
         style = MaterialTheme.typography.bodyMedium,
       )
+    }
+  }
+}
+
+/**
+ * One installed plugin in Settings, laid out like the other rows (icon column, label, summary)
+ * with its switch. "Details" opens the technical lines and, there, the Uninstall button: the
+ * destructive action is one deliberate step away instead of a red word on every row.
+ */
+@Composable
+private fun PluginSettingsRow(row: PluginRow, onCheckedChange: (Boolean) -> Unit, onUninstall: (() -> Unit)?) {
+  val scheme = MaterialTheme.colorScheme
+  var showDetails by remember(row.packageName) { mutableStateOf(false) }
+  val textStart = PenLabLayout.iconMedium + PenLabSpacing.md
+  Column(Modifier.fillMaxWidth().padding(vertical = PenLabSpacing.xs)) {
+    Row(
+      modifier =
+        Modifier
+          .fillMaxWidth()
+          .heightIn(min = PenLabSpacing.touchTarget)
+          .clip(PenLabShapes.small)
+          .toggleable(value = row.switchOn, enabled = row.switchEnabled, role = Role.Switch, onValueChange = onCheckedChange)
+          .padding(vertical = PenLabSpacing.sm),
+      verticalAlignment = Alignment.CenterVertically,
+    ) {
+      Icon(
+        PenLabIcons.Plugin,
+        contentDescription = null,
+        tint = scheme.onSurfaceVariant,
+        modifier = Modifier.size(PenLabLayout.iconMedium),
+      )
+      Spacer(Modifier.width(PenLabSpacing.md))
+      Column(Modifier.weight(1f).padding(end = PenLabSpacing.md), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+        Text(row.name, color = scheme.onSurface, style = MaterialTheme.typography.labelLarge)
+        Text(pluginSummary(row), color = scheme.onSurfaceVariant, style = MaterialTheme.typography.bodySmall)
+      }
+      Switch(checked = row.switchOn, onCheckedChange = null, enabled = row.switchEnabled, colors = penLabSwitchColors())
+    }
+    Row(
+      modifier =
+        Modifier
+          .padding(start = textStart - PenLabSpacing.sm)
+          .heightIn(min = PenLabSpacing.touchTarget)
+          .clip(PenLabShapes.small)
+          .clickable(role = Role.Button) { showDetails = !showDetails }
+          .padding(horizontal = PenLabSpacing.sm),
+      verticalAlignment = Alignment.CenterVertically,
+    ) {
+      Text("Details", color = scheme.primary, style = MaterialTheme.typography.labelLarge)
+      Spacer(Modifier.width(PenLabSpacing.xs))
+      Icon(
+        if (showDetails) PenLabIcons.ChevronUp else PenLabIcons.ChevronDown,
+        contentDescription = null,
+        tint = scheme.primary,
+        modifier = Modifier.size(PenLabLayout.iconSmall),
+      )
+    }
+    AnimatedVisibility(visible = showDetails) {
+      Column(
+        Modifier.padding(start = textStart, bottom = PenLabSpacing.sm),
+        verticalArrangement = Arrangement.spacedBy(PenLabSpacing.md),
+      ) {
+        Text(pluginSubtitle(row), color = scheme.onSurfaceVariant, style = MaterialTheme.typography.bodySmall)
+        if (onUninstall != null) {
+          OutlinedButton(
+            onClick = onUninstall,
+            shape = PenLabShapes.pill,
+            border = BorderStroke(PenLabLayout.hairline, scheme.error.copy(alpha = 0.5f)),
+            contentPadding = PaddingValues(horizontal = PenLabSpacing.lg, vertical = PenLabSpacing.sm),
+          ) {
+            Icon(PenLabIcons.Delete, contentDescription = null, tint = scheme.error, modifier = Modifier.size(PenLabLayout.iconSmall))
+            Spacer(Modifier.width(PenLabSpacing.sm))
+            Text("Uninstall ${row.name}", color = scheme.error, style = MaterialTheme.typography.labelLarge)
+          }
+        }
+      }
     }
   }
 }

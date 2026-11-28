@@ -618,6 +618,8 @@ class MainActivity : ComponentActivity() {
             onPluginConsent = externalPlugins::accept,
             onPluginRetry = externalPlugins::retry,
             onInstallPlugin = { pluginApkPicker.launch(arrayOf("application/vnd.android.package-archive", "application/octet-stream")) },
+            // A plugin is its own app: Android asks to confirm; the list rescans in onResume.
+            onUninstallPlugin = { pkg -> runCatching { startActivity(android.content.Intent(android.content.Intent.ACTION_DELETE, android.net.Uri.parse("package:$pkg"))) } },
             appVersion = appVersionName,
             updateStatus = updateStatus,
             onCheckUpdates = ::checkForUpdates,
@@ -3130,10 +3132,6 @@ private fun NoteScreen(
             onShare = {
               closeOverlays(topBarToo = true)
               onShare()
-            },
-            onSyncGoogleDrive = {
-              closeOverlays(topBarToo = true)
-              onExport()
             },
             onPresentMode = {
               enterPresent()

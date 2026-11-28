@@ -238,7 +238,8 @@ fun PenLabPluginGroup(
     modifier =
       modifier
         .fillMaxWidth()
-        .padding(vertical = PenLabSpacing.xs)
+        // Space above only: below, the menu's own padding is the gap, the same as at the sides.
+        .padding(top = PenLabSpacing.xs)
         .clip(PenLabShapes.medium)
         .background(PenLabComponentTokens.chipIdleBg)
         // No side padding: the rows inside keep their own, so their icons line up with the rows above.

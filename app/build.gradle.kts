@@ -14,6 +14,15 @@ val penlabKeyProps = Properties().apply {
   if (f.exists()) f.inputStream().use { load(it) }
 }
 
+// Version from git, so every build is distinguishable (bug reports carry it) and only goes up (the
+// in-app updater compares versionCode). versionCode = commits on this branch; versionName adds the hash.
+// Without git (a source zip) it falls back to 1 / "dev". Installing an OLDER branch over a newer one now
+// needs `adb install -r -d`.
+fun git(vararg args: String): String? =
+  providers.exec { commandLine("git", *args); isIgnoreExitValue = true }.standardOutput.asText.orNull?.trim()?.takeIf { it.isNotEmpty() }
+val gitCount = git("rev-list", "--count", "HEAD")?.toIntOrNull() ?: 1
+val gitHash = git("rev-parse", "--short", "HEAD") ?: "dev"
+
 android {
   namespace = "dev.penlab.app"
   compileSdk = 36
@@ -21,8 +30,8 @@ android {
     applicationId = "dev.penlab.app"
     minSdk = 30
     targetSdk = 36
-    versionCode = 1
-    versionName = "1.0"
+    versionCode = gitCount
+    versionName = "1.0.$gitCount ($gitHash)"
     // Optional single-ABI filter (e.g. -Ppenlab.abi=arm64-v8a) for compact wireless deploys
     // without AGP's android:testOnly flag; normal builds stay universal.
     providers.gradleProperty("penlab.abi").orNull?.takeIf { it.isNotBlank() }?.let { abi ->

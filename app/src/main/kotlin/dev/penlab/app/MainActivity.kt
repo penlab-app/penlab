@@ -390,6 +390,72 @@ class MainActivity : ComponentActivity() {
   /** Where the bug/idea form was opened from, or null when it is closed. */
   private var reportingFrom by mutableStateOf<String?>(null)
 
+  // ---- Updates and plugin APKs (update/Updates.kt) ----
+  /** What the last update check or download said, shown under "Check for updates". */
+  private var updateStatus by mutableStateOf<String?>(null)
+  /** A newer release found by the last check, waiting for "Install the update". */
+  private var newerRelease by mutableStateOf<dev.penlab.app.update.Updates.Release?>(null)
+  private val appVersionName: String by lazy { runCatching { packageManager.getPackageInfo(packageName, 0).versionName }.getOrNull() ?: "?" }
+  private val appVersionCode: Long by lazy { runCatching { packageManager.getPackageInfo(packageName, 0).longVersionCode }.getOrDefault(0L) }
+
+  private fun checkForUpdates() {
+    updateStatus = "Checking…"
+    newerRelease = null
+    Thread {
+      val result = runCatching { dev.penlab.app.update.Updates.fetchLatest() }
+      runOnUiThread {
+        val release = result.getOrNull()
+        updateStatus = when {
+          result.isFailure -> "Couldn't check (no internet?). PenLab $appVersionName"
+          release == null -> "No updates published yet. PenLab $appVersionName"
+          release.versionCode > appVersionCode -> "${release.tag} is available (you have $appVersionName)".also { newerRelease = release }
+          else -> "Up to date: PenLab $appVersionName"
+        }
+      }
+    }.start()
+  }
+
+  private fun installUpdate() {
+    val release = newerRelease ?: return
+    updateStatus = "Downloading ${release.tag}…"
+    Thread {
+      val apk = java.io.File(dev.penlab.app.update.Updates.apkDir(this), "penlab-${release.versionCode}.apk")
+      val ok = runCatching {
+        if (!apk.exists()) dev.penlab.app.update.Updates.download(release.apkUrl, apk) { p -> runOnUiThread { updateStatus = "Downloading ${release.tag}… ${(p * 100).toInt()}%" } }
+      }.isSuccess
+      runOnUiThread {
+        if (!ok) {
+          updateStatus = "Download failed. Try again."
+          return@runOnUiThread
+        }
+        save() // the installer stops PenLab: keep the open page first
+        updateStatus =
+          if (dev.penlab.app.update.Updates.install(this, apk)) "Installing ${release.tag}…"
+          else "Allow “Install unknown apps” for PenLab, then come back: the install continues.".also { apkAwaitingPermission = apk }
+      }
+    }.start()
+  }
+
+  /** An APK whose install is waiting for "Install unknown apps" to be allowed (continued in onResume). */
+  private var apkAwaitingPermission: java.io.File? = null
+
+  /** "Install a plugin from a file": the picked .apk is copied to cache/apks and handed to Android's installer. */
+  private val pluginApkPicker = registerForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
+    if (uri == null) return@registerForActivityResult
+    io.execute {
+      val apk = java.io.File(dev.penlab.app.update.Updates.apkDir(this), "plugin.apk")
+      val copied = runCatching { contentResolver.openInputStream(uri)!!.use { input -> apk.outputStream().use { input.copyTo(it) } } }.isSuccess
+      runOnUiThread {
+        if (!copied) {
+          android.widget.Toast.makeText(this, "Couldn't read that file.", android.widget.Toast.LENGTH_SHORT).show()
+        } else if (!dev.penlab.app.update.Updates.install(this, apk)) {
+          apkAwaitingPermission = apk
+          android.widget.Toast.makeText(this, "Allow “Install unknown apps” for PenLab, then come back: the install continues.", android.widget.Toast.LENGTH_LONG).show()
+        }
+      }
+    }
+  }
+
   /** Shown when an export finishes or fails. */
   private var exportMessage by mutableStateOf<String?>(null)
 
@@ -543,6 +609,11 @@ class MainActivity : ComponentActivity() {
             onPluginEnabled = externalPlugins::setEnabled,
             onPluginConsent = externalPlugins::accept,
             onPluginRetry = externalPlugins::retry,
+            onInstallPlugin = { pluginApkPicker.launch(arrayOf("application/vnd.android.package-archive", "application/octet-stream")) },
+            appVersion = appVersionName,
+            updateStatus = updateStatus,
+            onCheckUpdates = ::checkForUpdates,
+            onInstallUpdate = if (newerRelease != null) ::installUpdate else null,
             // The guide lives on the library screen, so it is only offered there.
             onWelcomeGuide = if (open == null) ({ settingsOpen = false; welcomeRequested = true }) else null,
             onReport = {
@@ -905,6 +976,12 @@ class MainActivity : ComponentActivity() {
     Motion.refreshSystem(this)
     checkStorage()
     externalPlugins.rescan()
+    // Back from "Install unknown apps": carry on with the APK that was waiting for it.
+    val waiting = apkAwaitingPermission
+    if (waiting != null && packageManager.canRequestPackageInstalls()) {
+      apkAwaitingPermission = null
+      if (waiting.exists()) dev.penlab.app.update.Updates.install(this, waiting)
+    }
   }
 
   /**

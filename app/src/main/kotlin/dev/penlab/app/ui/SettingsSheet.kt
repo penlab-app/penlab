@@ -102,6 +102,16 @@ fun SettingsSheet(
   onPluginConsent: (packageName: String) -> Unit = {},
   /** "Try again" on a plugin that crashed this session. */
   onPluginRetry: (packageName: String) -> Unit = {},
+  /** Picks a plugin's .apk from the device's files and hands it to Android's installer (null hides the row). */
+  onInstallPlugin: (() -> Unit)? = null,
+  /** This build's version, shown in Updates ("1.0.81 (9496cd9)"). */
+  appVersion: String = "",
+  /** What the last update check found (null before any check). */
+  updateStatus: String? = null,
+  /** Checks GitHub for a newer PenLab (null hides the Updates section). */
+  onCheckUpdates: (() -> Unit)? = null,
+  /** Shown once a newer version is found: downloads and installs it. */
+  onInstallUpdate: (() -> Unit)? = null,
 ) {
   val scheme = MaterialTheme.colorScheme
   val extended = LocalPenLabColors.current
@@ -495,6 +505,32 @@ fun SettingsSheet(
                 }
               }
             }
+          }
+
+          if (onInstallPlugin != null) {
+            PenLabMenuItem(
+              label = "Install a plugin from a file",
+              subtitle = "Pick a plugin's .apk (from WhatsApp, Drive, Downloads). Android asks before installing.",
+              icon = PenLabIcons.Plus,
+              horizontalPadding = 0.dp,
+              showChevron = true,
+              onClick = onInstallPlugin,
+            )
+          }
+
+          // ---- Updates ----
+          if (onCheckUpdates != null) {
+            Spacer(Modifier.height(PenLabSpacing.xl))
+            HorizontalDivider(color = scheme.outlineVariant, thickness = 1.dp)
+            PenLabSectionHeader(title = "Updates", topPadding = PenLabSpacing.lg, bottomPadding = PenLabSpacing.sm)
+            PenLabMenuItem(
+              label = if (onInstallUpdate != null) "Install the update" else "Check for updates",
+              subtitle = updateStatus ?: "PenLab $appVersion",
+              icon = PenLabIcons.CloudSync,
+              horizontalPadding = 0.dp,
+              showChevron = true,
+              onClick = onInstallUpdate ?: onCheckUpdates,
+            )
           }
 
           // ---- Help & feedback ----

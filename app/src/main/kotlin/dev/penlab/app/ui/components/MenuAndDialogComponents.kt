@@ -13,6 +13,7 @@ import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.RowScope
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
@@ -52,6 +53,7 @@ import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.selected
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
@@ -86,6 +88,8 @@ fun PenLabMenuItem(
   trailingContent: (@Composable () -> Unit)? = null,
   /** Side padding; 0 where the row sits in a column whose labels start at the edge (Settings). */
   horizontalPadding: Dp = PenLabSpacing.md,
+  /** Popover menus: the icon sits in an accent-tinted well (see [PenLabIconWell]). */
+  iconWell: Boolean = false,
 ) {
   val scheme = MaterialTheme.colorScheme
   val primaryTint =
@@ -111,7 +115,23 @@ fun PenLabMenuItem(
         .padding(horizontal = horizontalPadding, vertical = PenLabSpacing.sm),
     verticalAlignment = Alignment.CenterVertically,
   ) {
-    if (icon != null) {
+    if (icon != null && iconWell) {
+      val wellTint =
+        when {
+          !enabled -> PenLabComponentTokens.toolIconDisabled
+          destructive -> scheme.error
+          else -> scheme.primary
+        }
+      PenLabIconWell(tint = wellTint) {
+        Icon(
+          imageVector = icon,
+          contentDescription = null,
+          tint = wellTint,
+          modifier = Modifier.size(PenLabLayout.iconCompact),
+        )
+      }
+      Spacer(Modifier.width(PenLabSpacing.md))
+    } else if (icon != null) {
       Icon(
         imageVector = icon,
         contentDescription = null,
@@ -160,6 +180,143 @@ fun PenLabMenuItem(
         modifier = Modifier.size(PenLabLayout.iconCompact),
       )
     }
+  }
+}
+
+/**
+ * The accent-tinted square behind a menu icon, the same device as the icon wells on the accent
+ * cards. In a column of rows it gives the eye a place to start each row; [tint] is the accent, or
+ * the error colour for a destructive row.
+ */
+@Composable
+fun PenLabIconWell(
+  tint: Color,
+  modifier: Modifier = Modifier,
+  content: @Composable () -> Unit,
+) {
+  Box(
+    modifier =
+      modifier
+        .size(PenLabLayout.menuIconWell)
+        .clip(PenLabShapes.small)
+        .background(tint.copy(alpha = 0.14f)),
+    contentAlignment = Alignment.Center,
+  ) {
+    content()
+  }
+}
+
+/** A group title inside a popover menu ("Share this notebook", "In class"): firmer than a hint. */
+@Composable
+fun PenLabMenuSectionTitle(text: String, modifier: Modifier = Modifier) {
+  Text(
+    text = text,
+    color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.75f),
+    style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.SemiBold),
+    modifier =
+      modifier.padding(
+        start = PenLabSpacing.md,
+        end = PenLabSpacing.md,
+        top = PenLabSpacing.sm,
+        bottom = PenLabSpacing.xs,
+      ),
+  )
+}
+
+/**
+ * One plugin's actions in their own card, headed by the plugin's name and a "Plugin" tag, so a
+ * reader can tell what PenLab does from what an installed add-on does.
+ */
+@Composable
+fun PenLabPluginGroup(
+  name: String,
+  modifier: Modifier = Modifier,
+  content: @Composable ColumnScope.() -> Unit,
+) {
+  val scheme = MaterialTheme.colorScheme
+  Column(
+    modifier =
+      modifier
+        .fillMaxWidth()
+        .padding(vertical = PenLabSpacing.xs)
+        .clip(PenLabShapes.medium)
+        .background(PenLabComponentTokens.chipIdleBg)
+        .padding(PenLabSpacing.xs),
+    verticalArrangement = Arrangement.spacedBy(2.dp),
+  ) {
+    Row(
+      modifier =
+        Modifier
+          .fillMaxWidth()
+          .padding(start = PenLabSpacing.sm, end = PenLabSpacing.sm, top = PenLabSpacing.xs),
+      verticalAlignment = Alignment.CenterVertically,
+    ) {
+      Text(
+        text = name,
+        color = scheme.onSurfaceVariant,
+        style = MaterialTheme.typography.labelMedium,
+        maxLines = 1,
+        overflow = TextOverflow.Ellipsis,
+        modifier = Modifier.weight(1f),
+      )
+      Spacer(Modifier.width(PenLabSpacing.sm))
+      Text(
+        text = "Plugin",
+        color = scheme.onSurfaceVariant,
+        style = MaterialTheme.typography.labelSmall,
+        modifier =
+          Modifier
+            .clip(PenLabShapes.pill)
+            .background(scheme.surfaceContainerHigh)
+            .padding(horizontal = PenLabSpacing.sm, vertical = 2.dp),
+      )
+    }
+    content()
+  }
+}
+
+/**
+ * A row of large tap targets at the top of a menu, like the pen-type tiles: for the two or three
+ * things done all the time (Insert: PDF, image, text).
+ */
+@Composable
+fun PenLabMenuTiles(modifier: Modifier = Modifier, content: @Composable RowScope.() -> Unit) {
+  Row(
+    modifier = modifier.fillMaxWidth().padding(horizontal = PenLabSpacing.xs, vertical = PenLabSpacing.xs),
+    horizontalArrangement = Arrangement.spacedBy(6.dp),
+    content = content,
+  )
+}
+
+@Composable
+fun RowScope.PenLabMenuTile(label: String, icon: ImageVector, onClick: () -> Unit) {
+  val scheme = MaterialTheme.colorScheme
+  Column(
+    modifier =
+      Modifier
+        .weight(1f)
+        .heightIn(min = 72.dp)
+        .clip(PenLabShapes.medium)
+        .background(PenLabComponentTokens.chipIdleBg)
+        .clickable(role = Role.Button, onClick = onClick)
+        .padding(horizontal = PenLabSpacing.xs, vertical = PenLabSpacing.md),
+    horizontalAlignment = Alignment.CenterHorizontally,
+    verticalArrangement = Arrangement.spacedBy(6.dp, Alignment.CenterVertically),
+  ) {
+    Icon(
+      imageVector = icon,
+      contentDescription = null,
+      tint = scheme.primary,
+      modifier = Modifier.size(PenLabLayout.iconDefault),
+    )
+    Text(
+      text = label,
+      color = scheme.onSurface,
+      style = MaterialTheme.typography.labelMedium,
+      maxLines = 1,
+      overflow = TextOverflow.Ellipsis,
+      textAlign = TextAlign.Center,
+    )
   }
 }
 

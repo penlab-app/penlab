@@ -488,14 +488,35 @@ fun SettingsSheet(
             )
           } else {
             for (row in pluginRows) {
+              // What it adds first; package, certificate and permissions one tap away (Details).
+              var showDetails by remember(row.packageName) { mutableStateOf(false) }
               PenLabSwitchRow(
-                label = if (row.trusted) "${row.name} · Trusted" else row.name,
-                subtitle = pluginSubtitle(row),
+                label = row.name,
+                subtitle = pluginSummary(row),
                 checked = row.switchOn,
                 enabled = row.switchEnabled,
                 onCheckedChange = { on -> if (!onPluginEnabled(row.packageName, on)) consentFor = row },
                 horizontalPadding = 0.dp,
               )
+              TextButton(
+                onClick = { showDetails = !showDetails },
+                contentPadding = PaddingValues(horizontal = 0.dp),
+                modifier = Modifier.heightIn(min = PenLabSpacing.touchTarget),
+              ) {
+                Text(
+                  if (showDetails) "Hide details" else "Details",
+                  color = scheme.primary,
+                  style = MaterialTheme.typography.labelLarge,
+                )
+              }
+              if (showDetails) {
+                Text(
+                  text = pluginSubtitle(row),
+                  color = scheme.onSurfaceVariant,
+                  style = MaterialTheme.typography.bodySmall,
+                  modifier = Modifier.padding(bottom = PenLabSpacing.sm),
+                )
+              }
               if (row.canRetry) {
                 TextButton(
                   onClick = { onPluginRetry(row.packageName) },
@@ -602,7 +623,20 @@ fun SettingsSheet(
   }
 }
 
-/** The lines under a plugin's switch in Settings. */
+/**
+ * The short line under a plugin's name: a problem if there is one, else what it adds to PenLab
+ * and whether it is PenLab's own. The technical lines are in [pluginSubtitle], behind Details.
+ */
+internal fun pluginSummary(row: PluginRow): String {
+  row.problem?.let { return "Cannot be used: $it" }
+  if (row.switchedOff) return "Stopped working: off until PenLab restarts"
+  val adds = row.capabilities.map { it.substringBefore(" · ") }.distinct()
+  val what = if (adds.isEmpty()) null else "Adds " + adds.joinToString(", ")
+  val trust = if (row.trusted) "Trusted" else "Not verified: from another developer"
+  return listOfNotNull(what, trust).joinToString(" · ")
+}
+
+/** The technical lines behind a plugin's Details in Settings. */
 internal fun pluginSubtitle(row: PluginRow): String =
   buildList {
     add(row.problem?.let { "Cannot be used: $it" } ?: if (row.trusted) "Signed with PenLab's own certificate" else "Not verified: from another developer")

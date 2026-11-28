@@ -80,6 +80,11 @@ import dev.penlab.app.ink.PenStyle
 import dev.penlab.app.ui.components.PenLabChromePill
 import dev.penlab.app.ui.components.PenLabIconButton
 import dev.penlab.app.ui.components.PenLabMenuItem
+import dev.penlab.app.ui.components.PenLabIconWell
+import dev.penlab.app.ui.components.PenLabMenuSectionTitle
+import dev.penlab.app.ui.components.PenLabMenuTile
+import dev.penlab.app.ui.components.PenLabMenuTiles
+import dev.penlab.app.ui.components.PenLabPluginGroup
 import dev.penlab.app.ui.components.PenLabPopoverSurface
 import dev.penlab.app.ui.components.PenLabSegmentedControl
 import dev.penlab.app.ui.components.PenLabSliderRow
@@ -631,60 +636,20 @@ fun MoreToolsPanel(
       modifier = Modifier.fillMaxWidth().verticalScroll(rememberScrollState()),
       verticalArrangement = Arrangement.spacedBy(2.dp),
     ) {
-      Text(
-        text = "Insert",
-        color = scheme.onSurfaceVariant,
-        style = MaterialTheme.typography.labelMedium,
-        modifier = Modifier.padding(horizontal = PenLabSpacing.md, vertical = PenLabSpacing.xs),
-      )
-      PenLabMenuItem(label = "Add from PDF", icon = PenLabIcons.Pdf, onClick = onAddFromPdf)
-      PenLabMenuItem(label = "Add image", icon = PenLabIcons.Image, onClick = onAddImage)
-      PenLabMenuItem(label = "Text box", icon = PenLabIcons.Text, onClick = onSelectTextBox)
-
-      HorizontalDivider(
-        color = scheme.outlineVariant,
-        thickness = 1.dp,
-        modifier = Modifier.padding(vertical = PenLabSpacing.xs, horizontal = PenLabSpacing.sm),
-      )
-
-      Text(
-        text = "Pens",
-        color = scheme.onSurfaceVariant,
-        style = MaterialTheme.typography.labelMedium,
-        modifier = Modifier.padding(horizontal = PenLabSpacing.md, vertical = PenLabSpacing.xs),
-      )
-      PenLabMenuItem(label = "Highlighter", icon = PenLabIcons.Highlighter, onClick = onSelectHighlighter)
-
-      HorizontalDivider(
-        color = scheme.outlineVariant,
-        thickness = 1.dp,
-        modifier = Modifier.padding(vertical = PenLabSpacing.xs, horizontal = PenLabSpacing.sm),
-      )
-
-      Text(
-        text = "Canvas",
-        color = scheme.onSurfaceVariant,
-        style = MaterialTheme.typography.labelMedium,
-        modifier = Modifier.padding(horizontal = PenLabSpacing.md, vertical = PenLabSpacing.xs),
-      )
-      PenLabMenuItem(label = "Layers", icon = PenLabIcons.Layers, onClick = onOpenLayers)
-
-      if (pluginItems.isNotEmpty()) {
-        HorizontalDivider(
-          color = scheme.outlineVariant,
-          thickness = 1.dp,
-          modifier = Modifier.padding(vertical = PenLabSpacing.xs, horizontal = PenLabSpacing.sm),
-        )
-        Text(
-          text = "Plugins",
-          color = scheme.onSurfaceVariant,
-          style = MaterialTheme.typography.labelMedium,
-          modifier = Modifier.padding(horizontal = PenLabSpacing.md, vertical = PenLabSpacing.xs),
-        )
-        for (action in pluginItems) {
-          PluginMenuRow(action.label, action.onClick, action.icon, action.iconRes, action.iconBitmap)
-        }
+      PenLabMenuSectionTitle("Insert")
+      PenLabMenuTiles {
+        PenLabMenuTile(label = "PDF", icon = PenLabIcons.Pdf, onClick = onAddFromPdf)
+        PenLabMenuTile(label = "Image", icon = PenLabIcons.Image, onClick = onAddImage)
+        PenLabMenuTile(label = "Text box", icon = PenLabIcons.Text, onClick = onSelectTextBox)
       }
+
+      PenLabMenuSectionTitle("Pens")
+      PenLabMenuItem(label = "Highlighter", icon = PenLabIcons.Highlighter, onClick = onSelectHighlighter, iconWell = true)
+
+      PenLabMenuSectionTitle("Canvas")
+      PenLabMenuItem(label = "Layers", icon = PenLabIcons.Layers, onClick = onOpenLayers, iconWell = true)
+
+      if (pluginItems.isNotEmpty()) PluginActionGroups(pluginItems)
 
       HorizontalDivider(
         color = scheme.outlineVariant,
@@ -698,6 +663,7 @@ fun MoreToolsPanel(
         destructive = true,
         enabled = canClear,
         onClick = onClearPage,
+        iconWell = true,
       )
     }
   }
@@ -1309,6 +1275,8 @@ data class SelectionPluginAction(
   val onClick: () -> Unit,
   val iconRes: Int = 0,
   val iconBitmap: ImageBitmap? = null,
+  /** The plugin's name, for the per-plugin card in the menu. */
+  val group: String? = null,
 )
 
 /**
@@ -1613,45 +1581,42 @@ private fun SelectionMorePopover(
           label = "Fill selection",
           icon = PenLabIcons.Fill,
           onClick = onFill,
+          iconWell = true,
         )
       }
       PenLabMenuItem(
         label = "Deselect",
         icon = PenLabIcons.Close,
         onClick = onDeselect,
+        iconWell = true,
       )
 
-      if (pluginEntries.isNotEmpty()) {
-        HorizontalDivider(
-          color = scheme.outlineVariant,
-          thickness = 1.dp,
-          modifier = Modifier.padding(vertical = PenLabSpacing.xs, horizontal = PenLabSpacing.xs),
-        )
-
-        Text(
-          text = "Plugins",
-          color = scheme.onSurfaceVariant,
-          style = MaterialTheme.typography.labelMedium,
-          modifier = Modifier.padding(horizontal = PenLabSpacing.md, vertical = PenLabSpacing.xs),
-        )
-
-        for (entry in pluginEntries) {
-          when (entry) {
-            is SelectionPluginMenuEntry.Registered -> {
-              val action = entry.action
-              val fallback =
-                when (entry.matchedSlot) {
-                  BuiltInSelectionPluginSlot.LATEX -> PenLabIcons.Function
-                  BuiltInSelectionPluginSlot.DIAGRAMS -> PenLabIcons.Shapes
-                  null -> PenLabIcons.Sparkles
-                }
-              PluginMenuRow(
-                label = action.label,
-                onClick = { onRunRegisteredPlugin(action) },
-                fallbackIcon = fallback,
-                iconRes = action.iconRes,
-                iconBitmap = action.iconBitmap,
-              )
+      // Each plugin's actions in their own card under its name.
+      val byPlugin = pluginEntries.groupBy { e ->
+        when (e) {
+          is SelectionPluginMenuEntry.Registered -> e.action.group ?: "Plugins"
+        }
+      }
+      for ((name, entries) in byPlugin) {
+        PenLabPluginGroup(name = name) {
+          for (entry in entries) {
+            when (entry) {
+              is SelectionPluginMenuEntry.Registered -> {
+                val action = entry.action
+                val fallback =
+                  when (entry.matchedSlot) {
+                    BuiltInSelectionPluginSlot.LATEX -> PenLabIcons.Function
+                    BuiltInSelectionPluginSlot.DIAGRAMS -> PenLabIcons.Shapes
+                    null -> PenLabIcons.Sparkles
+                  }
+                PluginMenuRow(
+                  label = action.label,
+                  onClick = { onRunRegisteredPlugin(action) },
+                  fallbackIcon = fallback,
+                  iconRes = action.iconRes,
+                  iconBitmap = action.iconBitmap,
+                )
+              }
             }
           }
         }
@@ -1872,7 +1837,19 @@ class MenuAction(
   val iconRes: Int = 0,
   /** An external plugin `@drawable` bitmap shown instead of [icon]; null = fall back to [iconRes] or [icon]. */
   val iconBitmap: ImageBitmap? = null,
+  /** The plugin's name: menus draw each plugin's actions in their own card under it. */
+  val group: String? = null,
 )
+
+/** Plugin rows grouped by plugin: each plugin's actions in a card under its name, in first-seen order. */
+@Composable
+internal fun PluginActionGroups(actions: List<MenuAction>) {
+  for ((name, group) in actions.groupBy { it.group ?: "Plugins" }) {
+    PenLabPluginGroup(name = name) {
+      for (a in group) PluginMenuRow(a.label, a.onClick, a.icon, a.iconRes, a.iconBitmap)
+    }
+  }
+}
 
 /**
  * Renders a plugin menu item using [iconBitmap] (external `@drawable`), [iconRes] (built-in
@@ -1887,7 +1864,7 @@ internal fun PluginMenuRow(
   iconBitmap: ImageBitmap? = null,
 ) {
   if (iconBitmap == null && iconRes == 0) {
-    PenLabMenuItem(label = label, icon = fallbackIcon, onClick = onClick)
+    PenLabMenuItem(label = label, icon = fallbackIcon, onClick = onClick, iconWell = true)
     return
   }
   val scheme = MaterialTheme.colorScheme
@@ -1901,20 +1878,22 @@ internal fun PluginMenuRow(
         .padding(horizontal = PenLabSpacing.md, vertical = PenLabSpacing.sm),
     verticalAlignment = Alignment.CenterVertically,
   ) {
-    if (iconBitmap != null) {
-      Icon(
-        bitmap = iconBitmap,
-        contentDescription = null,
-        tint = scheme.onSurfaceVariant,
-        modifier = Modifier.size(PenLabLayout.iconMedium),
-      )
-    } else {
-      Icon(
-        painter = painterResource(iconRes),
-        contentDescription = null,
-        tint = scheme.onSurfaceVariant,
-        modifier = Modifier.size(PenLabLayout.iconMedium),
-      )
+    PenLabIconWell(tint = scheme.primary) {
+      if (iconBitmap != null) {
+        Icon(
+          bitmap = iconBitmap,
+          contentDescription = null,
+          tint = scheme.primary,
+          modifier = Modifier.size(PenLabLayout.iconCompact),
+        )
+      } else {
+        Icon(
+          painter = painterResource(iconRes),
+          contentDescription = null,
+          tint = scheme.primary,
+          modifier = Modifier.size(PenLabLayout.iconCompact),
+        )
+      }
     }
     Spacer(Modifier.width(PenLabSpacing.md))
     Text(

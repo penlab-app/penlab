@@ -2737,6 +2737,7 @@ private fun NoteScreen(
                   },
                   iconRes = entry.capability.iconRes,
                   iconBitmap = (entry.capability as? HasExternalIcon)?.externalIcon,
+                  group = entry.plugin.name,
                 )
               } +
                 // "Record lecture" (media plugins): a recording at a time, so no entry while one is live.
@@ -2749,6 +2750,7 @@ private fun NoteScreen(
                       onMediaStart(entry)
                     },
                     iconBitmap = (entry.capability as? HasExternalIcon)?.externalIcon,
+                    group = entry.plugin.name,
                   )
                 },
             isPalm = isPalm,
@@ -2902,6 +2904,7 @@ private fun NoteScreen(
               onClick = { onPluginAction(entry) },
               iconRes = entry.capability.iconRes,
               iconBitmap = (entry.capability as? HasExternalIcon)?.externalIcon,
+              group = entry.plugin.name,
             )
           },
         isPalm = isPalm,
@@ -3070,6 +3073,7 @@ private fun NoteScreen(
                   },
                   iconRes = entry.capability.iconRes,
                   iconBitmap = (entry.capability as? HasExternalIcon)?.externalIcon,
+                  group = entry.plugin.name,
                 )
               } +
                 mediaEntries().filter { mediaSession == null && it.capability.placement == MediaPlacement.FILE_MENU }.map { entry ->
@@ -3081,6 +3085,7 @@ private fun NoteScreen(
                       onMediaStart(entry)
                     },
                     iconBitmap = (entry.capability as? HasExternalIcon)?.externalIcon,
+                    group = entry.plugin.name,
                   )
                 },
             isPalm = isPalm,

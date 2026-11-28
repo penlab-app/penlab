@@ -60,6 +60,7 @@ import dev.penlab.app.notes.NotebookKind
 import dev.penlab.app.ui.components.PenLabChromePill
 import dev.penlab.app.ui.components.PenLabDialog
 import dev.penlab.app.ui.components.PenLabMenuItem
+import dev.penlab.app.ui.components.PenLabMenuSectionTitle
 import dev.penlab.app.ui.components.PenLabPopoverSurface
 import dev.penlab.app.ui.components.insetPillClickable
 import dev.penlab.app.ui.components.PenLabChoiceChip
@@ -327,22 +328,19 @@ fun FileQuickMenuPopover(
         modifier = Modifier.padding(vertical = PenLabSpacing.xs),
       )
 
-      Text(
-        text = "Current file",
-        color = scheme.onSurfaceVariant,
-        style = MaterialTheme.typography.labelMedium,
-        modifier = Modifier.padding(horizontal = PenLabSpacing.md, vertical = PenLabSpacing.xs),
-      )
+      PenLabMenuSectionTitle("Current file")
       PenLabMenuItem(
         label = "Rename",
         icon = PenLabIcons.Rename,
         onClick = onRename,
+        iconWell = true,
       )
       PenLabMenuItem(
         label = "Move to folder",
         subtitle = current.folder.ifEmpty { "Top level" }.replace("/", " › "),
         icon = PenLabIcons.Move,
         onClick = onMoveToFolder,
+        iconWell = true,
       )
       if (onTurnOrientation != null) {
         val toLandscape = current.pageWidthMm < current.pageHeightMm
@@ -350,6 +348,7 @@ fun FileQuickMenuPopover(
           label = if (toLandscape) "Turn to landscape" else "Turn to portrait",
           icon = PenLabIcons.Rotate,
           onClick = onTurnOrientation,
+          iconWell = true,
         )
       }
     }
@@ -386,26 +385,32 @@ fun FileOptionsPopover(
       modifier = Modifier.verticalScroll(rememberScrollState()),
       verticalArrangement = Arrangement.spacedBy(2.dp),
     ) {
+      PenLabMenuSectionTitle("Share this notebook")
       PenLabMenuItem(
         label = "Export PDF",
+        subtitle = "Every page, as one PDF file",
         icon = PenLabIcons.Save,
         onClick = onExportPdf,
+        iconWell = true,
       )
       PenLabMenuItem(
         label = "Share",
         icon = PenLabIcons.Export,
         onClick = onShare,
+        iconWell = true,
       )
       PenLabMenuItem(
         label = "Save to Google Drive",
-        subtitle = "Save PDF via Drive picker",
         icon = PenLabIcons.CloudSync,
         onClick = onSyncGoogleDrive,
+        iconWell = true,
       )
+      PenLabMenuSectionTitle("In class")
       PenLabMenuItem(
         label = "Present mode",
         icon = PenLabIcons.Present,
         onClick = onPresentMode,
+        iconWell = true,
       )
       if (projectorActive != null) {
         PenLabMenuItem(
@@ -413,6 +418,7 @@ fun FileOptionsPopover(
           subtitle = "Only the page on the projector; tools stay here",
           icon = PenLabIcons.Present,
           onClick = onProjectorView,
+          iconWell = true,
         )
       }
       HorizontalDivider(
@@ -424,22 +430,16 @@ fun FileOptionsPopover(
         label = "Settings",
         icon = PenLabIcons.Settings,
         onClick = onOpenSettings,
+        iconWell = true,
       )
       PenLabMenuItem(
         label = "Bug / idea",
+        subtitle = "Tell us what broke or what you'd like",
         icon = PenLabIcons.Idea,
         onClick = onReportBugs,
+        iconWell = true,
       )
-      if (pluginActions.isNotEmpty()) {
-        HorizontalDivider(
-          color = scheme.outlineVariant,
-          thickness = 1.dp,
-          modifier = Modifier.padding(vertical = PenLabSpacing.xs),
-        )
-        for (action in pluginActions) {
-          PluginMenuRow(action.label, action.onClick, action.icon, action.iconRes, action.iconBitmap)
-        }
-      }
+      if (pluginActions.isNotEmpty()) PluginActionGroups(pluginActions)
     }
   }
 }

@@ -2,6 +2,7 @@ package dev.penlab.app.plugins.external
 
 import dev.penlab.app.ui.pluginConsentText
 import dev.penlab.app.ui.pluginSubtitle
+import dev.penlab.app.ui.pluginSummary
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
@@ -80,6 +81,18 @@ class PluginConsentTest {
     assertTrue("Declares no permissions" in pluginSubtitle(trusted))
     assertTrue("off until PenLab restarts" in pluginSubtitle(trusted))
     assertEquals(1, pluginSubtitle(row.let { PluginRow(it.packageName, it.name, emptyList(), emptyList(), true, true, false, "needs bridge API 3") }).lines().count { "Cannot be used" in it })
+  }
+
+  @Test
+  fun settingsSummarySaysWhatThePluginAddsAndHidesThePackage() {
+    val row = PluginRow("x.pkg", "X", listOf("Word count · page action", "Word count · page action", "Samsung Notes (.sdocx) · importer"), listOf("network"), trusted = false, enabled = true, switchedOff = false, problem = null)
+    assertEquals("Adds Word count, Samsung Notes (.sdocx) · Not verified: from another developer", pluginSummary(row))
+    assertFalse("x.pkg" in pluginSummary(row))
+    val trusted = PluginRow("y.pkg", "Y", emptyList(), emptyList(), trusted = true, enabled = true, switchedOff = false, problem = null)
+    assertEquals("Trusted", pluginSummary(trusted))
+    val broken = PluginRow("z.pkg", "Z", listOf("A · page action"), emptyList(), trusted = true, enabled = true, switchedOff = true, problem = "needs bridge API 3")
+    assertEquals("Cannot be used: needs bridge API 3", pluginSummary(broken))
+    assertTrue("off until PenLab restarts" in pluginSummary(PluginRow("w", "W", emptyList(), emptyList(), true, true, true, null)))
   }
 }
 

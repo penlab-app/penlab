@@ -49,6 +49,9 @@ object PenLabLayout {
   /** Minimum width of overflow / import menus. */
   val menuMinWidth = 220.dp
 
+  /** Accent-tinted square behind a menu row's icon (32 + 2 x 8 padding = the 48 dp row). */
+  val menuIconWell = 32.dp
+
   /** Small glyph sizes (status dots, badges, in-field icons). */
   val dot = 8.dp
   val dotLarge = 12.dp

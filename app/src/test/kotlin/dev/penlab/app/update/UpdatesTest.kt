@@ -1,31 +1,51 @@
 package dev.penlab.app.update
 
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
+import org.junit.Assert.assertTrue
 import org.junit.Test
 
 class UpdatesTest {
   @Test
-  fun `version code is the tag's last number`() {
-    assertEquals(85, Updates.versionCodeOf("v1.0.85"))
-    assertEquals(112, Updates.versionCodeOf("v1.0.112-beta"))
-    assertNull(Updates.versionCodeOf("latest"))
+  fun `version is the tag without its v`() {
+    assertEquals("0.1.0", Updates.versionOf("v0.1.0"))
+    assertEquals("0.2.0-beta.1", Updates.versionOf("v0.2.0-beta.1"))
+    assertNull(Updates.versionOf("latest"))
+  }
+
+  @Test
+  fun `versions compare the semantic-versioning way`() {
+    assertTrue(Updates.compareVersions("0.1.1", "0.1.0") > 0)
+    assertTrue(Updates.compareVersions("0.10.0", "0.9.9") > 0) // numbers, not text
+    assertTrue(Updates.compareVersions("0.2.0", "0.2.0-beta.1") > 0) // the release beats its beta
+    assertTrue(Updates.compareVersions("0.2.0-beta.2", "0.2.0-beta.1") > 0)
+    assertEquals(0, Updates.compareVersions("0.1.0+3.abc1234", "0.1.0")) // a dev build past the tag
+    assertTrue(Updates.compareVersions("0.1.0", "garbage") > 0)
+  }
+
+  @Test
+  fun `a dev build past a tag is not offered that same release again`() {
+    val r = Updates.Release("v0.1.0", "0.1.0", "https://x/a.apk", "")
+    assertFalse(Updates.isNewer(r, "0.1.0+4.abc1234"))
+    assertTrue(Updates.isNewer(r, "0.0.0+90.abc1234"))
+    assertTrue(Updates.isNewer(Updates.Release("v0.1.1", "0.1.1", "https://x/b.apk", ""), "0.1.0"))
   }
 
   @Test
   fun `latest release picks the apk asset`() {
-    val json = """{"tag_name":"v1.0.90","body":"Fixes","assets":[
+    val json = """{"tag_name":"v0.1.0","body":"Fixes","assets":[
       {"name":"notes.txt","browser_download_url":"https://x/notes.txt"},
-      {"name":"penlab-1.0.90.apk","browser_download_url":"https://x/penlab-1.0.90.apk"}]}"""
+      {"name":"penlab-0.1.0.apk","browser_download_url":"https://x/penlab-0.1.0.apk"}]}"""
     val r = Updates.parseLatest(json)!!
-    assertEquals(90, r.versionCode)
-    assertEquals("https://x/penlab-1.0.90.apk", r.apkUrl)
+    assertEquals("0.1.0", r.version)
+    assertEquals("https://x/penlab-0.1.0.apk", r.apkUrl)
     assertEquals("Fixes", r.notes)
   }
 
   @Test
   fun `no apk or bad json gives null`() {
-    assertNull(Updates.parseLatest("""{"tag_name":"v1.0.90","assets":[]}"""))
+    assertNull(Updates.parseLatest("""{"tag_name":"v0.1.0","assets":[]}"""))
     assertNull(Updates.parseLatest("not json"))
   }
 }

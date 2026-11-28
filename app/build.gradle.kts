@@ -14,14 +14,24 @@ val penlabKeyProps = Properties().apply {
   if (f.exists()) f.inputStream().use { load(it) }
 }
 
-// Version from git, so every build is distinguishable (bug reports carry it) and only goes up (the
-// in-app updater compares versionCode). versionCode = commits on this branch; versionName adds the hash.
-// Without git (a source zip) it falls back to 1 / "dev". Installing an OLDER branch over a newer one now
-// needs `adb install -r -d`.
+// Version from git. versionCode = commits on this branch, so it only goes up (Android refuses a lower
+// one). versionName comes from the newest release tag (tools/release.sh makes `v0.1.0`): a build AT
+// the tag is exactly "0.1.0", which is what Obtainium and the in-app updater compare with the
+// release; a build N commits later is "0.1.0+N.<hash>" (build metadata, ignored when comparing).
+// Without tags or git (a source zip) it is "0.0.0+<count>.<hash>".
 fun git(vararg args: String): String? =
   providers.exec { commandLine("git", *args); isIgnoreExitValue = true }.standardOutput.asText.orNull?.trim()?.takeIf { it.isNotEmpty() }
 val gitCount = git("rev-list", "--count", "HEAD")?.toIntOrNull() ?: 1
 val gitHash = git("rev-parse", "--short", "HEAD") ?: "dev"
+val gitVersionName: String = run {
+  val described = git("describe", "--tags", "--long", "--match", "v[0-9]*") // v0.1.0-3-gabc1234
+  val m = described?.let { Regex("""^v(\d+\.\d+\.\d+(?:-[0-9A-Za-z.]+)?)-(\d+)-g([0-9a-f]+)$""").find(it) }
+  when {
+    m == null -> "0.0.0+$gitCount.$gitHash"
+    m.groupValues[2] == "0" -> m.groupValues[1]
+    else -> "${m.groupValues[1]}+${m.groupValues[2]}.${m.groupValues[3]}"
+  }
+}
 
 android {
   namespace = "dev.penlab.app"
@@ -31,7 +41,7 @@ android {
     minSdk = 30
     targetSdk = 36
     versionCode = gitCount
-    versionName = "1.0.$gitCount ($gitHash)"
+    versionName = gitVersionName
     // Optional single-ABI filter (e.g. -Ppenlab.abi=arm64-v8a) for compact wireless deploys
     // without AGP's android:testOnly flag; normal builds stay universal.
     providers.gradleProperty("penlab.abi").orNull?.takeIf { it.isNotBlank() }?.let { abi ->

@@ -404,7 +404,6 @@ class MainActivity : ComponentActivity() {
   /** A newer release found by the last check, waiting for "Install the update". */
   private var newerRelease by mutableStateOf<dev.penlab.app.update.Updates.Release?>(null)
   private val appVersionName: String by lazy { runCatching { packageManager.getPackageInfo(packageName, 0).versionName }.getOrNull() ?: "?" }
-  private val appVersionCode: Long by lazy { runCatching { packageManager.getPackageInfo(packageName, 0).longVersionCode }.getOrDefault(0L) }
 
   private fun checkForUpdates() {
     updateStatus = "Checking…"
@@ -416,7 +415,7 @@ class MainActivity : ComponentActivity() {
         updateStatus = when {
           result.isFailure -> "Couldn't check (no internet?). PenLab $appVersionName"
           release == null -> "No updates published yet. PenLab $appVersionName"
-          release.versionCode > appVersionCode -> "${release.tag} is available (you have $appVersionName)".also { newerRelease = release }
+          dev.penlab.app.update.Updates.isNewer(release, appVersionName) -> "${release.tag} is available (you have $appVersionName)".also { newerRelease = release }
           else -> "Up to date: PenLab $appVersionName"
         }
       }
@@ -427,7 +426,7 @@ class MainActivity : ComponentActivity() {
     val release = newerRelease ?: return
     updateStatus = "Downloading ${release.tag}…"
     Thread {
-      val apk = java.io.File(dev.penlab.app.update.Updates.apkDir(this), "penlab-${release.versionCode}.apk")
+      val apk = java.io.File(dev.penlab.app.update.Updates.apkDir(this), "penlab-${release.version}.apk")
       val ok = runCatching {
         if (!apk.exists()) dev.penlab.app.update.Updates.download(release.apkUrl, apk) { p -> runOnUiThread { updateStatus = "Downloading ${release.tag}… ${(p * 100).toInt()}%" } }
       }.isSuccess

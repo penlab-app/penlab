@@ -5,7 +5,7 @@ import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
-import androidx.compose.foundation.clickable
+import androidx.compose.foundation.selection.toggleable
 import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -14,7 +14,9 @@ import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.aspectRatio
+import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
@@ -22,14 +24,15 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.grid.GridCells
 import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
 import androidx.compose.foundation.lazy.grid.items
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material3.Button
+import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.Icon
-import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -39,42 +42,35 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.asImageBitmap
+import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.stateDescription
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
-import dev.penlab.app.ui.theme.PenLabColors
-import dev.penlab.app.ui.theme.softShadow
+import dev.penlab.app.ui.components.PenLabPopoverSurface
+import dev.penlab.app.ui.theme.PenLabComponentTokens
+import dev.penlab.app.ui.theme.PenLabLayout
+import dev.penlab.app.ui.theme.PenLabShapes
+import dev.penlab.app.ui.theme.PenLabSpacing
+import dev.penlab.app.ui.theme.PenLabTextStyles
 
-/** "Page 3 / 10" next to the back button in an A4 notebook. Tap for the page grid. */
-@Composable
-fun PageCounter(page: () -> Int, count: Int, onClick: () -> Unit, modifier: Modifier = Modifier) {
-  val shape = RoundedCornerShape(12.dp)
-  val current = page() + 1
-  Row(
-    modifier
-      .softShadow(shape).clip(shape)
-      .background(PenLabColors.toolbar)
-      .clickable(onClick = onClick)
-      .heightIn(min = 36.dp)
-      .padding(horizontal = 12.dp)
-      .semantics { contentDescription = "Page $current of $count. Double tap for all pages." },
-    verticalAlignment = Alignment.CenterVertically,
-  ) {
-    Icon(PagesIcon, contentDescription = null, tint = PenLabColors.icon, modifier = Modifier.size(18.dp))
-    Spacer(Modifier.width(8.dp))
-    Text("$current / $count", color = PenLabColors.icon, style = MaterialTheme.typography.labelLarge.copy(fontFeatureSettings = "tnum"))
-  }
-}
+/** A4 portrait, the shape used when the page size is not known. */
+const val A4_PORTRAIT_ASPECT = 210f / 297f
+
+/** Width over height for a page thumbnail tile: the page's own shape, so landscape pages are not cropped. */
+fun thumbnailAspect(pageWidth: Float, pageHeight: Float): Float =
+  if (pageWidth > 0f && pageHeight > 0f) (pageWidth / pageHeight).coerceIn(0.25f, 4f) else A4_PORTRAIT_ASPECT
 
 /**
  * Every page as a thumbnail. Tap to go there, tap the ribbon to bookmark, long-press for
- * insert before / after and delete. "Bookmarked" shows only bookmarked pages.
+ * insert before / after and delete. The "Bookmarks only" toggle filters to bookmarked pages.
  *
  * [version] changes whenever the notebook's content changes, so thumbnails are redrawn.
  */
-@OptIn(ExperimentalFoundationApi::class)
 @Composable
 fun PagesPanel(
   count: Int,
@@ -88,64 +84,194 @@ fun PagesPanel(
   onDelete: (Int) -> Unit,
   isPalm: () -> Boolean,
   modifier: Modifier = Modifier,
+  pageAspect: Float = A4_PORTRAIT_ASPECT,
 ) {
-  var onlyBookmarked by remember { mutableStateOf(false) }
-  val pages = remember(count, bookmarks, onlyBookmarked) {
-    (0 until count).filter { !onlyBookmarked || it in bookmarks }
-  }
-  val shape = RoundedCornerShape(16.dp)
-  val thumbWidthPx = with(LocalDensity.current) { 112.dp.roundToPx() }
-  Column(
-    modifier
-      .softShadow(shape).clip(shape)
-      .background(PenLabColors.toolbar)
-      .ignorePalm(isPalm)
-      .padding(12.dp)
-      .width(560.dp)
-      .heightIn(max = 620.dp),
+  PenLabPopoverSurface(
+    isPalm = isPalm,
+    modifier = modifier.width(440.dp).heightIn(max = 620.dp),
+    verticalArrangement = Arrangement.Top,
   ) {
-    Row(verticalAlignment = Alignment.CenterVertically) {
-      Text("Pages", color = PenLabColors.icon, style = MaterialTheme.typography.titleMedium, modifier = Modifier.weight(1f))
-      TextButton(onClick = { onlyBookmarked = !onlyBookmarked }) {
-        Text(
-          if (onlyBookmarked) "All pages" else "Bookmarked",
-          color = PenLabColors.icon,
-          style = MaterialTheme.typography.labelLarge,
-        )
-      }
-      TextButton(onClick = { onInsert(count) }) {
-        Text("Add page", color = PenLabColors.icon, style = MaterialTheme.typography.labelLarge)
-      }
+    PagesPanelContent(
+      count = count,
+      currentPage = currentPage,
+      bookmarks = bookmarks,
+      version = version,
+      thumbnail = thumbnail,
+      onJump = onJump,
+      onToggleBookmark = onToggleBookmark,
+      onInsert = onInsert,
+      onDelete = onDelete,
+      pageAspect = pageAspect,
+    )
+  }
+}
+
+/**
+ * Embeddable Pages grid content used by both [PagesPanel] and [PageConfigPopover] (avoids nested
+ * popover surfaces).
+ */
+@Composable
+fun PagesPanelContent(
+  count: Int,
+  currentPage: Int,
+  bookmarks: Set<Int>,
+  version: Int,
+  thumbnail: (page: Int, widthPx: Int) -> Bitmap?,
+  onJump: (Int) -> Unit,
+  onToggleBookmark: (Int) -> Unit,
+  onInsert: (at: Int) -> Unit,
+  onDelete: (Int) -> Unit,
+  showHeading: Boolean = true,
+  modifier: Modifier = Modifier,
+  pageAspect: Float = A4_PORTRAIT_ASPECT,
+) {
+  val scheme = MaterialTheme.colorScheme
+  var onlyBookmarked by remember { mutableStateOf(false) }
+  val pages =
+    remember(count, bookmarks, onlyBookmarked) {
+      (0 until count).filter { !onlyBookmarked || it in bookmarks }
     }
-    if (pages.isEmpty()) {
-      Text(
-        "No bookmarked pages. Tap the ribbon on a page to bookmark it.",
-        color = PenLabColors.iconDisabled,
-        style = MaterialTheme.typography.bodyMedium,
-        modifier = Modifier.padding(vertical = 24.dp),
-      )
-    }
-    LazyVerticalGrid(
-      columns = GridCells.Adaptive(minSize = 112.dp),
-      contentPadding = PaddingValues(vertical = 8.dp),
-      horizontalArrangement = Arrangement.spacedBy(14.dp),
-      verticalArrangement = Arrangement.spacedBy(14.dp),
+  val thumbWidthPx = with(LocalDensity.current) { 128.dp.roundToPx() }
+
+  Column(
+    modifier = modifier.fillMaxWidth(),
+    verticalArrangement = Arrangement.spacedBy(PenLabSpacing.sm),
+  ) {
+    // Top action bar: count/heading + Bookmarked filter chip + Add page primary pill.
+    Row(
+      modifier = Modifier.fillMaxWidth(),
+      verticalAlignment = Alignment.CenterVertically,
+      horizontalArrangement = Arrangement.spacedBy(PenLabSpacing.sm),
     ) {
-      items(pages, key = { it }, contentType = { "page" }) { page ->
-        PageTile(
-          page = page,
-          current = page == currentPage,
-          bookmarked = page in bookmarks,
-          image = remember(page, version) { thumbnail(page, thumbWidthPx) },
-          onJump = { onJump(page) },
-          onToggleBookmark = { onToggleBookmark(page) },
-          onInsertBefore = { onInsert(page) },
-          onInsertAfter = { onInsert(page + 1) },
-          onDelete = if (count > 1) ({ onDelete(page) }) else null,
+      if (showHeading) {
+        Text(
+          text = "Pages",
+          color = scheme.onSurface,
+          style = MaterialTheme.typography.titleMedium,
+          modifier = Modifier.weight(1f),
+        )
+      } else {
+        Text(
+          text = if (count == 1) "1 page" else "$count pages",
+          color = scheme.onSurfaceVariant,
+          style = PenLabTextStyles.tabularMedium,
+          modifier = Modifier.weight(1f),
+        )
+      }
+
+      // Bookmarked filter chip with tonal active state
+      val filterBg = if (onlyBookmarked) PenLabComponentTokens.chipSelectedBg else PenLabComponentTokens.chipIdleBg
+      val filterFg = if (onlyBookmarked) PenLabComponentTokens.chipSelectedContent else scheme.onSurface
+      Row(
+        modifier =
+          Modifier
+            .heightIn(min = PenLabSpacing.touchTarget)
+            .clip(PenLabShapes.pill)
+            .background(filterBg)
+            .then(
+              if (onlyBookmarked) Modifier.border(1.5.dp, scheme.primary, PenLabShapes.pill)
+              else Modifier
+            )
+            .toggleable(value = onlyBookmarked, role = Role.Switch) { onlyBookmarked = it }
+            .padding(horizontal = PenLabSpacing.md)
+            .semantics { contentDescription = "Bookmarks only: show only bookmarked pages" },
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(6.dp),
+      ) {
+        Icon(
+          imageVector = if (onlyBookmarked) PenLabIcons.BookmarkFilled else PenLabIcons.BookmarkOutline,
+          contentDescription = null,
+          tint = if (onlyBookmarked) scheme.tertiary else scheme.onSurface,
+          modifier = Modifier.size(PenLabLayout.iconSmall),
+        )
+        Text(
+          text = "Bookmarks only",
+          color = filterFg,
+          style =
+            MaterialTheme.typography.labelLarge.copy(
+              fontWeight = if (onlyBookmarked) FontWeight.SemiBold else FontWeight.Medium,
+            ),
+          maxLines = 1,
+          softWrap = false,
+        )
+      }
+
+      // Primary Add page pill
+      Button(
+        onClick = { onInsert(count) },
+        shape = PenLabShapes.pill,
+        colors =
+          ButtonDefaults.buttonColors(
+            containerColor = scheme.primary,
+            contentColor = scheme.onPrimary,
+          ),
+        modifier = Modifier.heightIn(min = PenLabSpacing.touchTarget),
+        contentPadding = PaddingValues(horizontal = 14.dp, vertical = PenLabSpacing.sm),
+      ) {
+        Icon(
+          imageVector = PenLabIcons.Plus,
+          contentDescription = null,
+          modifier = Modifier.size(PenLabLayout.iconSmall),
+        )
+        Spacer(Modifier.width(6.dp))
+        Text(
+          text = "Add page",
+          style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.SemiBold),
+          maxLines = 1,
+          softWrap = false,
         )
       }
     }
-    Text("Long-press a page to insert a page before or after it, or to delete it.", color = PenLabColors.iconDisabled, style = MaterialTheme.typography.bodySmall)
+
+    if (pages.isEmpty()) {
+      Column(
+        modifier = Modifier.fillMaxWidth().padding(vertical = 28.dp, horizontal = PenLabSpacing.lg),
+        horizontalAlignment = Alignment.CenterHorizontally,
+        verticalArrangement = Arrangement.spacedBy(PenLabSpacing.sm),
+      ) {
+        Icon(
+          imageVector = PenLabIcons.BookmarkOutline,
+          contentDescription = null,
+          tint = scheme.onSurfaceVariant,
+          modifier = Modifier.size(28.dp),
+        )
+        Text(
+          text = "No bookmarked pages yet. Tap the bookmark ribbon on any page to pin it here.",
+          color = scheme.onSurfaceVariant,
+          style = MaterialTheme.typography.bodyMedium,
+          textAlign = TextAlign.Center,
+        )
+      }
+    } else {
+      LazyVerticalGrid(
+        columns = GridCells.Fixed(3),
+        contentPadding = PaddingValues(vertical = PenLabSpacing.xs),
+        horizontalArrangement = Arrangement.spacedBy(PenLabSpacing.md),
+        verticalArrangement = Arrangement.spacedBy(PenLabSpacing.md),
+        modifier = Modifier.fillMaxWidth().heightIn(max = 432.dp),
+      ) {
+        items(pages, key = { it }, contentType = { "page" }) { page ->
+          PageTile(
+            page = page,
+            current = page == currentPage,
+            bookmarked = page in bookmarks,
+            image = remember(page, version) { thumbnail(page, thumbWidthPx) },
+            aspect = pageAspect,
+            onJump = { onJump(page) },
+            onToggleBookmark = { onToggleBookmark(page) },
+            onInsertBefore = { onInsert(page) },
+            onInsertAfter = { onInsert(page + 1) },
+            onDelete = if (count > 1) ({ onDelete(page) }) else null,
+          )
+        }
+      }
+    }
+
+    Text(
+      text = "Long-press a page to insert before/after or delete.",
+      color = scheme.onSurfaceVariant,
+      style = MaterialTheme.typography.bodySmall,
+    )
   }
 }
 
@@ -156,57 +282,117 @@ private fun PageTile(
   current: Boolean,
   bookmarked: Boolean,
   image: Bitmap?,
+  aspect: Float,
   onJump: () -> Unit,
   onToggleBookmark: () -> Unit,
   onInsertBefore: () -> Unit,
   onInsertAfter: () -> Unit,
   onDelete: (() -> Unit)?,
 ) {
+  val scheme = MaterialTheme.colorScheme
   var menu by remember { mutableStateOf(false) }
-  val shape = RoundedCornerShape(6.dp)
+  val shape = RoundedCornerShape(8.dp)
+
   Column(horizontalAlignment = Alignment.CenterHorizontally) {
-    Box {
+    Box(modifier = Modifier.fillMaxWidth()) {
       Box(
-        Modifier.fillMaxWidth()
-          .aspectRatio(210f / 297f)
+        Modifier
+          .fillMaxWidth()
+          .aspectRatio(aspect)
           .clip(shape)
-          .border(if (current) 2.dp else 1.dp, if (current) PenLabColors.icon else PenLabColors.hairline, shape)
+          .background(scheme.surface)
+          .border(
+            width = if (current) 2.dp else 1.dp,
+            color = if (current) scheme.primary else scheme.outline,
+            shape = shape,
+          )
           .combinedClickable(onClick = onJump, onLongClick = { menu = true })
           .semantics {
             contentDescription = "Page ${page + 1}. Long press for options."
             if (current) stateDescription = "Current page"
-          }
-      ) {
-        image?.let { Image(it.asImageBitmap(), contentDescription = null, modifier = Modifier.fillMaxWidth().aspectRatio(210f / 297f)) }
-      }
-      IconButton(
-        onClick = onToggleBookmark,
-        modifier =
-          Modifier.align(Alignment.TopEnd).size(40.dp).semantics {
-            contentDescription = if (bookmarked) "Remove bookmark" else "Bookmark page ${page + 1}"
           },
       ) {
-        Icon(
-          if (bookmarked) BookmarkIcon else BookmarkOutlineIcon,
-          contentDescription = null,
-          tint = if (bookmarked) BookmarkColor else PenLabColors.iconDisabled,
-          modifier = Modifier.size(20.dp),
-        )
+        image?.let {
+          Image(
+            bitmap = it.asImageBitmap(),
+            contentDescription = null,
+            contentScale = ContentScale.Fit,
+            modifier = Modifier.fillMaxSize(),
+          )
+        }
       }
-      DropdownMenu(expanded = menu, onDismissRequest = { menu = false }) {
-        DropdownMenuItem(text = { Text("Insert page before") }, onClick = { menu = false; onInsertBefore() })
-        DropdownMenuItem(text = { Text("Insert page after") }, onClick = { menu = false; onInsertAfter() })
-        if (onDelete != null) DropdownMenuItem(text = { Text("Delete page") }, onClick = { menu = false; onDelete() })
+
+      // High-contrast bookmark toggle button in the top-right corner of the thumbnail.
+      Box(
+        modifier =
+          Modifier
+            .align(Alignment.TopEnd)
+            .size(PenLabSpacing.touchTarget)
+            .clip(CircleShape)
+            .toggleable(value = bookmarked, role = Role.Switch) { onToggleBookmark() }
+            .semantics { contentDescription = "Bookmark page ${page + 1}" },
+        contentAlignment = Alignment.Center,
+      ) {
+        Box(
+          modifier =
+            Modifier
+              .size(PenLabLayout.controlVisualSmall)
+              .clip(CircleShape)
+              .background(PenLabComponentTokens.chromePillBg.copy(alpha = 0.92f))
+              .border(0.5.dp, scheme.outline, CircleShape),
+          contentAlignment = Alignment.Center,
+        ) {
+          Icon(
+            imageVector = if (bookmarked) PenLabIcons.BookmarkFilled else PenLabIcons.BookmarkOutline,
+            contentDescription = null,
+            tint = if (bookmarked) scheme.tertiary else scheme.onSurface,
+            modifier = Modifier.size(17.dp),
+          )
+        }
+      }
+
+      DropdownMenu(
+        expanded = menu,
+        onDismissRequest = { menu = false },
+        containerColor = PenLabComponentTokens.panelBg,
+      ) {
+        DropdownMenuItem(
+          text = { Text("Insert page before", color = scheme.onSurface, style = MaterialTheme.typography.labelLarge) },
+          leadingIcon = { Icon(PenLabIcons.Plus, contentDescription = null, tint = scheme.onSurfaceVariant, modifier = Modifier.size(PenLabLayout.iconCompact)) },
+          onClick = {
+            menu = false
+            onInsertBefore()
+          },
+        )
+        DropdownMenuItem(
+          text = { Text("Insert page after", color = scheme.onSurface, style = MaterialTheme.typography.labelLarge) },
+          leadingIcon = { Icon(PenLabIcons.Plus, contentDescription = null, tint = scheme.onSurfaceVariant, modifier = Modifier.size(PenLabLayout.iconCompact)) },
+          onClick = {
+            menu = false
+            onInsertAfter()
+          },
+        )
+        if (onDelete != null) {
+          DropdownMenuItem(
+            text = { Text("Delete page", color = scheme.error, style = MaterialTheme.typography.labelLarge) },
+            leadingIcon = { Icon(PenLabIcons.Delete, contentDescription = null, tint = scheme.error, modifier = Modifier.size(PenLabLayout.iconCompact)) },
+            onClick = {
+              menu = false
+              onDelete()
+            },
+          )
+        }
       }
     }
+
+    Spacer(Modifier.height(PenLabSpacing.xs))
     Text(
-      "${page + 1}",
-      color = if (current) PenLabColors.icon else PenLabColors.iconDisabled,
-      style = MaterialTheme.typography.labelMedium.copy(fontFeatureSettings = "tnum"),
-      modifier = Modifier.padding(top = 4.dp),
+      text = "${page + 1}",
+      color = if (current) scheme.primary else scheme.onSurface,
+      style =
+        PenLabTextStyles.tabularMedium.copy(
+          fontWeight = if (current) FontWeight.SemiBold else FontWeight.Medium,
+        ),
     )
   }
 }
-
-/** The ribbon colour of a bookmarked page: a muted amber that reads on the graphite UI. */
-private val BookmarkColor = androidx.compose.ui.graphics.Color(0xFFE8B04A)

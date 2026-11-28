@@ -4,6 +4,10 @@
 
     <!-- Network: the one-time handwriting-model download. -->
     <uses-permission android:name="android.permission.INTERNET" />
+    <!-- Updates and plugins are installed from APKs (no store): Android still asks the user each time. -->
+    <uses-permission android:name="android.permission.REQUEST_INSTALL_PACKAGES" />
+    <!-- Settings › Plugins › Uninstall: opens Android's own uninstall prompt for a plugin app. -->
+    <uses-permission android:name="android.permission.REQUEST_DELETE_PACKAGES" />
 
     <!--
       "All files access": notebooks are kept in Documents/PenLab with plain java.io.File, so they
@@ -14,6 +18,17 @@
     <uses-permission
         android:name="android.permission.MANAGE_EXTERNAL_STORAGE"
         tools:ignore="ScopedStorage" />
+
+    <!--
+      Plugin apps (docs/plugin-bridge.md): Android 11+ hides other apps unless they are declared here.
+      This makes the apps that offer a PenLab plugin service visible, so PenLab can find, bind to and
+      compare signatures with them (nothing else is visible).
+    -->
+    <queries>
+        <intent>
+            <action android:name="dev.penlab.PLUGIN" />
+        </intent>
+    </queries>
 
     <application
         android:allowBackup="true"
@@ -49,6 +64,15 @@
                 <data android:mimeType="application/pdf" />
             </intent-filter>
         </activity>
+
+        <!--
+          Media plugins (docs/plugin-bridge.md, "Media"): the bound service a recording plugin app reports to (start, pause,
+          stop, playback position, level). Exported, so it checks every caller itself: only a plugin app that PenLab hosts
+          right now (switched on, declares "media") and only as its own plugin id.
+        -->
+        <service
+            android:name=".plugins.host.MediaHostService"
+            android:exported="true" />
 
         <!-- Share PDF: hands a finished export (in cache/exports) to the share sheet. -->
         <provider

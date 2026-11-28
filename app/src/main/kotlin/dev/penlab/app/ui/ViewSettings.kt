@@ -6,6 +6,9 @@ import androidx.compose.runtime.Stable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
+import dev.penlab.app.ink.PressureSensitivity
+import dev.penlab.app.ink.pressureSensitivityFromStorage
+import dev.penlab.app.ui.theme.PageThemeMode
 
 /**
  * The page-view presets and locks, kept between launches (Android's SharedPreferences: a small
@@ -44,6 +47,59 @@ class ViewSettings(context: Context) {
   fun setDrawWithFinger(on: Boolean) {
     fingerDrawChoice = on
     prefs.edit().putBoolean(KEY_FINGER_DRAW, on).apply()
+  }
+
+  /** Hold-to-snap-shapes preference (on by default). */
+  private var _shapeSnapping by mutableStateOf(
+    shapeSnappingDefault(if (prefs.contains(KEY_SHAPE_SNAPPING)) prefs.getBoolean(KEY_SHAPE_SNAPPING, DEFAULT_SHAPE_SNAPPING) else null),
+  )
+
+  val shapeSnapping: Boolean
+    get() = _shapeSnapping
+
+  fun setShapeSnapping(enabled: Boolean) {
+    _shapeSnapping = enabled
+    prefs.edit().putBoolean(KEY_SHAPE_SNAPPING, enabled).apply()
+  }
+
+  /** How the library orders notebooks (Recent, Name, Kind); one choice for the whole library. */
+  private var _librarySort by mutableStateOf(librarySortFromStorage(prefs.getString(KEY_LIBRARY_SORT, null)))
+
+  val librarySort: LibrarySort
+    get() = _librarySort
+
+  fun setLibrarySort(sort: LibrarySort) {
+    _librarySort = sort
+    prefs.edit().putString(KEY_LIBRARY_SORT, sort.name).apply()
+  }
+
+  private var _pressureSensitivity by mutableStateOf(pressureSensitivityFromStorage(prefs.getString(KEY_PRESSURE_SENSITIVITY, null)))
+
+  val pressureSensitivity: PressureSensitivity
+    get() = _pressureSensitivity
+
+  fun setPressureSensitivity(sensitivity: PressureSensitivity) {
+    _pressureSensitivity = sensitivity
+    prefs.edit().putString(KEY_PRESSURE_SENSITIVITY, sensitivity.name).apply()
+  }
+
+  /** Speed-scaled eraser preference (on by default). */
+  private var _eraserVelocityScaling by mutableStateOf(
+    eraserVelocityScalingDefault(
+      if (prefs.contains(KEY_ERASER_VELOCITY_SCALING)) {
+        prefs.getBoolean(KEY_ERASER_VELOCITY_SCALING, DEFAULT_ERASER_VELOCITY_SCALING)
+      } else {
+        null
+      },
+    ),
+  )
+
+  val eraserVelocityScaling: Boolean
+    get() = _eraserVelocityScaling
+
+  fun setEraserVelocityScaling(enabled: Boolean) {
+    _eraserVelocityScaling = enabled
+    prefs.edit().putBoolean(KEY_ERASER_VELOCITY_SCALING, enabled).apply()
   }
 
   /** Call for every touch or hover event: remembers the first time a pen shows up. */
@@ -97,8 +153,43 @@ class ViewSettings(context: Context) {
     const val KEY_ROTATION_LOCK = "rotation_locked"
     const val KEY_STYLUS_SEEN = "stylus_seen"
     const val KEY_FINGER_DRAW = "finger_draw"
+    const val KEY_SHAPE_SNAPPING = "shape_snapping"
+    const val KEY_PRESSURE_SENSITIVITY = "pressure_sensitivity"
+    const val KEY_LIBRARY_SORT = "library_sort"
+    const val KEY_ERASER_VELOCITY_SCALING = "eraser_velocity_scaling"
   }
 }
+
+/** Default for "Hold to snap shapes" when the user has never changed the switch. */
+const val DEFAULT_SHAPE_SNAPPING = true
+
+/**
+ * The "Hold to snap shapes" rule: an explicit [storedChoice] wins, otherwise defaults to on.
+ */
+fun shapeSnappingDefault(storedChoice: Boolean?): Boolean = storedChoice ?: DEFAULT_SHAPE_SNAPPING
+
+/** Default for "Speed-scaled size" on the eraser when the user has never changed the switch. */
+const val DEFAULT_ERASER_VELOCITY_SCALING = true
+
+/**
+ * The "Speed-scaled size" eraser rule: an explicit [storedChoice] wins, otherwise defaults to on.
+ */
+fun eraserVelocityScalingDefault(storedChoice: Boolean?): Boolean = storedChoice ?: DEFAULT_ERASER_VELOCITY_SCALING
+
+/**
+ * Resolves whether a notebook canvas renders in dark-paper mode.
+ * PDF notebooks always stay on white paper regardless of [pageThemeMode].
+ */
+fun resolveCanvasDarkPage(pageThemeMode: PageThemeMode, isPdfNotebook: Boolean): Boolean =
+  pageThemeMode.isDark && !isPdfNotebook
+
+/**
+ * Whether the system bars should draw light icons (they sit over a dark surface). In the library
+ * that surface is the app theme; with a notebook open the page runs under the bars, so it is the
+ * paper: Light UI on Dark paper needs light icons, Dark UI on Light paper (or any PDF) dark ones.
+ */
+fun systemBarsOverDarkSurface(appIsDark: Boolean, notebookOpen: Boolean, paperIsDark: Boolean): Boolean =
+  if (notebookOpen) paperIsDark else appIsDark
 
 /**
  * The "Draw with finger" rule. An explicit [userChoice] always wins. Without one it is on for a

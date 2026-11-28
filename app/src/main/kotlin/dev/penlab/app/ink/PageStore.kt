@@ -30,7 +30,7 @@ object HistoryStates {
   /** Page count, bookmarks, PDF pages: a [SavedPages]. */
   const val PAGES = 2
 
-  /** The layers' names: a `List<String>`. */
+  /** The layers' names, hidden indices, and current layer: a [SavedLayers]. */
   const val LAYERS = 3
 }
 
@@ -57,8 +57,9 @@ class PageStore(directory: File, fileName: String = "current-page.graphite") {
 
   /** Undo history beside the strokes (`notebook.history`); losing it only loses undo. */
   private val historyFile = AtomicFile(File(directory, fileName.substringBeforeLast('.') + ".history"))
-  private val io = Executors.newSingleThreadExecutor { Thread(it, "penlab-save").apply { priority = Thread.MIN_PRIORITY } }
+  private val io = SAVE_THREAD
   private val main = Handler(Looper.getMainLooper())
+
 
   /** Called on the main thread when a save fails (storage full, ...); the last good save is kept. */
   var onSaveFailed: () -> Unit = {}
@@ -124,6 +125,42 @@ class PageStore(directory: File, fileName: String = "current-page.graphite") {
     io.execute { saveNow(snapshot) }
   }
 
+  /**
+   * Clears history and writes [snapshot] strictly on [SAVE_THREAD] after any queued saves, then
+   * invokes [onComplete] on the main thread.
+   */
+  fun saveFresh(snapshot: PageSnapshot, onComplete: () -> Unit = {}) {
+    io.execute {
+      clearHistoryNow()
+      saveNow(snapshot)
+      main.post(onComplete)
+    }
+  }
+
+  /**
+   * Reads the latest saved page, transforms it via [transform], clears history, and saves the
+   * result strictly on [SAVE_THREAD] after any queued saves, then invokes [onComplete] on main.
+   */
+  fun transformAndSave(transform: (LoadedPage?) -> PageSnapshot?, onComplete: () -> Unit = {}) {
+    io.execute {
+      val current =
+        try {
+          file.openRead().use { PageFile.read(it) }.toLoadedPage(null)
+        } catch (_: FileNotFoundException) {
+          null
+        } catch (e: Exception) {
+          Log.e(TAG, "Saved page could not be read during transform", e)
+          null
+        }
+      val next = transform(current)
+      if (next != null) {
+        clearHistoryNow()
+        saveNow(next)
+      }
+      main.post(onComplete)
+    }
+  }
+
   /** Writes the snapshot on the calling thread (for imports, which already run in the background). */
   fun saveNow(snapshot: PageSnapshot) {
     run {
@@ -158,6 +195,13 @@ class PageStore(directory: File, fileName: String = "current-page.graphite") {
   private companion object {
     const val TAG = "PageStore"
     const val PERF = "PenLabPerf"
+    /**
+     * ONE thread for every PageStore, not one each (audit BUG-14). A notebook gets a new PageStore each time it is opened;
+     * with a thread per store, closing a notebook and reopening it at once could read the file before the old store had
+     * finished writing it: the last strokes were missing on screen, and the next autosave made that permanent. Sharing the
+     * thread keeps save-then-load in order. It also stopped a thread leaking per open (they were never shut down).
+     */
+    val SAVE_THREAD = Executors.newSingleThreadExecutor { Thread(it, "penlab-save").apply { priority = Thread.MIN_PRIORITY } }
   }
 }
 
@@ -195,6 +239,8 @@ private fun InkStroke.toSaved() =
     times = times,
     layer = layer,
     mediaMark = mediaMark,
+    group = group,
+    lineType = lineType.ordinal, // LineType entries are only ever appended, so ordinals stay valid
   )
 
 @Suppress("UNCHECKED_CAST")
@@ -208,7 +254,7 @@ private fun StrokeHistory.Edit<InkStroke>.toSaved(): SavedEdit =
     is StrokeHistory.Edit.State ->
       when (kind) {
         HistoryStates.ITEMS -> SavedEdit.Items((before as List<PageItem>).map { it.toSaved() }, (after as List<PageItem>).map { it.toSaved() })
-        HistoryStates.LAYERS -> SavedEdit.Layers(before as List<String>, after as List<String>)
+        HistoryStates.LAYERS -> SavedEdit.Layers(before as SavedLayers, after as SavedLayers)
         else -> SavedEdit.Pages(before as SavedPages, after as SavedPages)
       }
     is StrokeHistory.Edit.Action -> error("closures are never saved") // saveableSteps leaves them out
@@ -253,4 +299,6 @@ private fun SavedStroke.toStroke() =
     isHighlighter,
     layer,
     mediaMark,
+    group,
+    LineType.entries.getOrElse(lineType) { LineType.SOLID },
   )

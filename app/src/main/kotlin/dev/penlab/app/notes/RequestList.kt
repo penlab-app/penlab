@@ -43,7 +43,20 @@ class RequestList(private val file: File) {
     return Request(box.equals("x", ignoreCase = true), kind, time, where, text)
   }
 
-  private companion object {
-    val LINE = Regex("""- \[([ xX])] (\w+) · ([^·]+?) · ([^·]+?) · (.*)""")
+  companion object {
+    /**
+     * The report as a message for the share sheet (WhatsApp, email): what the user wrote plus
+     * what a developer needs to reproduce it. No personal data: the notebook name only if the
+     * user was in one (that is the "where").
+     */
+    fun shareText(kind: String, where: String, text: String, appVersion: String, device: String, android: String): String =
+      buildString {
+        append("PenLab ").append(if (kind == "Bug") "bug report" else "feature idea").append('\n')
+        append(text.trim()).append("\n\n")
+        append("Where: ").append(where.ifBlank { "app" }).append('\n')
+        append("App: ").append(appVersion).append(" · Device: ").append(device).append(" · Android ").append(android)
+      }
+
+    private val LINE = Regex("""- \[([ xX])] (\w+) · ([^·]+?) · ([^·]+?) · (.*)""")
   }
 }

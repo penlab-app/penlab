@@ -79,4 +79,10 @@ class LibraryLocationTest {
     val fresh = LibraryLocation(tmp.newFolder("files-after-reinstall"), location.sharedLibrary) { true }
     assertEquals(listOf(id), NotebookStore(fresh).list().map { it.id })
   }
+
+  @Test
+  fun `a test copy never shares the real library folder`() {
+    org.junit.Assert.assertEquals("PenLab", LibraryLocation.sharedFolderName("dev.penlab.app"))
+    org.junit.Assert.assertEquals("PenLab.fresh", LibraryLocation.sharedFolderName("dev.penlab.app.fresh"))
+  }
 }

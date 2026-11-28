@@ -50,7 +50,13 @@ class LibraryLocation(
     /** The real thing: Documents/PenLab, enabled by `Environment.isExternalStorageManager()`. */
     fun forApp(context: Context) = LibraryLocation(
       context.filesDir,
-      File(File(Environment.getExternalStorageDirectory(), "Documents"), "PenLab"),
+      File(File(Environment.getExternalStorageDirectory(), "Documents"), sharedFolderName(context.packageName)),
     ) { Environment.isExternalStorageManager() }
+
+    /**
+     * `PenLab` for the real app; a test copy built with `-Ppenlab.idSuffix=.fresh` gets `PenLab.fresh`, so
+     * granting it "All files access" can never touch the real library.
+     */
+    fun sharedFolderName(packageName: String): String = "PenLab" + packageName.removePrefix("dev.penlab.app")
   }
 }

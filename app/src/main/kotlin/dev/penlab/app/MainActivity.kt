@@ -1,6 +1,7 @@
 package dev.penlab.app
 
 import android.content.ActivityNotFoundException
+import android.content.ComponentName
 import android.graphics.Color
 import android.os.Bundle
 import android.os.Handler
@@ -20,25 +21,36 @@ import androidx.activity.result.contract.ActivityResultContracts
 import androidx.activity.SystemBarStyle
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
-import androidx.compose.ui.graphics.graphicsLayer
-import androidx.compose.ui.draw.drawBehind
-import androidx.compose.ui.draw.drawWithContent
 import androidx.compose.ui.zIndex
-import androidx.compose.foundation.background
-import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.graphics.toArgb
+import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.navigationBars
+import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.safeDrawingPadding
 import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.safeDrawing
+import androidx.compose.foundation.layout.statusBars
+import androidx.compose.foundation.layout.statusBarsIgnoringVisibility
+import androidx.compose.foundation.layout.systemGestures
+import androidx.compose.foundation.layout.mandatorySystemGestures
+import androidx.compose.foundation.layout.union
+import androidx.compose.foundation.layout.windowInsetsPadding
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.material3.SnackbarDuration
 import androidx.compose.material3.SnackbarHost
 import androidx.compose.material3.SnackbarHostState
@@ -47,6 +59,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
+import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateListOf
 import androidx.compose.runtime.mutableStateOf
@@ -54,7 +67,6 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
-import androidx.compose.foundation.horizontalScroll
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.layout.boundsInRoot
@@ -63,15 +75,16 @@ import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.layout.layout
 import androidx.compose.ui.unit.Constraints
+import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
-import androidx.compose.ui.platform.LocalWindowInfo
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.viewinterop.AndroidView
 import dev.penlab.app.ink.InkCanvasView
+import dev.penlab.app.ink.InkColors
+import dev.penlab.app.ink.ViewMemory
 import dev.penlab.app.ink.InkStroke
 import dev.penlab.app.ink.InkTool
-import dev.penlab.app.ink.InkTools
 import dev.penlab.app.ink.PageLayout
 import dev.penlab.app.ink.notebookStrokes
 import dev.penlab.app.ink.PageStore
@@ -83,39 +96,75 @@ import dev.penlab.app.notes.LibraryMigration
 import dev.penlab.app.notes.NotebookInfo
 import dev.penlab.app.notes.NotebookKind
 import dev.penlab.app.notes.NotebookStore
+import dev.penlab.app.notes.TrashedNotebook
 import dev.penlab.app.notes.cleanFolder
-import dev.penlab.app.ui.BackToLibrary
 import dev.penlab.app.notes.IncomingPdf
+import dev.penlab.app.notes.syncNotebookMetadata
+import dev.penlab.app.notes.turnNotebookInfo
+import dev.penlab.app.notes.turnShiftDy
+import dev.penlab.app.ui.BarHeight
+import dev.penlab.app.ui.FileChromePill
+import dev.penlab.app.ui.ImportFailure
+import dev.penlab.app.ui.importFailureMessage
+import dev.penlab.app.ui.FileOptionsPopover
+import dev.penlab.app.ui.FileQuickMenuPopover
+import dev.penlab.app.ui.MORE_CELL
 import dev.penlab.app.ui.MenuAction
-import dev.penlab.app.ui.TopMoreMenu
-import dev.penlab.app.ui.SaveIcon
-import dev.penlab.app.ui.ExportIcon
-import dev.penlab.app.ui.ImageIcon
+import dev.penlab.app.ui.MoreToolsPanel
+import dev.penlab.app.ui.MoveNotebookDialog
+import dev.penlab.app.ui.PageConfigChromePill
+import dev.penlab.app.ui.PageConfigPopover
+import dev.penlab.app.ui.PageConfigTab
+import dev.penlab.app.ui.ToolbarConfig
+import dev.penlab.app.ui.ToolbarItem
+import dev.penlab.app.ui.stepZoomIn
+import dev.penlab.app.ui.stepZoomOut
 import dev.penlab.app.ui.TextBoxDialog
 import dev.penlab.app.ink.PageItem
 import android.graphics.Bitmap
 import android.graphics.BitmapFactory
 import androidx.activity.result.PickVisualMediaRequest
-import dev.penlab.app.ui.FitWidthIcon
-import dev.penlab.app.ui.HomeIcon
 import dev.penlab.app.ui.IdeaIcon
+import dev.penlab.app.ui.RecordLectureButton
+import dev.penlab.app.ui.RecordingPill
 import dev.penlab.app.ui.RequestDialog
-import dev.penlab.app.ui.TopIconButton
-import dev.penlab.app.ui.SearchIcon
 import dev.penlab.app.ui.SearchPanel
 import dev.penlab.app.ui.SearchStepper
+import dev.penlab.app.ui.FIRST_LAUNCH_DONE_KEY
+import dev.penlab.app.ui.FirstLaunchAction
+import dev.penlab.app.ui.LOOK_PREFS
+import dev.penlab.app.ui.SettingsSheet
+import dev.penlab.app.ui.TrashDialog
+import dev.penlab.app.ui.restoredMessage
+import dev.penlab.app.ui.firstLaunchAction
+import dev.penlab.app.ui.resolveCanvasDarkPage
+import dev.penlab.app.ui.systemBarsOverDarkSurface
 import dev.penlab.app.search.HandwritingIndex
+import dev.penlab.app.ui.FULLSCREEN_EXIT_ALPHA
+import dev.penlab.app.ui.PRESENT_HINT_MESSAGE
+import dev.penlab.app.ui.PRESENT_HINT_MS
+import dev.penlab.app.ui.PenLabIcons
+import dev.penlab.app.ui.BackAction
+import dev.penlab.app.ui.ScreenChrome
+import dev.penlab.app.ui.backAction
+import dev.penlab.app.ui.A4_PORTRAIT_ASPECT
+import dev.penlab.app.ui.thumbnailAspect
+import dev.penlab.app.ui.SelectionPluginAction
+import dev.penlab.app.ui.components.PenLabChromePill
+import dev.penlab.app.ui.components.PenLabDialog
+import dev.penlab.app.ui.components.PenLabIconButton
+import dev.penlab.app.ui.ignorePalm
+import dev.penlab.app.ui.placeSelectionBar
+import dev.penlab.app.ui.presentPillAlpha
+import dev.penlab.app.ui.shouldShowFloatingPastePill
+import kotlinx.coroutines.delay
 import dev.penlab.app.ui.FullScreenIcon
 import androidx.compose.ui.draw.alpha
 import dev.penlab.app.ui.FullScreenExitIcon
 import dev.penlab.app.ui.CORNER_BUTTON_ALPHA
 import dev.penlab.app.ui.CloseIcon
-import dev.penlab.app.ui.PEEK_TOOLS_MS
 import dev.penlab.app.ui.PenToolsIcon
 import dev.penlab.app.ui.PresentIcon
-import dev.penlab.app.ui.ScreenChrome
-import dev.penlab.app.ui.peekMayEnd
-import kotlinx.coroutines.delay
 import dev.penlab.app.search.LibrarySearch
 import androidx.core.view.doOnLayout
 import android.graphics.RectF
@@ -123,8 +172,27 @@ import dev.penlab.app.notes.RequestList
 import java.io.File
 import dev.penlab.app.plugins.AppExportSource
 import dev.penlab.app.plugins.BuiltInPlugins
+import dev.penlab.app.plugins.PluginItemMaterialiser
 import dev.penlab.app.plugins.PluginRegistry
+import dev.penlab.app.plugins.external.ConsentStep
+import dev.penlab.app.plugins.external.ExternalMedia
+import dev.penlab.app.plugins.external.ExternalPageAction
+import dev.penlab.app.plugins.external.ExternalPluginManager
+import dev.penlab.app.plugins.external.HasExternalIcon
+import dev.penlab.app.plugins.external.MediaPlacement
+import dev.penlab.app.plugins.host.MediaHost
+import dev.penlab.app.plugins.host.MediaPages
+import dev.penlab.app.plugins.host.MediaPluginRef
+import dev.penlab.app.plugins.host.MediaSession
+import dev.penlab.app.plugins.host.MediaSessions
+import dev.penlab.app.plugins.host.MediaStartRoute
+import dev.penlab.app.plugins.external.ExternalScreen
+import dev.penlab.app.plugins.external.PluginConsent
+import dev.penlab.app.plugins.external.PrefsConsentStore
+import dev.penlab.app.plugins.external.ScreenLaunch
+import dev.penlab.app.plugins.external.StagedScreen
 import androidx.lifecycle.lifecycleScope
+import dev.penlab.app.ui.theme.PenLabSpacing
 import dev.penlab.plugin.ImportSource
 import dev.penlab.plugin.PageAction
 import dev.penlab.plugin.PageRef
@@ -135,10 +203,9 @@ import dev.penlab.app.ink.handwritingLikeStrokes
 import dev.penlab.app.ui.PAPER_CELL
 import dev.penlab.app.ui.INSTRUMENTS_CELL
 import dev.penlab.app.ui.InstrumentsPanel
-import dev.penlab.app.ui.PageCounter
-import dev.penlab.app.ui.PagesPanel
 import dev.penlab.app.ui.PaperPanel
 import dev.penlab.app.ui.PasteMenu
+import dev.penlab.app.ui.PdfCropDialog
 import dev.penlab.app.ui.SelectionActions
 import dev.penlab.app.ui.ToolOptionsPanel
 import dev.penlab.app.ui.ToolSettings
@@ -150,18 +217,19 @@ import dev.penlab.app.ui.DockItem
 import dev.penlab.app.ui.LAYERS_CELL
 import dev.penlab.app.ui.LayersPanel
 import dev.penlab.app.ui.RenameDialog
-import dev.penlab.app.ui.PaperIcon
-import dev.penlab.app.ui.LayersIcon
-import dev.penlab.app.ui.RulerIcon
-import dev.penlab.app.ui.ClearIcon
 import dev.penlab.app.ui.DockSide
 import dev.penlab.app.ui.DockInsets
 import dev.penlab.app.ui.RailWidth
+import dev.penlab.app.ui.BarHeight
+import dev.penlab.app.ui.SELECTION_BAR_GAP_DP
 import dev.penlab.app.ui.ToolbarMessage
+import dev.penlab.app.ui.presentCornerPillMarginsDp
+import dev.penlab.app.ui.topChromeHorizontalPaddingDp
+import dev.penlab.app.ui.topRowLeftOccupiedDp
 import dev.penlab.app.ui.ViewPanel
-import dev.penlab.app.ui.ViewReadout
 import dev.penlab.app.ui.ViewSettings
-import dev.penlab.app.ui.toolbarHeight
+import dev.penlab.app.ui.theme.Accent
+import dev.penlab.app.ui.theme.LocalPenLabColors
 import dev.penlab.app.ui.theme.PenLabTheme
 import java.util.concurrent.Executors
 import kotlin.math.roundToInt
@@ -185,15 +253,72 @@ class MainActivity : ComponentActivity() {
    */
   private val plugins by lazy { PluginRegistry(BuiltInPlugins.all()) { message -> main.post { exportMessage = message } } }
 
+  /**
+   * Plugin apps found on the device (docs/plugin-bridge.md): rescanned on resume, when a package changes and
+   * when Settings opens, and swapped into [plugins] when switched on.
+   */
+  private val externalPlugins by lazy { ExternalPluginManager(applicationContext, plugins, PluginConsent(PrefsConsentStore(applicationContext)), io) }
+
+  /** A plugin screen that was started and has not answered yet (one at a time). */
+  private class PendingScreen(val entry: PluginRegistry.Entry<PageAction>, val screen: ExternalScreen, val notebook: OpenNotebook, val selectionEmpty: Boolean, val staged: StagedScreen)
+
+  private var pendingScreen: PendingScreen? = null
+  private val screenResult = registerForActivityResult(ActivityResultContracts.StartActivityForResult()) { result -> onScreenResult(result.resultCode, result.data) }
+
+  /** The plugin's recording start activity ([startMedia]): started for a result only so it can check the caller; nothing to read back. */
+  private val mediaStartResult = registerForActivityResult(ActivityResultContracts.StartActivityForResult()) { }
+
+  /** Rescans for plugin apps when one is installed, updated or removed while PenLab is on screen (a manifest receiver is blocked since Android 8). */
+  private val packageReceiver =
+    object : android.content.BroadcastReceiver() {
+      override fun onReceive(context: android.content.Context, intent: Intent) = externalPlugins.rescan()
+    }
+
   /** A plugin action is running (one at a time), and the text a finished one wants shown. */
   private var pluginBusy = false
   private var pluginText by mutableStateOf<String?>(null)
+  private var runningPluginJob: kotlinx.coroutines.Job? = null
+  private var runningPluginCancel: (() -> Unit)? = null
+  private var pluginCancelAction by mutableStateOf<(() -> Unit)?>(null)
+  private var pdfCropRequest by mutableStateOf<Pair<OpenNotebook, Uri>?>(null)
+
+  // ---- Media (lecture recording plugins, docs/plugin-bridge.md "Media") ----------------------------------------------
+  // The state lives in MediaHost.sessions (process-wide: the plugin's calls arrive on binder threads); this is the screen's view of it.
+
+  /** The live recording, for the pill (a new object on every pause, resume, start and stop; Compose state). */
+  private var mediaSession by mutableStateOf<MediaSession?>(null)
+
+  /** The last playback report whose glow is on the page, and whether it was playing (to follow the ink again on Play). */
+  private var shownPlayback: MediaSessions.Playback? = null
+  private val mediaPlaybackStale = Runnable { MediaHost.sessions.clearPlayback() }
+
+  /** What the media host asks of the screen: who may call (read on every call). */
+  private val mediaHosted by lazy { MediaHost.Installed(hosted = { plugins.mediaPlugins().map { MediaPluginRef(it.plugin.id, it.capability.packageName) } }) }
   private val io = Executors.newSingleThreadExecutor()
   private val main = Handler(Looper.getMainLooper())
   private val saveNow = Runnable { save() }
 
   /** The library's contents, newest first. Loaded off the main thread. */
   private var library by mutableStateOf<List<NotebookInfo>>(emptyList())
+
+  /** The first read of the library has finished: before it, an empty [library] only means "not loaded yet". */
+  private var libraryLoaded by mutableStateOf(false)
+
+  /** The Welcome sheet was seen (or skipped, or not needed); persisted as `first_launch_done` in the `look` prefs. */
+  private var firstLaunchDone by mutableStateOf(false)
+
+  /** Settings > "Welcome guide": show the sheet whatever the first-run rules say. */
+  private var welcomeRequested by mutableStateOf(false)
+
+  /** Settings > Storage > Trash: the trash manager is open. [trashItems] is null until the trash has been read. */
+  private var trashOpen by mutableStateOf(false)
+  private var trashItems by mutableStateOf<List<TrashedNotebook>?>(null)
+  private var trashMessage by mutableStateOf<String?>(null)
+
+  private fun markFirstLaunchDone() {
+    firstLaunchDone = true
+    getSharedPreferences(LOOK_PREFS, MODE_PRIVATE).edit().putBoolean(FIRST_LAUNCH_DONE_KEY, true).apply()
+  }
 
   /**
    * Notebook tabs: the last three notebooks opened, newest first, kept across
@@ -207,19 +332,48 @@ class MainActivity : ComponentActivity() {
   /** The folder the library shows; kept here so closing a notebook returns to its folder. */
   private var libraryFolder by mutableStateOf("")
 
-  /** The notebook on screen, or null for the library. */
-  private var open by mutableStateOf<OpenNotebook?>(null)
+  /** The notebook on screen, or null for the library. Setting it also (un)binds the notebook to the media host (lecture recording). */
+  private var openState by mutableStateOf<OpenNotebook?>(null)
+  private var open: OpenNotebook?
+    get() = openState
+    set(value) {
+      val old = openState
+      openState = value
+      if (old !== value) onOpenChanged(old, value)
+    }
+
+  /** Serializes portrait/landscape turns against concurrent opens and metadata updates (main thread). */
+  private val turningIds = HashSet<String>()
+  private var openGeneration = 0L
+  private var pendingOpenAfterTurnId: String? = null
+
+  /** Projector view: shows only the page on a cabled projector or monitor (see projector/). */
+  private val projector by lazy { dev.penlab.app.projector.ProjectorController(this) }
 
   private lateinit var viewSettings: ViewSettings
+  private lateinit var toolbarConfig: ToolbarConfig
+  private lateinit var toolDock: ToolDock
 
   // Library-wide handwriting search: the words, the matches, and how far catching up has got.
   private val librarySearch by lazy { LibrarySearch(notebooks, resources.displayMetrics.xdpi / 25.4f) }
   private var libraryQuery by mutableStateOf("")
   private var libraryResults by mutableStateOf<List<LibrarySearch.Result>>(emptyList())
+  private var libraryResultsQuery by mutableStateOf("")
   private var libraryReading by mutableStateOf<Pair<Int, Int>?>(null)
 
   private fun searchLibrary() {
-    librarySearch.search(libraryQuery, library) { libraryResults = it }
+    val q = libraryQuery
+    if (q.isBlank()) {
+      libraryResultsQuery = q
+      libraryResults = emptyList()
+      return
+    }
+    librarySearch.search(q, library) { results ->
+      if (libraryQuery == q) {
+        libraryResultsQuery = q
+        libraryResults = results
+      }
+    }
   }
 
   /** The notebook whose finished PDF is waiting for the user to pick where it goes. */
@@ -244,6 +398,71 @@ class MainActivity : ComponentActivity() {
   /** Where the bug/idea form was opened from, or null when it is closed. */
   private var reportingFrom by mutableStateOf<String?>(null)
 
+  // ---- Updates and plugin APKs (update/Updates.kt) ----
+  /** What the last update check or download said, shown under "Check for updates". */
+  private var updateStatus by mutableStateOf<String?>(null)
+  /** A newer release found by the last check, waiting for "Install the update". */
+  private var newerRelease by mutableStateOf<dev.penlab.app.update.Updates.Release?>(null)
+  private val appVersionName: String by lazy { runCatching { packageManager.getPackageInfo(packageName, 0).versionName }.getOrNull() ?: "?" }
+
+  private fun checkForUpdates() {
+    updateStatus = "Checking…"
+    newerRelease = null
+    Thread {
+      val result = runCatching { dev.penlab.app.update.Updates.fetchLatest() }
+      runOnUiThread {
+        val release = result.getOrNull()
+        updateStatus = when {
+          result.isFailure -> "Couldn't check (no internet?). PenLab $appVersionName"
+          release == null -> "No updates published yet. PenLab $appVersionName"
+          dev.penlab.app.update.Updates.isNewer(release, appVersionName) -> "${release.tag} is available (you have $appVersionName)".also { newerRelease = release }
+          else -> "Up to date: PenLab $appVersionName"
+        }
+      }
+    }.start()
+  }
+
+  private fun installUpdate() {
+    val release = newerRelease ?: return
+    updateStatus = "Downloading ${release.tag}…"
+    Thread {
+      val apk = java.io.File(dev.penlab.app.update.Updates.apkDir(this), "penlab-${release.version}.apk")
+      val ok = runCatching {
+        if (!apk.exists()) dev.penlab.app.update.Updates.download(release.apkUrl, apk) { p -> runOnUiThread { updateStatus = "Downloading ${release.tag}… ${(p * 100).toInt()}%" } }
+      }.isSuccess
+      runOnUiThread {
+        if (!ok) {
+          updateStatus = "Download failed. Try again."
+          return@runOnUiThread
+        }
+        save() // the installer stops PenLab: keep the open page first
+        updateStatus =
+          if (dev.penlab.app.update.Updates.install(this, apk)) "Installing ${release.tag}…"
+          else "Allow “Install unknown apps” for PenLab, then come back: the install continues.".also { apkAwaitingPermission = apk }
+      }
+    }.start()
+  }
+
+  /** An APK whose install is waiting for "Install unknown apps" to be allowed (continued in onResume). */
+  private var apkAwaitingPermission: java.io.File? = null
+
+  /** "Install a plugin from a file": the picked .apk is copied to cache/apks and handed to Android's installer. */
+  private val pluginApkPicker = registerForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
+    if (uri == null) return@registerForActivityResult
+    io.execute {
+      val apk = java.io.File(dev.penlab.app.update.Updates.apkDir(this), "plugin.apk")
+      val copied = runCatching { contentResolver.openInputStream(uri)!!.use { input -> apk.outputStream().use { input.copyTo(it) } } }.isSuccess
+      runOnUiThread {
+        if (!copied) {
+          android.widget.Toast.makeText(this, "Couldn't read that file.", android.widget.Toast.LENGTH_SHORT).show()
+        } else if (!dev.penlab.app.update.Updates.install(this, apk)) {
+          apkAwaitingPermission = apk
+          android.widget.Toast.makeText(this, "Allow “Install unknown apps” for PenLab, then come back: the install continues.", android.widget.Toast.LENGTH_LONG).show()
+        }
+      }
+    }
+  }
+
   /** Shown when an export finishes or fails. */
   private var exportMessage by mutableStateOf<String?>(null)
 
@@ -252,12 +471,15 @@ class MainActivity : ComponentActivity() {
    * where it saves. [pages] is null for the stress test, which must never touch real notes.
    */
   private class OpenNotebook(
-    var info: NotebookInfo,
+    initialInfo: NotebookInfo,
     val canvas: InkCanvasView,
     val pages: PageStore?,
     val pdf: PdfBackground? = null,
     val search: HandwritingIndex? = null,
   ) {
+    /** Observable metadata so live rename/move/page updates reflect immediately in top chrome. */
+    var info by mutableStateOf(initialInfo)
+
     /** False until the saved strokes are on the canvas; saving before that would overwrite them. */
     var loaded = false
 
@@ -287,19 +509,37 @@ class MainActivity : ComponentActivity() {
 
   override fun onCreate(savedInstanceState: Bundle?) {
     super.onCreate(savedInstanceState)
-    // Draw behind the status bar; its icons are light because the page is dark.
-    val bars =
-      if (DARK_PAGE) SystemBarStyle.dark(Color.TRANSPARENT)
+    MediaHost.install(mediaHosted)
+    MediaHost.sessions.listener = { main.post(::onMediaChanged) }
+    mediaSession = MediaHost.sessions.session
+    Accent.load(this)
+    // Draw behind the status and navigation bars with icon contrast matching the active UI theme.
+    val initialBars =
+      if (Accent.isDark) SystemBarStyle.dark(Color.TRANSPARENT)
       else SystemBarStyle.light(Color.TRANSPARENT, Color.TRANSPARENT)
-    enableEdgeToEdge(statusBarStyle = bars, navigationBarStyle = bars)
+    enableEdgeToEdge(statusBarStyle = initialBars, navigationBarStyle = initialBars)
     requestHighestRefreshRate()
     viewSettings = ViewSettings(this)
+    toolbarConfig = ToolbarConfig(this)
+    toolDock = ToolDock(this)
     Motion.load(this)
-    dev.penlab.app.ui.theme.Accent.load(this)
+    firstLaunchDone = getSharedPreferences(LOOK_PREFS, MODE_PRIVATE).getBoolean(FIRST_LAUNCH_DONE_KEY, false)
     tabs = tabPrefs.getString("ids", null)?.split(",")?.filter { it.isNotEmpty() }.orEmpty()
     val toolSettings = ToolSettings(this)
     setContent {
       PenLabTheme {
+        val isDarkTheme = LocalPenLabColors.current.isDark
+        // The icon colour follows what is behind the bars: the app theme in the library, the paper
+        // (white for a PDF) while a notebook is open.
+        val notebookPaperDark = open?.let { resolveCanvasDarkPage(Accent.pageThemeMode, isPdfNotebook = it.pdf != null) }
+        val barsOverDark = systemBarsOverDarkSurface(isDarkTheme, notebookOpen = notebookPaperDark != null, paperIsDark = notebookPaperDark == true)
+        DisposableEffect(barsOverDark) {
+          val bars =
+            if (barsOverDark) SystemBarStyle.dark(Color.TRANSPARENT)
+            else SystemBarStyle.light(Color.TRANSPARENT, Color.TRANSPARENT)
+          enableEdgeToEdge(statusBarStyle = bars, navigationBarStyle = bars)
+          onDispose {}
+        }
         val savePdf = rememberLauncherForActivityResult(ActivityResultContracts.CreateDocument("application/pdf")) { uri ->
           Log.i("Export", "picker returned $uri")
           val info = exporting
@@ -320,11 +560,12 @@ class MainActivity : ComponentActivity() {
           save()
           val target = open?.info?.takeIf { it.id == info.id } ?: info
           // PDF notebooks are light on screen and export light; a dark note asks which look to keep.
-          if (target.pdfPages.isNotEmpty() || !DARK_PAGE) buildExport(target, false, share)
+          if (target.pdfPages.isNotEmpty() || !Accent.isDarkPage) buildExport(target, false, share)
           else askExportLook = target to share
         }
         askExportLook?.let { (info, share) ->
           dev.penlab.app.ui.ExportLookDialog(
+            paper = dev.penlab.app.ui.ExportPaper(info.pageStyle, info.pageWidthMm, info.pageHeightMm, info.rulingMm),
             onPick = { dark ->
               askExportLook = null
               buildExport(info, dark, share)
@@ -333,11 +574,20 @@ class MainActivity : ComponentActivity() {
           )
         }
         pluginText?.let { text ->
-          androidx.compose.material3.AlertDialog(
-            onDismissRequest = { pluginText = null },
-            confirmButton = { androidx.compose.material3.TextButton(onClick = { pluginText = null }) { androidx.compose.material3.Text("OK") } },
-            text = { androidx.compose.material3.Text(text) },
-          )
+          PenLabDialog(
+            title = "Plugin result",
+            onDismiss = { pluginText = null },
+            primaryLabel = "Done",
+            onPrimaryClick = { pluginText = null },
+            secondaryLabel = null,
+            onSecondaryClick = null,
+          ) {
+            androidx.compose.material3.Text(
+              text = text,
+              color = androidx.compose.material3.MaterialTheme.colorScheme.onSurface,
+              style = androidx.compose.material3.MaterialTheme.typography.bodyMedium,
+            )
+          }
         }
         reportingFrom?.let { where ->
           val existing = remember(where) { requests.read() }
@@ -348,12 +598,60 @@ class MainActivity : ComponentActivity() {
             onSave = { kind, text ->
               io.execute { requests.add(kind, where, text) }
               reportingFrom = null
+              shareReport(kind, where, text)
             },
+          )
+        }
+        var settingsOpen by remember { mutableStateOf(false) }
+        if (settingsOpen) {
+          SettingsSheet(
+            viewSettings = viewSettings,
+            toolbarConfig = toolbarConfig,
+            toolDock = toolDock,
+            storageShared = !needsStorageAccess,
+            onAllowStorage = ::requestStorageAccess,
+            onDismiss = { settingsOpen = false },
+            pluginRows = externalPlugins.rows,
+            onPluginsShown = externalPlugins::rescan,
+            onPluginEnabled = externalPlugins::setEnabled,
+            onPluginConsent = externalPlugins::accept,
+            onPluginRetry = externalPlugins::retry,
+            onInstallPlugin = { pluginApkPicker.launch(arrayOf("application/vnd.android.package-archive", "application/octet-stream")) },
+            // A plugin is its own app: Android asks to confirm; the list rescans in onResume.
+            onUninstallPlugin = { pkg -> runCatching { startActivity(android.content.Intent(android.content.Intent.ACTION_DELETE, android.net.Uri.parse("package:$pkg"))) } },
+            appVersion = appVersionName,
+            updateStatus = updateStatus,
+            onCheckUpdates = ::checkForUpdates,
+            onInstallUpdate = if (newerRelease != null) ::installUpdate else null,
+            onOpenTrash = { settingsOpen = false; openTrash() },
+            // The guide lives on the library screen, so it is only offered there.
+            onWelcomeGuide = if (open == null) ({ settingsOpen = false; welcomeRequested = true }) else null,
+            onReport = {
+              settingsOpen = false
+              reportingFrom =
+                open?.info?.let { "settings › ${it.title}" }
+                  ?: if (libraryFolder.isEmpty()) "library" else "library › $libraryFolder"
+            },
+          )
+        }
+        if (trashOpen) {
+          TrashDialog(
+            items = trashItems,
+            message = trashMessage,
+            nowMs = System.currentTimeMillis(),
+            onRestore = ::restoreFromTrash,
+            onDeleteForever = ::deleteFromTrash,
+            onEmptyTrash = ::emptyTrash,
+            onDismiss = { trashOpen = false },
           )
         }
         val pickImage = rememberLauncherForActivityResult(ActivityResultContracts.PickVisualMedia()) { uri ->
           val notebook = open
           if (uri != null && notebook != null) importImage(uri, notebook)
+        }
+        val pickPdfFromCanvas = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
+          val notebook = open
+          if (uri != null && notebook != null) pdfCropRequest = notebook to uri
         }
         val current = open
         if (current == null) {
@@ -362,8 +660,8 @@ class MainActivity : ComponentActivity() {
           // Exports started from the library menu report here (the notebook screen has its own).
           LaunchedEffect(exportMessage) { showExportMessage(exportMessage, messages) { exportMessage = null } }
           val pickPdfs = rememberLauncherForActivityResult(ActivityResultContracts.OpenMultipleDocuments()) { uris ->
-            importPdfs(uris, libraryFolder) { failed ->
-              if (failed > 0) scope.launch { messages.showSnackbar(if (failed == 1) "One file could not be read as a PDF." else "$failed files could not be read as PDFs.") }
+            importPdfs(uris, libraryFolder) { failures ->
+              if (failures.isNotEmpty()) scope.launch { messages.showSnackbar(importFailureMessage(failures)) }
             }
           }
           // While the library is on screen, read any notebook whose handwriting isn't read yet.
@@ -386,6 +684,16 @@ class MainActivity : ComponentActivity() {
               }
             }
           }
+          // Welcome sheet: a genuine first run (library read, no notebooks) or asked for in Settings.
+          val welcomeAction = firstLaunchAction(
+            done = firstLaunchDone,
+            libraryLoaded = libraryLoaded,
+            notebookCount = library.size,
+            notebookOpen = open != null,
+            requested = welcomeRequested,
+          )
+          // A returning user (notebooks, flag never set) is recorded once so deleting everything later shows no welcome.
+          LaunchedEffect(welcomeAction) { if (welcomeAction == FirstLaunchAction.MARK_DONE) markFirstLaunchDone() }
           LibraryScreen(
             storageBanner = needsStorageAccess && !storageBannerDismissed,
             onAllowStorage = ::requestStorageAccess,
@@ -396,27 +704,39 @@ class MainActivity : ComponentActivity() {
               libraryQuery = it
               searchLibrary()
             },
-            searchResults = libraryResults,
+            searchResults = if (libraryResultsQuery == libraryQuery) libraryResults else emptyList(),
             searchReading = libraryReading,
             onOpenResult = { result -> openNotebook(result.notebook, jumpTo = result.hit.line.rect) },
             notebooks = library,
             folders = folders,
             current = libraryFolder,
             onFolderChange = { libraryFolder = it },
-            darkPage = DARK_PAGE,
+            darkPage = Accent.isDarkPage,
             messages = messages,
             onOpen = ::openNotebook,
             onCreate = { title, folder, kind, style, landscape -> createNotebook(title, folder, kind, style, landscape) },
             onCreateFolder = { path -> inBackground { notebooks.createFolder(path) } },
             onImportPdf = { pickPdfs.launch(arrayOf(*plugins.importMimeTypes().toTypedArray(), "*/*")) },
+            importFormats = plugins.importers().map { it.capability.label },
             onRenameFolder = { from, to -> inBackground { notebooks.renameFolder(from, to) } },
             folderColors = folderColors,
             onFolderColor = { path, color -> inBackground { notebooks.setFolderColor(path, color) } },
             onDeleteFolder = { path ->
+              // The folder's own colour (not an inherited one), read now: it is dropped with the folder.
+              val ownColor = folderColors[path]
+              val name = path.substringAfterLast("/")
               inBackground {
-                if (!notebooks.deleteFolder(path)) {
+                if (notebooks.deleteFolder(path)) {
                   main.post {
-                    scope.launch { messages.showSnackbar("“${path.substringAfterLast("/")}” isn't empty. Move or delete what's inside first.") }
+                    scope.launch {
+                      messages.currentSnackbarData?.dismiss()
+                      val result = messages.showSnackbar("Deleted folder “$name”", actionLabel = "Undo", duration = SnackbarDuration.Long)
+                      if (result == SnackbarResult.ActionPerformed) inBackground { notebooks.restoreFolder(path, ownColor) }
+                    }
+                  }
+                } else {
+                  main.post {
+                    scope.launch { messages.showSnackbar("“$name” isn't empty. Move or delete what's inside first.") }
                   }
                 }
               }
@@ -426,8 +746,15 @@ class MainActivity : ComponentActivity() {
             onExport = { startExport(it, false) },
             onShare = { startExport(it, true) },
             onTurn = ::turnNotebook,
-            coverFile = { info -> File(notebooks.imagesDir(info).parentFile, COVER_FILE) },
-            onReport = { reportingFrom = if (libraryFolder.isEmpty()) "library" else "library › $libraryFolder" },
+            coverFile = { info, dark -> coverFileFor(info, dark) },
+            sort = viewSettings.librarySort,
+            onSortChange = viewSettings::setLibrarySort,
+            onOpenSettings = { settingsOpen = true },
+            showWelcome = welcomeAction == FirstLaunchAction.SHOW,
+            onWelcomeClosed = {
+              welcomeRequested = false
+              markFirstLaunchDone()
+            },
             onDelete = { info ->
               deleteNotebook(info)
               scope.launch {
@@ -439,29 +766,77 @@ class MainActivity : ComponentActivity() {
           )
         } else {
           BackHandler { closeNotebook() }
+          val effectiveDarkPage = resolveCanvasDarkPage(Accent.pageThemeMode, isPdfNotebook = current.pdf != null)
+          LaunchedEffect(current.canvas, effectiveDarkPage) {
+            current.canvas.setDarkPage(effectiveDarkPage)
+          }
           key(current.info.id) {
+            val recentNotebooks =
+              remember(current.info, tabs, library) {
+                buildList {
+                  add(current.info)
+                  val seen = hashSetOf(current.info.id)
+                  for (id in tabs) {
+                    if (seen.add(id)) library.firstOrNull { it.id == id }?.let(::add)
+                  }
+                  for (info in library) {
+                    if (size >= MAX_RECENT_FILES) break
+                    if (seen.add(info.id)) add(info)
+                  }
+                }
+              }
             NoteScreen(
-              current.canvas,
-              current.canvas.darkPage,
-              viewSettings,
-              toolSettings,
-              title = current.info.title,
+              canvas = current.canvas,
+              darkPage = effectiveDarkPage,
+              isPdfNotebook = current.pdf != null,
+              notebookInfo = current.info,
+              viewSettings = viewSettings,
+              toolSettings = toolSettings,
+              toolbarConfig = toolbarConfig,
+              dock = toolDock,
+              recentNotebooks = recentNotebooks,
+              folders = folders,
+              folderColorFor = { folder -> dev.penlab.app.ui.folderColor(folder, folderColors) },
               onBack = ::closeNotebook,
-              otherTabs = tabs.filter { it != current.info.id }.mapNotNull { id -> library.firstOrNull { it.id == id } },
-              tabColor = { info -> dev.penlab.app.ui.folderColor(info.folder, folderColors) },
-              onSwitchTab = ::switchTo,
-              onCloseTab = ::closeTab,
+              onSwitchNotebook = ::switchTo,
+              onRenameNotebook = ::renameOpenNotebook,
+              onMoveNotebook = ::moveOpenNotebook,
+              onTurnNotebook = if (current.info.kind == NotebookKind.A4 && current.info.pdfPages.isEmpty()) ::turnOpenNotebook else null,
               onExport = { startExport(current.info, false) },
               onShare = { startExport(current.info, true) },
+              onOpenSettings = { settingsOpen = true },
               onReport = { where -> reportingFrom = where },
               onInsertImage = { pickImage.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly)) },
-              pluginActions = plugins::pageActions,
+              onAddFromPdf = { pickPdfFromCanvas.launch(arrayOf("application/pdf")) },
+              // Reading externalPlugins.version here makes the menus redraw after a rescan swaps plugins.
+              pluginActions = { selectionEmpty -> externalPlugins.version.let { plugins.pageActions(selectionEmpty) } },
+              moreMenuActions = { externalPlugins.version.let { plugins.moreMenuActions() } },
+              topBarActions = { externalPlugins.version.let { plugins.topBarActions() } },
               onPluginAction = ::runPluginAction,
+              mediaEntries = { externalPlugins.version.let { plugins.mediaPlugins() } },
+              mediaSession = mediaSession,
+              onMediaStart = ::startMedia,
+              onMediaControl = ::controlMedia,
               exportMessage = exportMessage,
               onExportMessageShown = { exportMessage = null },
+              onCancelPlugin = pluginCancelAction,
               onPageEdited = ::scheduleSave,
               search = current.search,
+              projector = projector,
             )
+            val cropRequest = pdfCropRequest
+            if (cropRequest != null && cropRequest.first === current) {
+              PdfCropDialog(
+                uri = cropRequest.second,
+                imagesDir = notebooks.imagesDir(current.info),
+                darkPage = effectiveDarkPage,
+                onPlaced = { fileName, adaptToDarkPaper ->
+                  pdfCropRequest = null
+                  if (open === current) current.canvas.addImage(fileName, adaptToDarkPaper)
+                },
+                onDismiss = { pdfCropRequest = null },
+              )
+            }
           }
         }
       }
@@ -475,9 +850,161 @@ class MainActivity : ComponentActivity() {
     }
   }
 
+  override fun onDestroy() {
+    // Nobody is left to stamp ink or show the pill: PenLab's side of a recording ends here. (The plugin's recorder goes on, unmarked.)
+    MediaHost.sessions.listener = {}
+    MediaHost.uninstall(mediaHosted)
+    MediaHost.sessions.endLocally()
+    MediaHost.sessions.clearPlayback()
+    main.removeCallbacks(mediaPlaybackStale)
+    cancelRunningPlugin()
+    super.onDestroy()
+  }
+
+  /** A notebook opened or closed: recordings that start now belong to the new one, and its ink is stamped. */
+  private fun onOpenChanged(old: OpenNotebook?, new: OpenNotebook?) {
+    old?.let { MediaHost.sessions.unbindNotebook(it.info.id) }
+    if (new == null) return
+    val sessions = MediaHost.sessions
+    val id = new.info.id
+    sessions.bindNotebook(MediaSessions.NotebookBinding(id, new.info.recordings) { list -> main.post { recordingsChanged(new, list) } })
+    // Stamped at pen-up only, from a cached snapshot (see MediaSessions.markFor).
+    new.canvas.mediaMarkNow = { took -> sessions.markFor(id, took) }
+    new.canvas.onMediaSeek = { index, positionMs -> seekMedia(new, index, positionMs) }
+    shownPlayback = null
+  }
+
+  /** The notebook's recordings list grew (a plugin started a recording): kept in its info and written to notebook.properties now (index stability). */
+  private fun recordingsChanged(notebook: OpenNotebook, list: List<String>) {
+    if (notebook.info.recordings == list) return
+    notebook.info = notebook.info.copy(recordings = list)
+    val info = notebook.info
+    io.execute { notebooks.write(info) }
+  }
+
+  /** Something in [MediaHost.sessions] changed (main thread): refresh the pill, and the glow on the page. */
+  private fun onMediaChanged() {
+    val sessions = MediaHost.sessions
+    mediaSession = sessions.session
+    val playback = sessions.playback
+    if (playback === shownPlayback) return
+    val previous = shownPlayback
+    shownPlayback = playback
+    val canvas = open?.canvas
+    main.removeCallbacks(mediaPlaybackStale)
+    if (playback == null) {
+      canvas?.hidePlayback()
+      return
+    }
+    if (playback.playing && previous?.playing != true) canvas?.followPlayback()
+    canvas?.showPlayback(playback.recordingIndex, playback.positionMs)
+    // The player stopped reporting (closed, or died): the glow goes after a while.
+    main.postDelayed(mediaPlaybackStale, MediaSessions.PLAYBACK_STALE_MS)
+  }
+
+  /**
+   * A media plugin to talk to: the one that records right now, else the first that is on. Null when none is on (marked ink is then plain ink).
+   */
+  private fun mediaPluginFor(): PluginRegistry.Entry<ExternalMedia>? {
+    val entries = plugins.mediaPlugins()
+    val live = MediaHost.sessions.session?.pluginId
+    return entries.firstOrNull { it.plugin.id == live } ?: entries.firstOrNull()
+  }
+
+  /**
+   * One call into a media plugin ([ExternalMedia.command] or [ExternalMedia.seek]) off the main thread, under the registry's crash
+   * isolation. A message from the plugin is shown. If the plugin cannot be reached (or crashed), a live recording of it is ended here
+   * so the pill never sticks; [endsSession] says that a failure of this very call must do so too (Stop).
+   */
+  private fun mediaCall(entry: PluginRegistry.Entry<ExternalMedia>, endsSession: Boolean = false, block: suspend (ExternalMedia) -> String?) {
+    lifecycleScope.launch {
+      when (val call = plugins.guarded(entry.plugin) { block(entry.capability) }) {
+        is PluginRegistry.Call.Ok -> call.value?.let { exportMessage = it }
+        is PluginRegistry.Call.Failed -> {
+          if (MediaHost.sessions.session?.pluginId == entry.plugin.id && (endsSession || call.pluginDisabled)) MediaHost.sessions.endLocally()
+          if (!call.pluginDisabled) exportMessage = "“${entry.capability.label}” could not be reached."
+        }
+      }
+    }
+  }
+
+  /**
+   * "Record lecture". A plugin that declares a `startActivity` gets that activity opened (in front, so Android lets it start its
+   * microphone service); any other plugin, and a launch that fails, gets `media:command start` over the binder.
+   */
+  private fun startMedia(entry: PluginRegistry.Entry<ExternalMedia>) {
+    if (MediaHost.sessions.session != null) return // one recording at a time
+    val page = mediaPage(dev.penlab.sdk.PenLabBridge.MEDIA_START)
+    when (val route = MediaStartRoute.choose(entry.capability.startActivityClass, page)) {
+      MediaStartRoute.Binder -> mediaCall(entry) { it.command(dev.penlab.sdk.PenLabBridge.MEDIA_START, page) }
+      MediaStartRoute.NoNotebook -> exportMessage = "Open a notebook first, then record."
+      is MediaStartRoute.Activity -> {
+        val intent = ScreenLaunch.mediaStart(ComponentName(entry.capability.packageName, route.className), entry.capability.decl.id, page!!, dev.penlab.sdk.ScreenTheme(Accent.isDark, Accent.theme.accent.toArgb(), page.darkPage))
+        try {
+          // For a result (the plugin checks who called it), with no animation: the activity is transparent and closes at once. The answer is not used.
+          mediaStartResult.launch(intent, androidx.core.app.ActivityOptionsCompat.makeCustomAnimation(this, 0, 0))
+        } catch (e: Exception) {
+          Log.w("Plugins", "Could not open ${route.className}; starting over the binder", e)
+          mediaCall(entry) { it.command(dev.penlab.sdk.PenLabBridge.MEDIA_START, page) }
+        }
+      }
+    }
+  }
+
+  /** The `page` a recording control carries: the open notebook (see [MediaPages.forCommand]). Read on the main thread. */
+  private fun mediaPage(command: String): dev.penlab.sdk.PageInfo? {
+    val notebook = open ?: return null
+    val ref = pageRefOf(notebook)
+    val darkPage = resolveCanvasDarkPage(Accent.pageThemeMode, isPdfNotebook = notebook.pdf != null)
+    val current = dev.penlab.sdk.PageInfo(ref.notebookId, ref.pageIndex, ref.widthMm, ref.heightMm, darkPage)
+    return MediaPages.forCommand(command, current, MediaHost.sessions.session?.notebookId)
+  }
+
+  private fun controlMedia(command: String) {
+    val live = MediaHost.sessions.session ?: return
+    val entry = plugins.mediaPlugins().firstOrNull { it.plugin.id == live.pluginId }
+    if (entry == null) {
+      MediaHost.sessions.endLocally() // the plugin was switched off: nothing can stop it from here
+      return
+    }
+    val page = mediaPage(command)
+    mediaCall(entry, endsSession = command == dev.penlab.sdk.PenLabBridge.MEDIA_STOP) { it.command(command, page) }
+  }
+
+  /** A finger tapped ink with a mark: with a media plugin on and the recording known, ask the plugin to play from a moment before it. */
+  private fun seekMedia(notebook: OpenNotebook, recordingIndex: Int, positionMs: Long): Boolean {
+    val ref = notebook.info.recordings.getOrNull(recordingIndex) ?: return false
+    val entry = mediaPluginFor() ?: return false
+    notebook.canvas.followPlayback()
+    MediaHost.sessions.noteSeek(recordingIndex) // the plugin reports this index back while it plays, whatever it makes of the ref
+    mediaCall(entry) { it.seek(ref, MediaSessions.seekPosition(positionMs), recordingIndex) }
+    return true
+  }
+
+  override fun onStart() {
+    super.onStart()
+    projector.start()
+    val filter = android.content.IntentFilter().apply {
+      addAction(Intent.ACTION_PACKAGE_ADDED)
+      addAction(Intent.ACTION_PACKAGE_REMOVED)
+      addAction(Intent.ACTION_PACKAGE_REPLACED)
+      addDataScheme("package")
+    }
+    androidx.core.content.ContextCompat.registerReceiver(this, packageReceiver, filter, androidx.core.content.ContextCompat.RECEIVER_NOT_EXPORTED)
+  }
+
+
   override fun onResume() {
     super.onResume()
+    Motion.refreshSystem(this)
     checkStorage()
+    externalPlugins.rescan()
+    // Back from "Install unknown apps": carry on with the APK that was waiting for it.
+    val waiting = apkAwaitingPermission
+    if (waiting != null && packageManager.canRequestPackageInstalls()) {
+      apkAwaitingPermission = null
+      if (waiting.exists()) dev.penlab.app.update.Updates.install(this, waiting)
+    }
   }
 
   /**
@@ -502,7 +1029,12 @@ class MainActivity : ComponentActivity() {
         // After a failure `migrating` stays true: no nagging, the next launch tries again.
         migrating = result.error != null
         val notes = if (result.moved == 1) "1 notebook" else "${result.moved} notebooks"
+        val trashed = if (result.trashedMoved == 1) "1 trashed notebook" else "${result.trashedMoved} trashed notebooks"
         exportMessage = when {
+          result.error == null && result.moved == 0 && result.trashedMoved > 0 && result.renamed > 0 ->
+            "Moved $trashed to Documents/PenLab. ${result.renamed} kept as a separate copy because a different notebook with the same id was already there."
+          result.error == null && result.moved == 0 && result.trashedMoved > 0 ->
+            "Moved $trashed to Documents/PenLab."
           result.error == null && result.renamed > 0 ->
             "Moved $notes to Documents/PenLab. ${result.renamed} kept as a separate copy because a different notebook with the same id was already there."
           result.error == null -> "Moved $notes to Documents/PenLab."
@@ -532,6 +1064,7 @@ class MainActivity : ComponentActivity() {
     val colors = notebooks.folderColors()
     main.post {
       library = list
+      libraryLoaded = true
       folders = folderList
       folderColors = colors
       backfillCovers()
@@ -558,15 +1091,17 @@ class MainActivity : ComponentActivity() {
   }
 
   /**
-   * Makes a notebook from each PDF, named after the file, in [folder]. [onDone] gets how many
-   * could not be read.
+   * Makes a notebook from each picked file (a PDF, or whatever an importer plugin reads), named
+   * after the file, in [folder]. [onDone] gets the files that could not be read.
    */
-  private fun importPdfs(uris: List<Uri>, folder: String, onDone: (failed: Int) -> Unit) {
+  private fun importPdfs(uris: List<Uri>, folder: String, onDone: (failed: List<ImportFailure>) -> Unit) {
     if (uris.isEmpty()) return
     io.execute {
-      var failed = 0
+      val failed = ArrayList<ImportFailure>()
       for (uri in uris) {
-        if (importFile(uri, displayName(uri) ?: "Imported", folder) == null) failed++
+        val name = displayName(uri) ?: "Imported"
+        val tried = ArrayList<String>()
+        if (importFile(uri, name, folder, tried) == null) failed += ImportFailure(name, tried)
       }
       refreshLibrary()
       main.post { onDone(failed) }
@@ -612,9 +1147,11 @@ class MainActivity : ComponentActivity() {
     }
     val folder = libraryFolder
     io.execute {
-      val info = importFile(uri, IncomingPdf.fileName(displayName(uri)), folder)
+      val name = IncomingPdf.fileName(displayName(uri))
+      val tried = ArrayList<String>()
+      val info = importFile(uri, name, folder, tried)
       if (info == null) {
-        main.post { exportMessage = "That file could not be read as a PDF." }
+        main.post { exportMessage = importFailureMessage(listOf(ImportFailure(name, tried))) }
       } else {
         refreshLibrary()
         main.post { openNotebook(info) }
@@ -629,20 +1166,24 @@ class MainActivity : ComponentActivity() {
   }
 
   /**
-   * Imports one file into [folder] (on the io thread) with the importer for its type (a PDF today).
-   * If no importer claims the file's type, every importer gets a try. Null if it couldn't be read.
+   * Imports one file into [folder] (on the io thread) with the importer for its type (a PDF, or a
+   * plugin's format). If no importer claims the file's type, the built-in importers get a try.
+   * Null if it couldn't be read; [tried] then holds the labels of the importers that were asked.
+   * The library cover is drawn here, before the library lists the notebook, so its card is never blank.
    */
-  private fun importFile(uri: Uri, fileName: String, folder: String): NotebookInfo? {
+  private fun importFile(uri: Uri, fileName: String, folder: String, tried: MutableList<String> = ArrayList()): NotebookInfo? {
     val name = notebookTitle(fileName)
     return try {
       val mime = mimeOf(fileName, contentResolver.getType(uri))
-      val candidates = plugins.importers(mime).ifEmpty { plugins.importers() }
+      // By type or extension; a file nobody claims is tried with the built-in importers only (never sent to a plugin app).
+      val candidates = plugins.importersFor(mime, fileName).ifEmpty { plugins.builtInImporters() }
       for (entry in candidates) {
+        tried += entry.capability.label
         val work = File(cacheDir, "imports/${java.util.UUID.randomUUID()}").apply { mkdirs() }
         try {
           val source = ImportSource(fileName, mime, { contentResolver.openInputStream(uri) ?: throw java.io.FileNotFoundException(fileName) }, work, name)
           val imported = (plugins.guardedBlocking(entry.plugin) { entry.capability.import(source) } as? PluginRegistry.Call.Ok)?.value ?: continue
-          return notebooks.createFromImport(imported, folder)
+          return notebooks.createFromImport(imported, folder)?.also { writeCover(it) }
         } finally {
           work.deleteRecursively()
         }
@@ -687,7 +1228,7 @@ class MainActivity : ComponentActivity() {
               notebooks.createFolder(sub)
               walk(id, sub)
             }
-            plugins.importers(mimeOf(name, mime)).isNotEmpty() -> {
+            plugins.importersFor(mimeOf(name, mime), name).isNotEmpty() -> {
               if ((folder to notebookTitle(name)) in existing) {
                 skipped++
                 continue
@@ -727,6 +1268,7 @@ class MainActivity : ComponentActivity() {
   }
 
   private fun deleteNotebook(info: NotebookInfo) {
+    if (pendingOpenAfterTurnId == info.id) pendingOpenAfterTurnId = null
     io.execute {
       notebooks.delete(info)
       refreshLibrary()
@@ -737,6 +1279,71 @@ class MainActivity : ComponentActivity() {
     io.execute {
       notebooks.restore(info)
       refreshLibrary()
+    }
+  }
+
+  // ---- Trash manager (Settings > Storage > Trash). All file work on the io thread; results posted back. ----
+
+  private fun openTrash() {
+    trashMessage = null
+    trashItems = null // "Reading the trash…" until the list arrives
+    trashOpen = true
+    io.execute {
+      val items = notebooks.trashed()
+      main.post { trashItems = items }
+    }
+  }
+
+  /** Puts a trashed notebook back (its own folder if it still exists, else the top level) and says where it went. */
+  private fun restoreFromTrash(item: TrashedNotebook) {
+    if (!takeOffTrashList(item)) return
+    io.execute {
+      val result = notebooks.restoreFromTrash(item.info.id)
+      refreshLibrary()
+      val items = notebooks.trashed()
+      main.post {
+        trashItems = items
+        trashMessage =
+          if (result != null) restoredMessage(result.info.title, result.info.folder, result.folderWasMissing)
+          else "Couldn’t restore “${item.info.title}”."
+      }
+    }
+  }
+
+  /**
+   * Removes the row at once (main thread), so a second tap on the same row cannot queue a second
+   * restore or delete (which would fail and overwrite the success message). False if it was already gone.
+   */
+  private fun takeOffTrashList(item: TrashedNotebook): Boolean {
+    val list = trashItems ?: return false
+    if (list.none { it.info.id == item.info.id }) return false
+    trashItems = list.filter { it.info.id != item.info.id }
+    return true
+  }
+
+  private fun deleteFromTrash(item: TrashedNotebook) {
+    if (!takeOffTrashList(item)) return
+    io.execute {
+      val ok = notebooks.deleteForever(item.info.id)
+      dev.penlab.app.ui.Covers.forget(item.info.id)
+      val items = notebooks.trashed()
+      main.post {
+        trashItems = items
+        trashMessage = if (ok) "Deleted “${item.info.title}” for good." else "Couldn’t delete “${item.info.title}”."
+      }
+    }
+  }
+
+  private fun emptyTrash() {
+    val ids = trashItems.orEmpty().map { it.info.id }
+    io.execute {
+      notebooks.emptyTrash()
+      ids.forEach(dev.penlab.app.ui.Covers::forget)
+      val items = notebooks.trashed()
+      main.post {
+        trashItems = items
+        trashMessage = if (items.isEmpty()) "The trash is empty." else "Some notebooks couldn’t be removed."
+      }
     }
   }
 
@@ -802,37 +1409,159 @@ class MainActivity : ComponentActivity() {
     }
   }
 
+  private fun cancelRunningPlugin() {
+    val job = runningPluginJob
+    val cancelIpc = runningPluginCancel
+    runningPluginJob = null
+    runningPluginCancel = null
+    pluginCancelAction = null
+    job?.cancel()
+    if (cancelIpc != null) io.execute { cancelIpc() }
+  }
+
   /**
    * Runs a plugin's page action on the open notebook: gives it the selection (read here, on the
    * main thread), shows "Running..." while it works off the main thread, then places its items or
-   * shows its text or message. One action at a time. A crash is reported by the registry.
+   * shows its text or message. One action at a time. A crash is reported by the registry. A plugin
+   * app's *screen* is not run but opened for a result ([launchScreen]).
    */
   private fun runPluginAction(entry: PluginRegistry.Entry<PageAction>) {
     val notebook = open ?: return
-    if (pluginBusy) return
+    if (pluginBusy || pendingScreen != null) return
     pluginBusy = true
     val canvas = notebook.canvas
     val selection = canvas.pluginSelection()
+    val page = pageRefOf(notebook)
+    val label = entry.capability.label
+    val screen = entry.capability as? ExternalScreen
+    if (screen != null) {
+      launchScreen(entry, screen, notebook, selection, page)
+      return
+    }
+    exportMessage = "Running “$label”…"
+    runningPluginCancel = { (entry.capability as? ExternalPageAction)?.cancel() }
+    pluginCancelAction = ::cancelRunningPlugin
+    runningPluginJob =
+      lifecycleScope.launch {
+        try {
+          val outcome = plugins.runAction(entry, selection, page)
+          handleOutcome(outcome, notebook, selection.isEmpty, label)
+        } catch (_: kotlinx.coroutines.CancellationException) {
+          exportMessage = "Cancelled “$label”."
+        } finally {
+          pluginBusy = false
+          runningPluginJob = null
+          runningPluginCancel = null
+          pluginCancelAction = null
+        }
+      }
+  }
+
+  /** The notebook's current page as plugins are told about it (size in mm; an endless canvas uses the screen's). Main thread. */
+  private fun pageRefOf(notebook: OpenNotebook): PageRef {
     val info = notebook.info
+    val canvas = notebook.canvas
     val mmWide = if (info.kind == NotebookKind.A4) info.pageWidthMm else canvas.width / (resources.displayMetrics.xdpi / 25.4f)
     val mmHigh = if (info.kind == NotebookKind.A4) info.pageHeightMm else canvas.height / (resources.displayMetrics.xdpi / 25.4f)
-    val page = PageRef(info.id, canvas.currentPage, mmWide, mmHigh)
-    val label = entry.capability.label
-    exportMessage = "Running “$label”…"
-    lifecycleScope.launch {
-      val outcome = plugins.runAction(entry, selection, page)
-      pluginBusy = false
-      when (outcome) {
-        is PluginRegistry.ActionOutcome.Place -> {
-          exportMessage = null // takes "Running…" down
-          if (open === notebook) canvas.placePluginItems(outcome.items, selection.isEmpty)
+    return PageRef(info.id, canvas.currentPage, mmWide, mmHigh)
+  }
+
+  /** What to do with the outcome of a plugin action or screen (main thread). */
+  private fun handleOutcome(outcome: PluginRegistry.ActionOutcome, notebook: OpenNotebook, selectionWasEmpty: Boolean, label: String) {
+    when (outcome) {
+      is PluginRegistry.ActionOutcome.Place -> {
+        // Pictures are written to the notebook's images/ off the main thread, then everything is placed as one undo step.
+        val pictures = notebook.canvas.picturesDir
+        io.execute {
+          val staged = PluginItemMaterialiser.stage(outcome.items, pictures)
+          main.post {
+            exportMessage = null // takes "Running…" down
+            if (open === notebook) notebook.canvas.placePluginItems(staged, outcome.strokes, selectionWasEmpty)
+          }
         }
-        is PluginRegistry.ActionOutcome.ShowText -> { exportMessage = null; pluginText = outcome.text }
-        is PluginRegistry.ActionOutcome.ShowMessage -> exportMessage = outcome.message
-        PluginRegistry.ActionOutcome.Nothing -> exportMessage = null
-        // A crash already told the user (the plugin is switched off); a device failure did not.
-        is PluginRegistry.ActionOutcome.Failed -> if (!outcome.pluginDisabled) exportMessage = "“$label” could not finish."
       }
+      is PluginRegistry.ActionOutcome.ShowText -> { exportMessage = null; pluginText = outcome.text }
+      is PluginRegistry.ActionOutcome.ShowMessage -> exportMessage = outcome.message
+      is PluginRegistry.ActionOutcome.Rename -> {
+        exportMessage = null
+        if (open === notebook) renameOpenNotebook(outcome.title)
+      }
+      PluginRegistry.ActionOutcome.Nothing -> exportMessage = null
+      // A crash already told the user (the plugin is switched off); a device failure did not.
+      is PluginRegistry.ActionOutcome.Failed -> if (!outcome.pluginDisabled) exportMessage = "“$label” could not finish."
+    }
+  }
+
+  /**
+   * Opens a plugin app's screen for a result. The selection is written to cache/plugin-io off the main
+   * thread and shared by URI grant (ScreenLaunch); the answer arrives in [onScreenResult].
+   */
+  private fun launchScreen(entry: PluginRegistry.Entry<PageAction>, screen: ExternalScreen, notebook: OpenNotebook, selection: dev.penlab.plugin.Selection, page: PageRef) {
+    val darkPage = resolveCanvasDarkPage(Accent.pageThemeMode, isPdfNotebook = notebook.pdf != null)
+    // Read on the main thread: Accent is Compose state.
+    val theme = dev.penlab.sdk.ScreenTheme(Accent.isDark, Accent.theme.accent.toArgb(), darkPage)
+    // What the screen asked for in its manifest "inputs": the canvas is read here (main thread), the pictures are drawn and written on
+    // the worker below. Paper colours, so a plugin reading the page sees dark ink on white whatever the screen theme.
+    val canvas = notebook.canvas
+    val wantNotebook = dev.penlab.sdk.PenLabBridge.INPUT_NOTEBOOK in screen.inputs
+    val written = if (wantNotebook) canvas.pagesForBackground(dev.penlab.sdk.PenLabBridge.MAX_NOTEBOOK_PAGES, dev.penlab.sdk.PenLabBridge.NOTEBOOK_PAGE_WIDTH_PX) else null
+    val data =
+      dev.penlab.app.plugins.external.ScreenData(
+        title = notebook.info.title,
+        folder = notebook.info.folder,
+        pageImage = if (dev.penlab.sdk.PenLabBridge.INPUT_PAGE in screen.inputs) canvas.pagePicture(widthPx = dev.penlab.sdk.PenLabBridge.PAGE_IMAGE_WIDTH_PX) else null,
+        notebookPages = written?.first.orEmpty(),
+        notebookDraw = written?.second,
+      )
+    io.execute {
+      val staged =
+        try {
+          ScreenLaunch.stage(applicationContext, screen, page, darkPage, selection, externalPlugins.ioRoot, theme, data)
+        } catch (e: Exception) {
+          Log.e("Plugins", "Could not prepare ${screen.label}", e)
+          main.post {
+            pluginBusy = false
+            exportMessage = "“${screen.label}” could not be opened."
+          }
+          return@execute
+        }
+      main.post {
+        pluginBusy = false
+        pendingScreen = PendingScreen(entry, screen, notebook, selection.isEmpty, staged)
+        try {
+          screenResult.launch(staged.intent)
+        } catch (e: Exception) {
+          // The plugin app is gone or refuses to open: it counts as a crash (switched off, one message).
+          pendingScreen = null
+          staged.session.delete()
+          plugins.disable(entry.plugin, e)
+        }
+      }
+    }
+  }
+
+  /** A plugin screen finished: cancelling places nothing; an answer is read and placed like an action's result. */
+  private fun onScreenResult(resultCode: Int, data: Intent?) {
+    val pending = pendingScreen ?: return
+    pendingScreen = null
+    val label = pending.screen.label
+    if (resultCode != RESULT_OK || data == null) {
+      pending.staged.session.delete()
+      return
+    }
+    pluginBusy = true
+    exportMessage = "Placing “$label”…"
+    lifecycleScope.launch {
+      val outcome =
+        plugins.outcome(pending.entry.plugin) {
+          kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
+            val (json, files) = ScreenLaunch.read(applicationContext, data, pending.screen.component.packageName) ?: throw dev.penlab.sdk.WireFormatException("the screen returned no result")
+            files.use { dev.penlab.app.plugins.external.ResultMapper.toResult(dev.penlab.sdk.ResultCodec.decode(json), it, pending.screen.pluginName, pending.staged.replaceable) }
+          }
+        }
+      pending.staged.session.delete()
+      pluginBusy = false
+      handleOutcome(outcome, pending.notebook, pending.selectionEmpty, label)
     }
   }
 
@@ -850,6 +1579,20 @@ class MainActivity : ComponentActivity() {
       file.delete()
       main.post { exportMessage = if (ok) "Exported “${info.title}” as PDF" else "Export failed" }
     }
+  }
+
+  /** Sends a bug report or idea through the share sheet, so it reaches the developers from any tablet. */
+  private fun shareReport(kind: String, where: String, text: String) {
+    val version = runCatching { packageManager.getPackageInfo(packageName, 0).versionName }.getOrNull() ?: "?"
+    val device = "${android.os.Build.MANUFACTURER} ${android.os.Build.MODEL}"
+    val message = RequestList.shareText(kind, where, text, version, device, android.os.Build.VERSION.RELEASE)
+    val send =
+      Intent(Intent.ACTION_SEND).apply {
+        type = "text/plain"
+        putExtra(Intent.EXTRA_SUBJECT, if (kind == "Bug") "PenLab bug report" else "PenLab feature idea")
+        putExtra(Intent.EXTRA_TEXT, message)
+      }
+    runCatching { startActivity(Intent.createChooser(send, "Send to the PenLab developers")) }
   }
 
   /** Opens Android's share sheet for the finished PDF (WhatsApp, Drive, mail, ...). */
@@ -899,37 +1642,63 @@ class MainActivity : ComponentActivity() {
    * stays, just off the paper). Undo history is cleared: its positions no longer fit.
    */
   private fun turnNotebook(info: NotebookInfo) {
-    if (info.kind != NotebookKind.A4 || info.pdfPages.isNotEmpty()) return
-    val store = notebooks.pageStore(info)
-    store.load { page ->
-      io.execute {
-        val old = PageLayout.paged(info.pageWidthMm, info.pageHeightMm, info.pageCount, info.bookmarks, emptyList())
-        val turned = info.copy(pageWidthMm = info.pageHeightMm, pageHeightMm = info.pageWidthMm, modified = System.currentTimeMillis())
-        val new = PageLayout.paged(turned.pageWidthMm, turned.pageHeightMm, info.pageCount, info.bookmarks, emptyList())
-        if (page != null) {
-          fun shift(y: Float): Float {
-            val p = old.pageAt(y)
-            return y - old.top(p) + new.top(p)
-          }
-          val strokes = page.strokes.map { s ->
-            val dy = shift(s.bounds.centerY()) - s.bounds.centerY()
-            if (dy == 0f) s else s.translated(0f, dy)
-          }
-          val items = page.items.map { item ->
-            val dy = shift(item.cy) - item.cy
-            item.mapped(android.graphics.Matrix().apply { setTranslate(0f, dy) })
-          }
-          store.clearHistoryNow()
-          store.saveNow(PageSnapshot(strokes, page.pageStyle, FloatArray(9).also { android.graphics.Matrix().getValues(it) }, items))
-        }
-        notebooks.write(turned)
-        refreshLibrary()
-      }
+    if (open?.info?.id == info.id) {
+      turnOpenNotebook()
+      return
     }
+    val latest = library.firstOrNull { it.id == info.id } ?: info
+    if (latest.id in turningIds) return
+    val turned = turnNotebookInfo(latest, System.currentTimeMillis()) ?: return
+    turningIds += latest.id
+    val store = notebooks.pageStore(latest)
+    store.transformAndSave(
+      transform = { page ->
+        page ?: return@transformAndSave null
+        val strokes = page.strokes.map { s ->
+          val dy = turnShiftDy(s.bounds.centerY(), latest.pageHeightMm, turned.pageHeightMm, latest.pageCount)
+          if (dy == 0f) s else s.translated(0f, dy)
+        }
+        val items = page.items.map { item ->
+          val dy = turnShiftDy(item.cy, latest.pageHeightMm, turned.pageHeightMm, latest.pageCount)
+          if (dy == 0f) item else item.mapped(android.graphics.Matrix().apply { setTranslate(0f, dy) })
+        }
+        PageSnapshot(strokes, page.pageStyle, FloatArray(9).also { android.graphics.Matrix().getValues(it) }, items)
+      },
+      onComplete = {
+        io.execute {
+          notebooks.write(turned)
+          writeCover(turned)
+          refreshLibrary()
+          main.post {
+            turningIds -= latest.id
+            if (pendingOpenAfterTurnId == latest.id) {
+              pendingOpenAfterTurnId = null
+              openNotebook(turned)
+            }
+          }
+        }
+      },
+    )
   }
 
   /** Opens [info] in a new canvas and loads its strokes in the background. */
   private fun openNotebook(info: NotebookInfo, jumpTo: RectF? = null) {
+    if (info.id in turningIds) {
+      pendingOpenAfterTurnId = info.id
+      return
+    }
+    pendingOpenAfterTurnId = null
+    openGeneration++
+    // Some paths (a search result, a new or imported notebook, an intent) open without closing first. Replacing `open`
+    // then skipped the save and leaked the old PDF renderer and search index (audit BUG-14): close it properly here.
+    open?.let { previous ->
+      pdfCropRequest = null
+      save()
+      saveCover(previous)
+      previous.pdf?.close()
+      previous.search?.close()
+      open = null
+    }
     val openedAt = android.os.SystemClock.uptimeMillis()
     tabs = (listOf(info.id) + tabs.filter { it != info.id }).take(MAX_TABS)
     tabPrefs.edit().putString("ids", tabs.joinToString(",")).apply()
@@ -941,11 +1710,14 @@ class MainActivity : ComponentActivity() {
     var canvasRef: InkCanvasView? = null
     val pdf = if (layout != null && info.pdfPages.isNotEmpty() && pdfFile.exists()) PdfBackground(pdfFile) { canvasRef?.pdfPageReady() } else null
     // A notebook made from a PDF is shown light (white pages, ink in its true colours, added
-    // blank pages white too), like other note apps; other notebooks keep the dark page.
-    val canvas = InkCanvasView(this, darkPage = DARK_PAGE && pdf == null, pageLayout = layout, pdf = pdf, imagesDir = notebooks.imagesDir(info))
+    // blank pages white too), like other note apps; plain notebooks follow the chosen page mode.
+    val canvas = InkCanvasView(this, darkPage = resolveCanvasDarkPage(Accent.pageThemeMode, isPdfNotebook = pdf != null), pageLayout = layout, pdf = pdf, imagesDir = notebooks.imagesDir(info))
     canvasRef = canvas
     canvas.zoomLocked = viewSettings.zoomLocked
     canvas.rotationLocked = viewSettings.rotationLocked
+    canvas.shapeSnappingEnabled = viewSettings.shapeSnapping
+    canvas.pressureSensitivity = viewSettings.pressureSensitivity
+    canvas.eraserVelocityScalingEnabled = viewSettings.eraserVelocityScaling
     canvas.fingerDrawEnabled = { viewSettings.drawWithFinger }
     canvas.pageStyle = info.pageStyle
     canvas.rulingMm = info.rulingMm
@@ -961,10 +1733,20 @@ class MainActivity : ComponentActivity() {
       // Never fail silently: the notes on screen are not on disk.
       exportMessage = "Couldn't save “${notebook.info.title}”. Is the tablet's storage full? Your last save is safe."
     }
+    // The pen waits for the saved page (see InkCanvasView.awaitingLoad); a notebook with no page store has nothing to wait for.
+    canvas.awaitingLoad = notebook.pages != null
     notebook.pages?.load { page ->
       if (open !== notebook) return@load // closed again before it finished loading
       val t0 = android.os.SystemClock.uptimeMillis()
-      if (page != null) canvas.load(page) else canvas.fitPageWidth()
+      canvas.awaitingLoad = false
+      if (page != null) {
+        canvas.load(page)
+        if (notebook.info.pageStyle != canvas.pageStyle) {
+          notebook.info = notebook.info.copy(pageStyle = canvas.pageStyle)
+        }
+      } else {
+        canvas.fitPageWidth()
+      }
       Log.i("PenLabPerf", "open: canvas.load ${android.os.SystemClock.uptimeMillis() - t0} ms (main thread), ${android.os.SystemClock.uptimeMillis() - openedAt} ms since tap")
       canvas.post { Log.i("PenLabPerf", "open: first frame after load ${android.os.SystemClock.uptimeMillis() - openedAt} ms since tap") }
       notebook.loaded = true
@@ -977,9 +1759,116 @@ class MainActivity : ComponentActivity() {
   }
 
   /** From one notebook tab to another: saves this one (and its cover), opens [info]. */
+  /** Renames the open notebook immediately in chrome and persists to [NotebookStore]. */
+  private fun renameOpenNotebook(newTitle: String) {
+    val current = open ?: return
+    val clean = newTitle.trim().ifEmpty { current.info.title }
+    if (clean == current.info.title) return
+    val updated = current.info.copy(title = clean, modified = System.currentTimeMillis())
+    current.info = updated
+    updateInfo(updated)
+  }
+
+  /** Moves the open notebook to [targetFolder] immediately in chrome and persists to [NotebookStore]. */
+  private fun moveOpenNotebook(targetFolder: String) {
+    val current = open ?: return
+    val clean = cleanFolder(targetFolder)
+    if (clean == current.info.folder) return
+    val updated = current.info.copy(folder = clean, modified = System.currentTimeMillis())
+    current.info = updated
+    libraryFolder = clean
+    io.execute {
+      if (clean.isNotEmpty()) notebooks.createFolder(clean)
+      notebooks.write(updated)
+      refreshLibrary()
+    }
+  }
+
+  /**
+   * Turns the currently open plain A4 notebook between portrait and landscape without racing with
+   * async saves or metadata edits: syncs live canvas metadata, captures its live snapshot, saves
+   * on [PageStore]'s serialized thread, writes metadata + cover, and reopens cleanly.
+   */
+  private fun turnOpenNotebook() {
+    val current = open ?: return
+    if (!current.loaded) return
+    val synced = syncNotebookMetadata(
+      info = current.info,
+      pageStyle = current.canvas.pageStyle,
+      rulingMm = current.canvas.rulingMm,
+      layerNames = current.canvas.layers.names,
+      hiddenLayers = current.canvas.layers.hidden,
+      currentLayer = current.canvas.layers.current,
+      pageCount = current.canvas.pageLayout?.count ?: current.info.pageCount,
+      bookmarks = current.canvas.pageLayout?.bookmarks ?: current.info.bookmarks.toSet(),
+      pdfPages = current.canvas.pageLayout?.backgrounds ?: current.info.pdfPages,
+      now = System.currentTimeMillis(),
+    )
+    val turned = turnNotebookInfo(synced, synced.modified) ?: return
+    if (turned.id in turningIds) return
+    turningIds += turned.id
+    val turnGen = ++openGeneration
+    main.removeCallbacks(saveNow)
+    val snapshot = current.canvas.snapshot()
+    val store = current.pages ?: notebooks.pageStore(synced)
+    current.pdf?.close()
+    current.search?.close()
+    open = null
+    val strokes = snapshot.strokes.map { s ->
+      val dy = turnShiftDy(s.bounds.centerY(), synced.pageHeightMm, turned.pageHeightMm, synced.pageCount)
+      if (dy == 0f) s else s.translated(0f, dy)
+    }
+    val items = snapshot.items.map { item ->
+      val dy = turnShiftDy(item.cy, synced.pageHeightMm, turned.pageHeightMm, synced.pageCount)
+      if (dy == 0f) item else item.mapped(android.graphics.Matrix().apply { setTranslate(0f, dy) })
+    }
+    val turnedSnapshot = PageSnapshot(strokes, snapshot.pageStyle, FloatArray(9).also { android.graphics.Matrix().getValues(it) }, items)
+    store.saveFresh(turnedSnapshot) {
+      io.execute {
+        notebooks.write(turned)
+        writeCover(turned)
+        refreshLibrary()
+        main.post {
+          turningIds -= turned.id
+          val shouldReopen = (open == null && openGeneration == turnGen) || pendingOpenAfterTurnId == turned.id
+          if (pendingOpenAfterTurnId == turned.id) pendingOpenAfterTurnId = null
+          if (shouldReopen) openNotebook(turned)
+        }
+      }
+    }
+  }
+
+  /**
+   * Imports a PDF chosen from inside the canvas's More menu into the current notebook's folder
+   * (via the PDF importer plugin) and opens it cleanly.
+   */
+  private fun importPdfAndOpen(uri: Uri) {
+    val folder = open?.info?.folder ?: libraryFolder
+    save()
+    open?.let(::saveCover)
+    exportMessage = "Importing PDF…"
+    io.execute {
+      val name = IncomingPdf.fileName(displayName(uri))
+      val tried = ArrayList<String>()
+      val info = importFile(uri, name, folder, tried)
+      if (info == null) {
+        main.post { exportMessage = importFailureMessage(listOf(ImportFailure(name, tried))) }
+      } else {
+        refreshLibrary()
+        main.post {
+          exportMessage = null
+          switchTo(info)
+        }
+      }
+    }
+  }
+
   private fun switchTo(info: NotebookInfo) {
     val current = open ?: return openNotebook(info)
     if (current.info.id == info.id) return
+    pendingOpenAfterTurnId = null
+    openGeneration++
+    pdfCropRequest = null
     save()
     saveCover(current)
     current.pdf?.close()
@@ -988,13 +1877,12 @@ class MainActivity : ComponentActivity() {
     openNotebook(info)
   }
 
-  private fun closeTab(info: NotebookInfo) {
-    tabs = tabs.filter { it != info.id }
-    tabPrefs.edit().putString("ids", tabs.joinToString(",")).apply()
-  }
-
   /** Saves and goes back to the library. */
   private fun closeNotebook() {
+    pendingOpenAfterTurnId = null
+    openGeneration++
+    pdfCropRequest = null
+    cancelRunningPlugin()
     save()
     open?.let(::saveCover)
     open?.pdf?.close()
@@ -1004,19 +1892,36 @@ class MainActivity : ComponentActivity() {
     checkStorage() // the permission may have been granted while the notebook was open
   }
 
+  private fun coverFileFor(info: NotebookInfo, dark: Boolean): File =
+    File(notebooks.imagesDir(info).parentFile, if (dark && info.pdfPages.isEmpty()) DARK_COVER_FILE else COVER_FILE)
+
+  private fun writeCoverJpeg(file: File, bitmap: Bitmap) {
+    val tmp = File(file.parentFile, "${file.name}.tmp")
+    try {
+      tmp.outputStream().use { bitmap.compress(Bitmap.CompressFormat.JPEG, 85, it) }
+      if (!tmp.renameTo(file)) tmp.delete()
+    } catch (e: Throwable) {
+      tmp.delete()
+      throw e
+    }
+  }
+
   /**
-   * The library card's cover: the first page as a small picture (`cover.jpg`), redrawn when the
-   * notebook was edited or has none yet. Drawn here (a few ms at this size), written on [io].
+   * The library card's cover: the first page as a small picture (`cover.jpg`, plus `cover-dark.jpg`
+   * for plain notebooks), redrawn when the notebook was edited or a variant is missing. Drawn here
+   * (a few ms at this size), written on [io].
    */
   private fun saveCover(notebook: OpenNotebook) {
-    val file = File(notebooks.imagesDir(notebook.info).parentFile, COVER_FILE)
-    if (!notebook.editedThisVisit && file.exists()) return
-    val picture = try { notebook.canvas.pagePicture(page = 0, widthPx = 360) } catch (e: Exception) { return }
+    val isPlain = notebook.info.pdfPages.isEmpty()
+    val lightFile = coverFileFor(notebook.info, dark = false)
+    val darkFile = coverFileFor(notebook.info, dark = true)
+    if (!notebook.editedThisVisit && lightFile.exists() && (!isPlain || darkFile.exists())) return
+    val light = try { notebook.canvas.pagePicture(page = 0, widthPx = 360, darkPage = false) } catch (e: Exception) { return }
+    val dark = if (isPlain) try { notebook.canvas.pagePicture(page = 0, widthPx = 360, darkPage = true) } catch (e: Exception) { null } else null
     io.execute {
       try {
-        val tmp = File(file.parentFile, "$COVER_FILE.tmp")
-        tmp.outputStream().use { picture.compress(Bitmap.CompressFormat.JPEG, 85, it) }
-        tmp.renameTo(file)
+        writeCoverJpeg(lightFile, light)
+        if (dark != null) writeCoverJpeg(darkFile, dark)
         dev.penlab.app.ui.Covers.forget(notebook.info.id)
         main.post { refreshLibraryQuietly() }
       } catch (e: Exception) {
@@ -1027,13 +1932,35 @@ class MainActivity : ComponentActivity() {
 
   private fun refreshLibraryQuietly() = io.execute { refreshLibrary() }
 
+  /**
+   * Draws a closed notebook's cover from its files and writes `cover.jpg` (plus `cover-dark.jpg`
+   * for plain notebooks). False if there is nothing to show yet. Background thread only (see
+   * [dev.penlab.app.notes.CoverMaker]).
+   */
+  private fun writeCover(info: NotebookInfo): Boolean {
+    val store = notebooks.pageStore(info)
+    val pdf = notebooks.pdfFile(info)
+    val imagesDir = notebooks.imagesDir(info)
+    val light = dev.penlab.app.notes.CoverMaker.make(info, store, pdf, imagesDir, darkPage = false)
+    if (light != null) writeCoverJpeg(coverFileFor(info, dark = false), light)
+    val dark =
+      if (info.pdfPages.isEmpty()) dev.penlab.app.notes.CoverMaker.make(info, store, pdf, imagesDir, darkPage = true)
+      else null
+    if (dark != null) writeCoverJpeg(coverFileFor(info, dark = true), dark)
+    if (light == null && dark == null) return false
+    dev.penlab.app.ui.Covers.forget(info.id)
+    return true
+  }
+
   /** Covers for notebooks that have none (drawn once, at low priority, newest notebooks first). */
   private var coversRunning = false
   private val coversTried = HashSet<String>()
   private fun backfillCovers() {
     if (coversRunning) return
-    val todo = library.filter { "${it.id}@${it.modified}" !in coversTried && !File(notebooks.imagesDir(it).parentFile, COVER_FILE).exists() }
-      .sortedByDescending { it.modified }
+    val todo = library.filter {
+      "${it.id}@${it.modified}" !in coversTried &&
+        (!coverFileFor(it, dark = false).exists() || (it.pdfPages.isEmpty() && !coverFileFor(it, dark = true).exists()))
+    }.sortedByDescending { it.modified }
     if (todo.isEmpty()) return
     coversRunning = true
     todo.forEach { coversTried += "${it.id}@${it.modified}" }
@@ -1042,12 +1969,7 @@ class MainActivity : ComponentActivity() {
       for (info in todo) {
         if (open?.info?.id == info.id) continue
         try {
-          val bitmap = dev.penlab.app.notes.CoverMaker.make(info, notebooks.pageStore(info), notebooks.pdfFile(info), notebooks.imagesDir(info)) ?: continue
-          val file = File(notebooks.imagesDir(info).parentFile, COVER_FILE)
-          val tmp = File(file.parentFile, "$COVER_FILE.tmp")
-          tmp.outputStream().use { bitmap.compress(Bitmap.CompressFormat.JPEG, 85, it) }
-          tmp.renameTo(file)
-          dev.penlab.app.ui.Covers.forget(info.id)
+          if (!writeCover(info)) continue
           made++
           if (made % 6 == 0) main.post { refreshLibraryQuietly() }
         } catch (e: Throwable) {
@@ -1090,13 +2012,17 @@ class MainActivity : ComponentActivity() {
     if (!edited) return // only the view moved: the page file keeps it, nothing else changed
     reindex(notebook)
     val layers = notebook.canvas.layers
-    notebook.info = notebook.info.copy(
-      modified = System.currentTimeMillis(),
+    notebook.info = syncNotebookMetadata(
+      info = notebook.info,
       pageStyle = notebook.canvas.pageStyle,
       rulingMm = notebook.canvas.rulingMm,
       layerNames = layers.names,
-      hiddenLayers = layers.hidden.sorted(),
+      hiddenLayers = layers.hidden,
       currentLayer = layers.current,
+      pageCount = notebook.canvas.pageLayout?.count ?: notebook.info.pageCount,
+      bookmarks = notebook.canvas.pageLayout?.bookmarks ?: notebook.info.bookmarks.toSet(),
+      pdfPages = notebook.canvas.pageLayout?.backgrounds ?: notebook.info.pdfPages,
+      now = System.currentTimeMillis(),
     )
     val info = notebook.info
     io.execute { notebooks.write(info) }
@@ -1111,6 +2037,8 @@ class MainActivity : ComponentActivity() {
   /** Leaving the app (home, another app, screen off) saves straight away. */
   override fun onStop() {
     save()
+    projector.stop()
+    runCatching { unregisterReceiver(packageReceiver) }
     super.onStop()
   }
 
@@ -1184,7 +2112,7 @@ class MainActivity : ComponentActivity() {
     val count = intent.getIntExtra("stress_strokes", 0)
     if (count <= 0) return false // (a throwaway canvas: never saved, so it is safe in release too)
     val info = NotebookInfo("stress", "Stress test", "", NotebookKind.INFINITE, PageStyle.BLANK, 1, emptyList(), 0, 0)
-    val canvas = InkCanvasView(this, darkPage = DARK_PAGE, imagesDir = notebooks.imagesDir(info))
+    val canvas = InkCanvasView(this, darkPage = Accent.isDarkPage, imagesDir = notebooks.imagesDir(info))
     // Its search index lives in the cache (thrown away), to time reading many strokes.
     val notebook = OpenNotebook(info, canvas, pages = null, search = HandwritingIndex(File(cacheDir, "stress-search.txt").apply { delete() }))
     open = notebook
@@ -1214,86 +2142,135 @@ class MainActivity : ComponentActivity() {
 
 private const val AUTOSAVE_DELAY_MS = 400L
 private const val COVER_FILE = "cover.jpg"
+private const val DARK_COVER_FILE = "cover-dark.jpg"
 private const val MAX_TABS = 3
-
-/** Dark page on screen; strokes are still stored (and will export) as ink on white paper. */
-private const val DARK_PAGE = true
+private const val MAX_RECENT_FILES = 6
 
 /** How much one press of a zoom key zooms. */
 private const val KEY_ZOOM_STEP = 1.25f
 
-/** Height of the row of buttons at the top of the note screen, plus its margins. */
-private val TOP_BUTTONS_HEIGHT = 68.dp
+/** Height of the top floating island row plus its margins when the center bar drops to row 2. */
+private val TOP_BUTTONS_HEIGHT = BarHeight + 20.dp
 
-/** The whole app for now: the page, the tool strip on its left edge, and the strip's panels. */
+/** Picks a context-aware fallback icon for external plugin rows without custom `@drawable` icons. */
+internal fun pluginFallbackIcon(label: String): androidx.compose.ui.graphics.vector.ImageVector {
+  val lower = label.lowercase()
+  return when {
+    "record" in lower || "audio" in lower || "mic" in lower -> PenLabIcons.Microphone
+    else -> IdeaIcon
+  }
+}
+
+/**
+ * Horizontal pixel offset for [FileOptionsPopover] inside the top-left chrome column so it
+ * anchors cleanly under the `⋮` overflow button instead of under `<`.
+ */
+internal fun fileOptionsPopoverOffsetPx(pillWidthPx: Int, popoverWidthPx: Int, buttonWidthPx: Int): Int {
+  if (pillWidthPx <= 0 || popoverWidthPx <= 0) return 0
+  return if (pillWidthPx >= popoverWidthPx) {
+    pillWidthPx - popoverWidthPx
+  } else {
+    (pillWidthPx - buttonWidthPx).coerceAtLeast(0)
+  }
+}
+
+/** The canvas screen: edge-to-edge paper, 3-island floating top chrome, and customizable toolbar. */
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
 private fun NoteScreen(
   canvas: InkCanvasView,
   darkPage: Boolean,
+  isPdfNotebook: Boolean,
+  notebookInfo: NotebookInfo,
   viewSettings: ViewSettings,
   toolSettings: ToolSettings,
-  title: String,
+  toolbarConfig: ToolbarConfig,
+  dock: ToolDock,
+  recentNotebooks: List<NotebookInfo>,
+  folders: List<String>,
+  folderColorFor: (String) -> Int?,
   onBack: () -> Unit,
-  /** The other notebook tabs (see MainActivity.tabs), their folder colours, and switching. */
-  otherTabs: List<NotebookInfo>,
-  tabColor: (NotebookInfo) -> Int?,
-  onSwitchTab: (NotebookInfo) -> Unit,
-  onCloseTab: (NotebookInfo) -> Unit,
+  onSwitchNotebook: (NotebookInfo) -> Unit,
+  onRenameNotebook: (String) -> Unit,
+  onMoveNotebook: (String) -> Unit,
+  onTurnNotebook: (() -> Unit)?,
   onExport: () -> Unit,
   onShare: () -> Unit,
+  onOpenSettings: () -> Unit,
   onReport: (where: String) -> Unit,
   onInsertImage: () -> Unit,
+  onAddFromPdf: () -> Unit,
   /** Plugin page actions for the "more" menu (true) or the lasso menu (false), and running one. */
   pluginActions: (selectionEmpty: Boolean) -> List<PluginRegistry.Entry<PageAction>>,
+  /** Plugin screens placed in the toolbar's More panel. */
+  moreMenuActions: () -> List<PluginRegistry.Entry<PageAction>>,
+  /** Plugin screens with their own button in the top-right bar (Claude AI). */
+  topBarActions: () -> List<PluginRegistry.Entry<PageAction>>,
   onPluginAction: (PluginRegistry.Entry<PageAction>) -> Unit,
+  /** The media plugins (lecture recording) in use, and the live recording (null when none). */
+  mediaEntries: () -> List<PluginRegistry.Entry<ExternalMedia>>,
+  mediaSession: MediaSession?,
+  onMediaStart: (PluginRegistry.Entry<ExternalMedia>) -> Unit,
+  /** `start`-less controls: [dev.penlab.sdk.PenLabBridge.MEDIA_PAUSE], MEDIA_RESUME or MEDIA_STOP. */
+  onMediaControl: (String) -> Unit,
   exportMessage: String?,
   onExportMessageShown: () -> Unit,
+  onCancelPlugin: (() -> Unit)? = null,
   onPageEdited: () -> Unit,
   search: HandwritingIndex?,
+  projector: dev.penlab.app.projector.ProjectorController,
 ) {
-  // The toolbar's slots, as saved last time. Changing a size or colour replaces the tool in
-  // its slot (and saves it).
-  val tools = remember { mutableStateListOf<InkTool>().apply { addAll(toolSettings.loadTools()) } }
+  // The toolbar's slots, dynamically sized to [toolbarConfig.penCount] pens + utility tools.
+  val tools = remember { mutableStateListOf<InkTool>().apply { addAll(toolSettings.loadTools(toolbarConfig.penCount)) } }
   var selected by remember { mutableIntStateOf(toolSettings.selectedIndex.coerceIn(0, tools.lastIndex)) }
-  val context = LocalContext.current
+  val resources = androidx.compose.ui.platform.LocalResources.current
   val mmPerDp = remember {
-    val metrics = context.resources.displayMetrics
+    val metrics = resources.displayMetrics
     metrics.density * 25.4f / metrics.xdpi // dp → pixels → millimetres on this screen
   }
   var pageStyle by remember { mutableStateOf(canvas.pageStyle) }
-  var rulingMm by remember { mutableStateOf(canvas.rulingMm) }
-  // Layers as the canvas has them (refreshed when they change), and the one being renamed.
+  var rulingMm by remember { mutableFloatStateOf(canvas.rulingMm) }
   var layerState by remember { mutableStateOf(canvas.layers) }
-  // Which panel is open: a tool's index, PAPER_CELL, or null. [shownPanel] remembers the last
-  // one so it can finish fading out after [openPanel] is cleared.
+  // Which toolbar panel is open: a tool's index, PAPER_CELL, LAYERS_CELL, INSTRUMENTS_CELL, MORE_CELL, or null.
   var openPanel by remember { mutableStateOf<Int?>(null) }
   var shownPanel by remember { mutableIntStateOf(0) }
 
   var canUndo by remember { mutableStateOf(canvas.canUndo) }
   var canRedo by remember { mutableStateOf(canvas.canRedo) }
-  var canClear by remember { mutableStateOf(!canvas.isEmpty) }
-  // Where the lasso selection is on screen, or null. Read when placing its buttons.
+  var canClear by remember { mutableStateOf(canvas.canClearCurrentPage) }
   var selectionRect by remember { mutableStateOf<Rect?>(null) }
-  // Where the pen was held to open the paste menu, or null when it is closed.
+  var selectionMoreOpen by remember { mutableStateOf(false) }
+  var hasClipboard by remember { mutableStateOf(canvas.hasClipboard) }
   var pasteMenuAt by remember { mutableStateOf<Offset?>(null) }
-  // Page zoom and angle for the readout, updated only when the whole-number values change.
+  // Page zoom and angle for the right island readout, updated only when whole-number values change.
   var viewZoom by remember { mutableIntStateOf(canvas.zoomPercent) }
   var viewAngle by remember { mutableIntStateOf(Math.round(canvas.angleDegrees)) }
+
+  // Top-chrome popovers (mutually exclusive with each other and with toolbar panels).
+  var fileQuickMenuOpen by remember { mutableStateOf(false) }
+  var fileOptionsOpen by remember { mutableStateOf(false) }
   var viewPanelOpen by remember { mutableStateOf(false) }
-  var moreMenuOpen by remember { mutableStateOf(false) }
-  // Full screen: the top bar and Android's status bar hide; the tools stay.
+  var pageConfigOpen by remember { mutableStateOf(false) }
+  var pageConfigTab by remember { mutableStateOf(if (canvas.pageLayout != null) PageConfigTab.PAGES else PageConfigTab.PAPER) }
+  var searchOpen by remember { mutableStateOf(false) }
+
+  // Current-file dialogs triggered from FileQuickMenuPopover.
+  var renamingNotebook by remember { mutableStateOf(false) }
+  var movingNotebook by remember { mutableStateOf(false) }
+
+  // Full screen: the 3-island top chrome and Android's status bar hide; the tools stay.
   var fullScreen by remember { mutableStateOf(false) }
   // Present mode (projecting in class): only the page and the ink show. Never remembered across
-  // launches. The toolbar comes back for a few seconds ([PEEK_TOOLS_MS]) on request.
+  // launches. The pencil corner button shows or hides the toolbar (a toggle, no timer).
   var present by remember { mutableStateOf(false) }
   var toolsPeeking by remember { mutableStateOf(false) }
-  // Bumped by every use of the peeking toolbar, so the hide timer restarts from the last one.
-  var peekUses by remember { mutableIntStateOf(0) }
-  val chrome = ScreenChrome(fullScreen = fullScreen, present = present, toolsPeeking = toolsPeeking)
+  var presentHintVisible by remember { mutableStateOf(false) }
+  val chrome = ScreenChrome(fullScreen = fullScreen, present = present, toolsPeeking = toolsPeeking, wheelDocked = dock.side.isCorner)
   val view = androidx.compose.ui.platform.LocalView.current
-  DisposableEffect(chrome.keepScreenOn) {
+  // Present mode and Projector view both keep the screen on: the class is looking at it.
+  DisposableEffect(chrome.keepScreenOn || projector.active) {
     val window = (view.context as? android.app.Activity)?.window
-    if (chrome.keepScreenOn) window?.addFlags(android.view.WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
+    if (chrome.keepScreenOn || projector.active) window?.addFlags(android.view.WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
     onDispose { window?.clearFlags(android.view.WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON) }
   }
   DisposableEffect(chrome.systemBarsHidden) {
@@ -1307,67 +2284,87 @@ private fun NoteScreen(
     }
     onDispose { bars?.show(androidx.core.view.WindowInsetsCompat.Type.systemBars()) }
   }
-  // Handwriting search: the panel, the words, the matches, which match is shown, and the reader's status.
-  var searchOpen by remember { mutableStateOf(false) }
+
+  // Handwriting search state.
   var searchQuery by remember { mutableStateOf("") }
   var searchHits by remember { mutableStateOf<List<HandwritingIndex.Hit>>(emptyList()) }
   var searchShown by remember { mutableStateOf<Int?>(null) }
   var searchStatus by remember { mutableStateOf(search?.status ?: HandwritingIndex.Status.Ready) }
   fun runSearch() {
     searchHits = search?.search(searchQuery).orEmpty()
+    searchShown = searchShown?.let { idx ->
+      if (searchHits.isEmpty()) null else dev.penlab.app.ui.clampSearchStepperIndex(idx, searchHits.size)
+    }
   }
-  // After a jump (search result, page grid): where you were writing, to go back in one tap.
   var jumpBack by remember { mutableStateOf<Pair<FloatArray, Int>?>(null) }
-  fun showHit(index: Int) {
+  fun previewHit(index: Int) {
     val hit = searchHits.getOrNull(index) ?: return
     if (jumpBack == null) jumpBack = canvas.currentView() to canvas.currentPage
     searchShown = index
-    searchOpen = false
     canvas.showSearchHit(hit.line.rect)
+  }
+  fun showHit(index: Int) {
+    previewHit(index)
+    searchOpen = false
   }
   DisposableEffect(search) {
     search?.onStatus = { status ->
       searchStatus = status
-      runSearch() // new lines may match
+      runSearch()
     }
     onDispose { search?.onStatus = {} }
   }
-  // Notebook pages: which one is in the middle of the screen, and a counter that changes with
-  // the content so the page grid redraws its thumbnails.
+
   var currentPage by remember { mutableIntStateOf(canvas.currentPage) }
   var contentVersion by remember { mutableIntStateOf(0) }
-  var pagesOpen by remember { mutableStateOf(false) }
   var rulerOn by remember { mutableStateOf(canvas.rulerVisible) }
-  // The text form: which box is being edited (null = new one) and its current text.
-  var editingText by remember { mutableStateOf<Pair<String?, String>?>(null) }
   var protractorOn by remember { mutableStateOf(canvas.protractorVisible) }
-  val dock = remember { ToolDock(context) }
-  // Everything that opens over the canvas and is dismissed by a press outside it. One list, one
-  // rule: while any of these is open, a press outside it only closes it (no ink, no tap). The tool
-  // panel, the wheel and the paste menu are always dismissed by a press anywhere off the toolbar;
-  // the top-bar surfaces (view panel, page grid, search, more menu) only by a press off the top
-  // bar, because the bar's own buttons toggle them.
-  val topBarBounds = remember { arrayOfNulls<Rect>(2) }
-  fun topBarOverlayOpen() = viewPanelOpen || pagesOpen || searchOpen || moreMenuOpen
+  var editingText by remember { mutableStateOf<Pair<String?, String>?>(null) }
+
+  // Exact hit regions for the floating top islands and their open popovers:
+  // [0] Left pill, [1] Right pill, [2] Left popover, [3] Right popover, [4] the recording pill.
+  val topBarBounds = remember { arrayOfNulls<Rect>(5) }
+  val pasteMenuBounds = remember { arrayOfNulls<Rect>(1) }
+  fun topBarOverlayOpen() =
+    fileQuickMenuOpen || fileOptionsOpen || viewPanelOpen || pageConfigOpen || searchOpen
+  fun closeTopBarOverlays() {
+    fileQuickMenuOpen = false
+    fileOptionsOpen = false
+    viewPanelOpen = false
+    pageConfigOpen = false
+    searchOpen = false
+    topBarBounds[2] = null
+    topBarBounds[3] = null
+  }
   fun closeOverlays(topBarToo: Boolean) {
     openPanel = null
     dock.wheelOpen = false
     pasteMenuAt = null
-    if (topBarToo) {
-      viewPanelOpen = false
-      pagesOpen = false
-      searchOpen = false
-      moreMenuOpen = false
-    }
+    pasteMenuBounds[0] = null
+    selectionMoreOpen = false
+    if (topBarToo) closeTopBarOverlays()
   }
-  // The colour wheel: which tool slot it is choosing for, or null when closed.
   var colorWheelFor by remember { mutableStateOf<Int?>(null) }
-  // The eyedropper is waiting for a touch on the page (a hint says so).
   var eyedropperOn by remember { mutableStateOf(false) }
   var renamingLayer by remember { mutableStateOf<Int?>(null) }
+  var textPlacementHintVisible by remember { mutableStateOf(false) }
+  LaunchedEffect(textPlacementHintVisible) {
+    if (textPlacementHintVisible) {
+      delay(2800L)
+      textPlacementHintVisible = false
+    }
+  }
+  fun openSettings() {
+    eyedropperOn = false
+    canvas.onColorSampled = null
+    closeOverlays(topBarToo = true)
+    onOpenSettings()
+  }
   fun hidePeekingTools() {
+    eyedropperOn = false
+    canvas.onColorSampled = null
     toolsPeeking = false
-    closeOverlays(topBarToo = true) // so a panel does not come back with the next peek
+    closeOverlays(topBarToo = true)
     colorWheelFor = null
   }
   fun enterPresent() {
@@ -1378,71 +2375,181 @@ private fun NoteScreen(
     canvas.onColorSampled = null
     toolsPeeking = false
     present = true
+    presentHintVisible = true
   }
   fun leavePresent() {
+    presentHintVisible = false
     hidePeekingTools()
     present = false
   }
+  LaunchedEffect(presentHintVisible) {
+    if (presentHintVisible) {
+      delay(PRESENT_HINT_MS)
+      presentHintVisible = false
+    }
+  }
+  // The space the toolbar covers beside the page, as the dock last reported it. Present mode
+  // hides the toolbar, so the page may use the whole screen; leaving restores these.
+  val dockSides = remember { floatArrayOf(0f, 0f, 0f) } // left, right, bottom
+  // Where the page was panned and zoomed to just before Present: leaving puts it back.
+  val viewBeforePresent = remember { ViewMemory() }
   DisposableEffect(present) {
-    canvas.presenting = present // hides the selection box and handles, and stops new selections
+    // Order matters: every call below re-clamps the view with the rules in force at that moment.
+    canvas.presenting = present // hides the selection box and handles, stops new selections, lets the page start at the very top
+    if (present) {
+      viewBeforePresent.keep(canvas.currentView())
+      canvas.setSideInsets(0f, 0f)
+      canvas.setBottomInset(0f)
+      canvas.fitToWidth() // fills the screen
+    } else {
+      canvas.setSideInsets(dockSides[0], dockSides[1])
+      canvas.setBottomInset(dockSides[2])
+      viewBeforePresent.take()?.let(canvas::restoreView)
+    }
     onDispose { canvas.presenting = false }
   }
-  BackHandler(enabled = chrome.backLeavesPresent) { leavePresent() }
-  // The peeking toolbar hides again a few seconds after it was last used.
-  LaunchedEffect(present, toolsPeeking, peekUses, openPanel, dock.wheelOpen, dock.dragging, colorWheelFor, eyedropperOn, renamingLayer) {
-    if (present && toolsPeeking && peekMayEnd(openPanel != null, dock.wheelOpen, dock.dragging, colorWheelFor != null || eyedropperOn || renamingLayer != null)) {
-      delay(PEEK_TOOLS_MS)
-      hidePeekingTools()
+  // One Back handler for the note screen, registered after (so ahead of) the leave-notebook one in
+  // the parent: overlay first, then a selection, then Present, then full screen; otherwise it is off and Back leaves.
+  val anyOverlayOpen =
+    openPanel != null || dock.wheelOpen || pasteMenuAt != null || selectionMoreOpen ||
+      topBarOverlayOpen() || colorWheelFor != null || eyedropperOn
+  BackHandler(enabled = anyOverlayOpen || selectionRect != null || present || fullScreen) {
+    when (backAction(anyOverlayOpen, present, fullScreen, selection = selectionRect != null)) {
+      BackAction.CLOSE_OVERLAYS -> {
+        colorWheelFor?.let { slot -> tools.getOrNull(slot)?.let { toolSettings.addRecentColor(it.paperColor) } }
+        eyedropperOn = false
+        canvas.onColorSampled = null
+        closeOverlays(topBarToo = true)
+        colorWheelFor = null
+      }
+      BackAction.CLEAR_SELECTION -> canvas.clearSelection()
+      BackAction.LEAVE_PRESENT -> leavePresent()
+      BackAction.LEAVE_FULL_SCREEN -> fullScreen = false
+      BackAction.LEAVE_NOTEBOOK -> Unit
     }
   }
   val messages = remember { SnackbarHostState() }
   val scope = rememberCoroutineScope()
-  LaunchedEffect(exportMessage) { showExportMessage(exportMessage, messages, onExportMessageShown) }
+  LaunchedEffect(exportMessage) {
+    showExportMessage(
+      message = exportMessage,
+      messages = messages,
+      actionLabel = if (onCancelPlugin != null) "Cancel" else null,
+      onAction = onCancelPlugin,
+      onShown = onExportMessageShown,
+    )
+  }
 
-  // The canvas is a classic Android view. It is told about the chosen tool here, directly from
-  // each tap that changes it (not as a by-product of the screen redrawing), and it tells
-  // Compose when the page changed or the pen came down.
   fun sendToolsToCanvas() {
-    canvas.tool = tools[selected]
-    canvas.eraserRadiusDp = tools.first { it.isEraser }.sizeDp
-    canvas.partialErase = tools.first { it.isEraser }.partialErase
+    val safeIndex = selected.coerceIn(0, tools.lastIndex)
+    if (safeIndex != selected) selected = safeIndex
+    canvas.tool = tools[safeIndex]
+    val eraser = tools.firstOrNull { it.isEraser }
+    if (eraser != null) {
+      canvas.eraserRadiusDp = eraser.sizeDp
+      canvas.partialErase = eraser.partialErase
+    }
     toolSettings.saveTools(tools)
-    toolSettings.selectedIndex = selected
+    toolSettings.selectedIndex = safeIndex
+  }
+
+  // Live-resize pen slots whenever the user adjusts penCount in Settings.
+  LaunchedEffect(toolbarConfig.penCount) {
+    val currentPenCount = tools.count { it.kind == InkTool.Kind.PEN }
+    if (currentPenCount != toolbarConfig.penCount) {
+      val prevTool = tools.getOrNull(selected)
+      val resized = toolSettings.resizeTools(tools.toList(), toolbarConfig.penCount)
+      tools.clear()
+      tools.addAll(resized)
+      selected =
+        when {
+          prevTool == null -> 0
+          prevTool.kind == InkTool.Kind.PEN -> selected.coerceIn(0, toolbarConfig.penCount - 1)
+          else -> tools.indexOfFirst { it.kind == prevTool.kind }.takeIf { it >= 0 } ?: 0
+        }
+      if (openPanel != null && openPanel!! >= 0) openPanel = null
+      sendToolsToCanvas()
+    }
+  }
+
+  // This notebook is what a cabled projector shows; the one-time offer comes through the snackbar.
+  DisposableEffect(canvas) {
+    projector.attach(canvas)
+    onDispose { projector.detach(canvas) }
+  }
+  LaunchedEffect(projector.offerPending) {
+    if (projector.offerPending && !present) {
+      projector.offerShown()
+      val result = messages.showSnackbar("Projector connected", actionLabel = "Show only the page", duration = SnackbarDuration.Long)
+      if (result == SnackbarResult.ActionPerformed) projector.begin()
+    }
   }
   DisposableEffect(canvas) {
     sendToolsToCanvas()
+    pageStyle = canvas.pageStyle
+    rulingMm = canvas.rulingMm
+    layerState = canvas.layers
+    canUndo = canvas.canUndo
+    canRedo = canvas.canRedo
+    canClear = canvas.canClearCurrentPage
+    canvas.onPageStyleChanged = { pageStyle = it }
     canvas.onHistoryChanged = {
       canUndo = canvas.canUndo
       canRedo = canvas.canRedo
-      canClear = !canvas.isEmpty
+      canClear = canvas.canClearCurrentPage
+      pageStyle = canvas.pageStyle
+      rulingMm = canvas.rulingMm
       contentVersion++
       onPageEdited()
+      projector.markDirty() // stroke committed, undo/redo, items, pages, layers, paper: all end here
     }
     canvas.onPageTouched = {
-      jumpBack = null // writing there means you've settled where you jumped to
-      closeOverlays(topBarToo = true) // writing closes any open panel or menu
-      if (present && toolsPeeking) hidePeekingTools() // she is writing again: the tools step aside
+      jumpBack = null
+      presentHintVisible = false
+      closeOverlays(topBarToo = true)
     }
-    canvas.onPasteMenu = { x, y -> if (!present) pasteMenuAt = Offset(x, y) }
-    canvas.onCurrentPageChanged = { currentPage = it }
-    canvas.onTextRequest = { id, existing -> editingText = id to existing }
+    canvas.onClipboardChanged = { hasClipboard = it }
+    canvas.onPasteMenu = { x, y ->
+      if (!present) {
+        closeOverlays(topBarToo = true)
+        pasteMenuAt = Offset(x, y)
+      }
+    }
+    canvas.onCurrentPageChanged = {
+      currentPage = it
+      canClear = canvas.canClearCurrentPage
+    }
+    canvas.onTextRequest = { id, existing ->
+      textPlacementHintVisible = false
+      editingText = id to existing
+    }
     canvas.onNotice = { text -> if (!present) scope.launch { messages.currentSnackbarData?.dismiss(); messages.showSnackbar(text, duration = SnackbarDuration.Short) } }
     canvas.onLayersChanged = {
       layerState = canvas.layers
+      canClear = canvas.canClearCurrentPage
       onPageEdited() // worth saving
+      projector.markDirty()
     }
-    canvas.onPicturesUpdated = { contentVersion++ }
+    canvas.onPicturesUpdated = {
+      contentVersion++
+      projector.markDirty() // a PDF page finished drawing
+    }
     canvas.onViewChanged = { zoom, angle ->
       viewZoom = zoom
       viewAngle = angle
     }
-    canvas.onSelectionChanged = { r -> selectionRect = r?.let { Rect(it.left, it.top, it.right, it.bottom) } }
+    canvas.onSelectionChanged = { r ->
+      selectionRect = r?.let { Rect(it.left, it.top, it.right, it.bottom) }
+      if (r == null) selectionMoreOpen = false
+    }
 
     onDispose {
+      canvas.onPageStyleChanged = {}
       canvas.onHistoryChanged = {}
       canvas.onNotice = {}
       canvas.onPageTouched = {}
       canvas.onSelectionChanged = {}
+      canvas.onClipboardChanged = {}
       canvas.onPasteMenu = { _, _ -> }
       canvas.onViewChanged = { _, _ -> }
       canvas.onCurrentPageChanged = {}
@@ -1453,38 +2560,79 @@ private fun NoteScreen(
   }
 
   fun togglePanel(cell: Int) {
+    dock.wheelOpen = false
     if (openPanel == cell) {
       openPanel = null
     } else {
+      closeTopBarOverlays()
+      pasteMenuAt = null
       shownPanel = cell
       openPanel = cell
     }
   }
+
+  fun clearPageWithUndo() {
+    openPanel = null
+    if (!canvas.clear()) {
+      canClear = canvas.canClearCurrentPage
+      return
+    }
+    scope.launch {
+      messages.currentSnackbarData?.dismiss()
+      val result = messages.showSnackbar("Page cleared", actionLabel = "Undo", duration = SnackbarDuration.Short)
+      if (result == SnackbarResult.ActionPerformed) canvas.undo()
+    }
+  }
+
+  fun startEyedropper(slot: Int) {
+    openPanel = null
+    dock.wheelOpen = false
+    colorWheelFor = null
+    eyedropperOn = true
+    canvas.onColorSampled = { sampled ->
+      eyedropperOn = false
+      if (sampled != null && slot in tools.indices) {
+        val color = (sampled and 0x00FFFFFF) or (tools[slot].paperColor and 0xFF000000.toInt())
+        tools[slot] = tools[slot].copy(paperColor = color)
+        toolSettings.addRecentColor(color)
+        sendToolsToCanvas()
+      }
+    }
+  }
+
   val isPalm = { canvas.isPenWriting }
+  // Neutral subtle 1px border (InkColors.pageEdgeOnScreen) prevents harsh bright framing under top chrome.
+  canvas.pageEdgeAccent = null
 
-  // Bold accent: page edges in the look's colour (faint, so the page still reads as paper).
-  val edgeAccent = dev.penlab.app.ui.theme.Accent.theme.accent
-  LaunchedEffect(edgeAccent) { canvas.pageEdgeAccent = edgeAccent.copy(alpha = 0.55f).toArgb() }
+  // Fade top chrome and toolbar smoothly while ColorWheel is open so underlying pills never bleed through.
+  val topChromeAlpha by androidx.compose.animation.core.animateFloatAsState(
+    targetValue = if (colorWheelFor != null) 0f else 1f,
+    animationSpec = Motion.tween(120),
+    label = "topChromeAlpha",
+  )
 
-  // Undo and redo leave the strip when the window is too short for all of it.
-  val windowHeight = with(LocalDensity.current) { LocalWindowInfo.current.containerSize.height.toDp() }
-  val showHistory = windowHeight >= toolbarHeight(tools.size, showHistory = true) + WINDOW_MARGIN
+  // Measure left, right, and recording floating island widths so DockedToolbar knows the free middle span.
+  var leftIslandWidthPx by remember { mutableIntStateOf(0) }
+  var rightIslandWidthPx by remember { mutableIntStateOf(0) }
+  var mediaPillWidthPx by remember { mutableIntStateOf(0) }
+  var optionsPopoverWidthPx by remember { mutableIntStateOf(0) }
+  val topBarMediaEntries = mediaEntries().filter { it.capability.placement == MediaPlacement.TOP_BAR }
+  val showMediaPill = chrome.mediaPill && (mediaSession != null || (chrome.topBar && topBarMediaEntries.isNotEmpty()))
 
   Box(
     Modifier.fillMaxSize().pointerInput(dock) {
-      // Any press (pen or finger) outside the toolbar and its panel closes the panel and the
-      // wheel. Watching here, above everything, catches presses the page itself misses
-      // (user request: sometimes the ruler panel stayed open after picking it from the wheel).
       awaitPointerEventScope {
         while (true) {
           val event = awaitPointerEvent(androidx.compose.ui.input.pointer.PointerEventPass.Initial)
           if (event.type != androidx.compose.ui.input.pointer.PointerEventType.Press) continue
           val at = event.changes.firstOrNull()?.position ?: continue
           if (dock.isOnDock(at)) {
-            if (toolsPeeking) peekUses++ // using the peeking toolbar keeps it a little longer
+            if (topBarOverlayOpen()) closeTopBarOverlays()
             continue
           }
-          // A press on the top bar leaves its own surfaces to the bar's buttons (they toggle).
+          if (pasteMenuAt != null && pasteMenuBounds[0]?.contains(at) == true) {
+            continue
+          }
           val onTopBar = topBarBounds.any { it?.contains(at) == true }
           val somethingOpen = openPanel != null || dock.wheelOpen || pasteMenuAt != null || (!onTopBar && topBarOverlayOpen())
           closeOverlays(topBarToo = !onTopBar)
@@ -1497,39 +2645,77 @@ private fun NoteScreen(
 
     val density = LocalDensity.current
     val safe = WindowInsets.safeDrawing
+    val topStatusInsets =
+      if (chrome.systemBarsHidden) WindowInsets.statusBars
+      else WindowInsets.statusBarsIgnoringVisibility
+    val statusTopPx = topStatusInsets.getTop(density)
     val layoutDirection = androidx.compose.ui.platform.LocalLayoutDirection.current
+    // Back (sides) and Home (bottom) swipe zones: the corner wheel keeps clear of them.
+    val gestureZones = WindowInsets.systemGestures.union(WindowInsets.mandatorySystemGestures)
     val insets =
       with(density) {
+        val leftOccupiedDp =
+          topRowLeftOccupiedDp(
+            filePillWidthDp = leftIslandWidthPx.toDp().value,
+            mediaPillVisibleOnTopBar = showMediaPill && chrome.topBar,
+            mediaPillWidthDp = mediaPillWidthPx.toDp().value,
+            gapDp = PenLabSpacing.sm.value,
+          ).dp
         DockInsets(
-          top = safe.getTop(density).toDp(),
+          top = statusTopPx.toDp(),
           bottom = safe.getBottom(density).toDp(),
           left = safe.getLeft(density, layoutDirection).toDp(),
           right = safe.getRight(density, layoutDirection).toDp(),
           topButtons = TOP_BUTTONS_HEIGHT,
+          topRowLeftClearance = leftOccupiedDp,
+          topRowRightClearance = rightIslandWidthPx.toDp(),
+          topChromeVisible = chrome.topBar,
+          gestureLeft = gestureZones.getLeft(density, layoutDirection).toDp(),
+          gestureRight = gestureZones.getRight(density, layoutDirection).toDp(),
+          gestureBottom = gestureZones.getBottom(density).toDp(),
+          immersive = chrome.systemBarsHidden,
         )
       }
+
+    // Build ordered DockItems directly from ToolbarConfig.
+    val penIndices = tools.indices.filter { tools[it].kind == InkTool.Kind.PEN }
+    val eraserIndex = tools.indexOfFirst { it.isEraser }
+    val lassoIndex = tools.indexOfFirst { it.isLasso }
+    val fillIndex = tools.indexOfFirst { it.isFill }
+    val highlighterIndex = tools.indexOfFirst { it.isHighlighter }
+    val textIndex = tools.indexOfFirst { it.isText }
+
     val dockItems = buildList {
-      tools.indices.forEach { add(DockItem.Tool(it)) }
-      if (showHistory && !dock.side.isCorner) {
-        add(DockItem.Undo)
-        add(DockItem.Redo)
-      }
-      // On the corner wheel only the tools; the page actions move to the top bar.
-      if (!dock.side.isCorner) {
-        add(DockItem.Paper)
-        add(DockItem.Layers)
-        add(DockItem.Instruments)
-        add(DockItem.Clear)
+      for (item in toolbarConfig.visibleOrderedItems) {
+        when (item) {
+          ToolbarItem.PENS -> penIndices.forEach { add(DockItem.Tool(it)) }
+          ToolbarItem.ERASER -> if (eraserIndex >= 0) add(DockItem.Tool(eraserIndex))
+          ToolbarItem.SELECT -> if (lassoIndex >= 0) add(DockItem.Tool(lassoIndex))
+          ToolbarItem.FILL -> if (fillIndex >= 0) add(DockItem.Tool(fillIndex))
+          ToolbarItem.TOOLS -> add(DockItem.Instruments)
+          ToolbarItem.MORE -> add(DockItem.More)
+          ToolbarItem.UNDO_REDO -> {
+            add(DockItem.Undo)
+            add(DockItem.Redo)
+          }
+          ToolbarItem.HIGHLIGHTER -> if (highlighterIndex >= 0) add(DockItem.Tool(highlighterIndex))
+          ToolbarItem.TEXT -> if (textIndex >= 0) add(DockItem.Tool(textIndex))
+          ToolbarItem.LAYERS -> add(DockItem.Layers)
+          ToolbarItem.CLEAR -> add(DockItem.Clear)
+        }
       }
     }
+
     val onDockItem: (DockItem) -> Unit = { item ->
-      canvas.onColorSampled = null // touching the toolbar cancels a waiting eyedropper
+      canvas.onColorSampled = null
       eyedropperOn = false
+      closeTopBarOverlays()
+      pasteMenuAt = null
       when (item) {
         is DockItem.Tool -> {
           val index = item.index
           if (index == selected) {
-            if (!tools[index].isLasso) togglePanel(index) // the lasso has no options
+            if (!tools[index].isLasso) togglePanel(index)
           } else {
             selected = index
             openPanel = null
@@ -1540,7 +2726,7 @@ private fun NoteScreen(
         DockItem.Undo -> canvas.undo()
         DockItem.Redo -> canvas.redo()
         DockItem.Paper -> {
-          dock.wheelOpen = false // the panel takes over from the wheel
+          dock.wheelOpen = false
           togglePanel(PAPER_CELL)
         }
         DockItem.Layers -> {
@@ -1551,18 +2737,20 @@ private fun NoteScreen(
           dock.wheelOpen = false
           togglePanel(INSTRUMENTS_CELL)
         }
-        DockItem.Clear -> {
-          openPanel = null
-          canvas.clear()
-          // Clearing is one tap, so say what happened and offer the way back.
-          scope.launch {
-            messages.currentSnackbarData?.dismiss()
-            val result = messages.showSnackbar("Page cleared", actionLabel = "Undo", duration = SnackbarDuration.Short)
-            if (result == SnackbarResult.ActionPerformed) canvas.undo()
-          }
+        DockItem.More -> {
+          dock.wheelOpen = false
+          togglePanel(MORE_CELL)
         }
+        DockItem.Clear -> clearPageWithUndo()
       }
     }
+
+    androidx.compose.runtime.SideEffect {
+      canvas.horizontalToolbarSpanPx =
+        if (!chrome.toolbar || dock.dragging || dock.side.isVertical || dock.side.isCorner || dock.barBounds.isEmpty) null
+        else dock.barBounds.top to dock.barBounds.bottom
+    }
+
     if (chrome.toolbar) DockedToolbar(
       dock = dock,
       items = dockItems,
@@ -1576,16 +2764,87 @@ private fun NoteScreen(
       onItem = onDockItem,
       isPalm = isPalm,
       scope = scope,
-      onDragStart = { openPanel = null },
+      onDragStart = { closeOverlays(topBarToo = true) },
       insets = insets,
       panelKey = openPanel,
       onSidesCovered = { left, right ->
-        canvas.setSideInsets(left, right)
+        dockSides[0] = left
+        dockSides[1] = right
+        if (!present) canvas.setSideInsets(left, right) // the peeking toolbar overlays the page
       },
-      // Above the top bar's band, which is composed later (user request: the band covered the toolbar).
-      modifier = Modifier.fillMaxSize().zIndex(1f),
+      onBottomCovered = { bottom ->
+        dockSides[2] = bottom
+        if (!present) canvas.setBottomInset(bottom)
+      },
+      instrumentsActive = rulerOn || protractorOn,
+      modifier = Modifier.fillMaxSize().graphicsLayer { alpha = topChromeAlpha }, // raises itself above other chrome while open (inside DockedToolbar)
     ) {
-        if (shownPanel == LAYERS_CELL) {
+      when (shownPanel) {
+        MORE_CELL -> {
+          MoreToolsPanel(
+            canClear = canClear,
+            onAddFromPdf = {
+              openPanel = null
+              onAddFromPdf()
+            },
+            onAddImage = {
+              openPanel = null
+              onInsertImage()
+            },
+            onSelectHighlighter = {
+              if (highlighterIndex >= 0) {
+                selected = highlighterIndex
+                sendToolsToCanvas()
+                shownPanel = highlighterIndex
+                openPanel = highlighterIndex
+              } else {
+                openPanel = null
+              }
+            },
+            onSelectTextBox = {
+              if (textIndex >= 0) {
+                selected = textIndex
+                sendToolsToCanvas()
+                textPlacementHintVisible = true
+              }
+              openPanel = null
+            },
+            onOpenLayers = {
+              shownPanel = LAYERS_CELL
+              openPanel = LAYERS_CELL
+            },
+            onClearPage = { clearPageWithUndo() },
+            pluginItems =
+              moreMenuActions().map { entry ->
+                MenuAction(
+                  icon = pluginFallbackIcon(entry.capability.label),
+                  label = entry.capability.label,
+                  onClick = {
+                    openPanel = null
+                    onPluginAction(entry)
+                  },
+                  iconRes = entry.capability.iconRes,
+                  iconBitmap = (entry.capability as? HasExternalIcon)?.externalIcon,
+                  group = entry.plugin.name,
+                )
+              } +
+                // "Record lecture" (media plugins): a recording at a time, so no entry while one is live.
+                mediaEntries().filter { mediaSession == null && it.capability.placement == MediaPlacement.MORE_MENU }.map { entry ->
+                  MenuAction(
+                    icon = PenLabIcons.Microphone,
+                    label = entry.capability.label,
+                    onClick = {
+                      openPanel = null
+                      onMediaStart(entry)
+                    },
+                    iconBitmap = (entry.capability as? HasExternalIcon)?.externalIcon,
+                    group = entry.plugin.name,
+                  )
+                },
+            isPalm = isPalm,
+          )
+        }
+        LAYERS_CELL -> {
           LayersPanel(
             names = layerState.names,
             hidden = layerState.hidden,
@@ -1604,7 +2863,8 @@ private fun NoteScreen(
             onAdd = canvas::addLayer,
             isPalm = isPalm,
           )
-        } else if (shownPanel == INSTRUMENTS_CELL) {
+        }
+        INSTRUMENTS_CELL -> {
           InstrumentsPanel(
             rulerOn = rulerOn,
             protractorOn = protractorOn,
@@ -1616,16 +2876,18 @@ private fun NoteScreen(
               protractorOn = it
               canvas.protractorVisible = it
             },
+            shapeSnappingOn = viewSettings.shapeSnapping,
+            onShapeSnapping = viewSettings::setShapeSnapping,
             isPalm = isPalm,
           )
-        } else if (shownPanel == PAPER_CELL) {
+        }
+        PAPER_CELL -> {
           PaperPanel(
             style = pageStyle,
             darkPage = darkPage,
             onStylePicked = {
               pageStyle = it
               canvas.pageStyle = it
-              // Each paper has its own usual spacing; a new paper starts from it.
               rulingMm = 0f
               canvas.rulingMm = 0f
             },
@@ -1634,69 +2896,116 @@ private fun NoteScreen(
               rulingMm = it
               canvas.rulingMm = it
             },
-            isPalm = isPalm,
-          )
-        } else {
-          ToolOptionsPanel(
-            tool = tools[shownPanel],
-            darkPage = darkPage,
-            // A pick closes the panel, so it is never in the way of the next stroke.
-            onStylePicked = {
-              tools[shownPanel] = tools[shownPanel].copy(style = it)
-              openPanel = null
-              dock.wheelOpen = false // a pick from the panel is done with the wheel too
-              sendToolsToCanvas()
-            },
-            onLinePicked = {
-              tools[shownPanel] = tools[shownPanel].copy(line = it)
-              sendToolsToCanvas()
-            },
-            onEraseModePicked = {
-              tools[shownPanel] = tools[shownPanel].copy(partialErase = it)
-              sendToolsToCanvas()
-            },
-            favourites = toolSettings.favourites.getValue(tools[shownPanel].kind),
-            mmPerDp = mmPerDp,
-            // Sliding changes the size live and keeps the panel open.
-            onSizeChanging = {
-              tools[shownPanel] = tools[shownPanel].copy(sizeDp = Math.round(it * 10f) / 10f)
-              sendToolsToCanvas()
-            },
-            onSizePicked = {
-              tools[shownPanel] = tools[shownPanel].copy(sizeDp = it)
-              openPanel = null
-              dock.wheelOpen = false // a pick from the panel is done with the wheel too
-              sendToolsToCanvas()
-            },
-            onAddFavourite = { toolSettings.addFavourite(tools[shownPanel].kind, tools[shownPanel].sizeDp) },
-            onRemoveFavourite = { toolSettings.removeFavourite(tools[shownPanel].kind, it) },
-            onColorPicked = {
-              tools[shownPanel] = tools[shownPanel].copy(paperColor = it)
-              openPanel = null
-              dock.wheelOpen = false // a pick from the panel is done with the wheel too
-              sendToolsToCanvas()
-            },
-            onMoreColors = {
-              colorWheelFor = shownPanel
-              openPanel = null
-            },
+            isPdfNotebook = isPdfNotebook,
+            showPaperModeToggle = true,
             isPalm = isPalm,
           )
         }
+        else -> {
+          val panelTool = tools.getOrNull(shownPanel)
+          if (panelTool != null) {
+            ToolOptionsPanel(
+              tool = panelTool,
+              darkPage = darkPage,
+              onStylePicked = {
+                tools[shownPanel] = tools[shownPanel].copy(style = it)
+                sendToolsToCanvas()
+              },
+              onLinePicked = {
+                tools[shownPanel] = tools[shownPanel].copy(line = it)
+                sendToolsToCanvas()
+              },
+              onEraseModePicked = {
+                tools[shownPanel] = tools[shownPanel].copy(partialErase = it)
+                sendToolsToCanvas()
+              },
+              favourites = toolSettings.favourites.getValue(panelTool.kind),
+              mmPerDp = mmPerDp,
+              onSizeChanging = {
+                tools[shownPanel] = tools[shownPanel].copy(sizeDp = Math.round(it * 10f) / 10f)
+                sendToolsToCanvas()
+              },
+              onSizePicked = {
+                tools[shownPanel] = tools[shownPanel].copy(sizeDp = it)
+                sendToolsToCanvas()
+              },
+              onAddFavourite = { toolSettings.addFavourite(panelTool.kind, tools[shownPanel].sizeDp) },
+              onRemoveFavourite = { toolSettings.removeFavourite(panelTool.kind, it) },
+              onColorPicked = {
+                tools[shownPanel] = tools[shownPanel].copy(paperColor = it)
+                sendToolsToCanvas()
+              },
+              onMoreColors = {
+                colorWheelFor = shownPanel
+                openPanel = null
+                dock.wheelOpen = false
+              },
+              onPickEyedropper = { startEyedropper(shownPanel) },
+              isPalm = isPalm,
+              eraserVelocityScalingOn = viewSettings.eraserVelocityScaling,
+              onEraserVelocityScalingChanged = viewSettings::setEraserVelocityScaling,
+            )
+          }
+        }
+      }
     }
+
+    val railLeft = if (dock.side == DockSide.LEFT) RailWidth + 12.dp else 0.dp
+    val railRight = if (dock.side == DockSide.RIGHT) RailWidth + 12.dp else 0.dp
+    val selectionTopClearancePx =
+      with(density) {
+        if (chrome.topBar) statusTopPx + (TOP_BUTTONS_HEIGHT + 4.dp).roundToPx()
+        else statusTopPx + 12.dp.roundToPx()
+      }
+    // The canvas flips the rotate knob below the box when it would sit under the top buttons.
+    androidx.compose.runtime.SideEffect { canvas.setTopObstruction(selectionTopClearancePx.toFloat()) }
+    val selectionBottomClearancePx =
+      with(density) {
+        safe.getBottom(density) + (if (dock.side == DockSide.BOTTOM) BarHeight + 24.dp else 12.dp).roundToPx()
+      }
+    val selectionLeftClearancePx = with(density) { safe.getLeft(density, layoutDirection) + (railLeft + 12.dp).roundToPx() }
+    val selectionRightClearancePx = with(density) { safe.getRight(density, layoutDirection) + (railRight + 12.dp).roundToPx() }
 
     if (selectionRect != null && chrome.selectionUi) {
       SelectionActions(
-        onCut = canvas::cutSelection,
+        hasClipboard = hasClipboard,
+        canFillSelection = selectionRect.let { canvas.selectionHasStrokes },
+        moreExpanded = selectionMoreOpen,
+        onMoreExpandedChange = { selectionMoreOpen = it },
         onCopy = canvas::copySelection,
+        onCut = canvas::cutSelection,
+        onPaste = canvas::paste,
         onDuplicate = canvas::duplicateSelection,
-        onMirror = canvas::mirrorSelection,
-        onFill = if (!selectionRect.let { canvas.selectionHasStrokes }) null else ({ canvas.fillSelection(tools.firstOrNull { it.isFill }?.paperColor ?: dev.penlab.app.ink.InkTools.fillColors[0].paperColor) }),
         onDelete = canvas::deleteSelection,
-        onDone = canvas::clearSelection,
+        onMirror = canvas::mirrorSelection,
+        onFill = {
+          canvas.fillSelection(
+            tools.firstOrNull { it.isFill }?.paperColor ?: dev.penlab.app.ink.InkTools.fillColors[0].paperColor
+          )
+        },
+        onDeselect = canvas::clearSelection,
+        pluginActions =
+          pluginActions(false).map { entry ->
+            SelectionPluginAction(
+              id = entry.plugin.id,
+              label = entry.capability.label,
+              onClick = { onPluginAction(entry) },
+              iconRes = entry.capability.iconRes,
+              iconBitmap = (entry.capability as? HasExternalIcon)?.externalIcon,
+              group = entry.plugin.name,
+            )
+          },
         isPalm = isPalm,
-        extra = pluginActions(false).map { entry -> entry.capability.label to { onPluginAction(entry) } },
-        modifier = Modifier.besideSelection { selectionRect },
+        modifier =
+          Modifier
+            .zIndex(2.2f)
+            .besideSelection(
+              rect = { selectionRect },
+              topClearancePx = selectionTopClearancePx,
+              bottomClearancePx = selectionBottomClearancePx,
+              leftClearancePx = selectionLeftClearancePx,
+              rightClearancePx = selectionRightClearancePx,
+            ),
       )
     }
     pasteMenuAt?.takeIf { chrome.selectionUi }?.let { point ->
@@ -1704,204 +3013,394 @@ private fun NoteScreen(
         onPaste = {
           canvas.pasteAtHeldPoint()
           pasteMenuAt = null
+          pasteMenuBounds[0] = null
         },
         onClear = {
           canvas.clearClipboard()
           pasteMenuAt = null
+          pasteMenuBounds[0] = null
         },
         isPalm = isPalm,
-        modifier = Modifier.besideSelection { Rect(point, point) },
-      )
-    }
-
-    val railLeft = if (dock.side == DockSide.LEFT) RailWidth else 0.dp
-    val railRight = if (dock.side == DockSide.RIGHT) RailWidth else 0.dp
-    // Portrait: the two button groups don't fit side by side (the right one hid
-    // Paper, Layers, Ruler and Clear), so the right group moves to a second line.
-    val twoLineBar = androidx.compose.ui.platform.LocalConfiguration.current.screenWidthDp < 1000
-    val secondLine = if (twoLineBar) 44.dp else 0.dp
-    // The right-hand buttons' width: the left group stops short of it and scrolls instead of
-    // sliding under it.
-    var rightBarWidth by remember { mutableIntStateOf(0) }
-    if (chrome.topBar) {
-    // A band behind the top bar so its buttons read cleanly over any page (ink, page edges).
-    // Solid under every row of buttons (both rows in portrait) and cut off with a hairline: the
-    // earlier fade looked smeared (user request). The toolbar is drawn above it (zIndex).
-    val barTop = with(density) { WindowInsets.safeDrawing.getTop(this).toDp() }
-    val barSolid = barTop + 12.dp + 36.dp + secondLine + 10.dp
-    Box(
-      Modifier.align(Alignment.TopStart).fillMaxWidth()
-        .height(barSolid)
-        .background(dev.penlab.app.ui.theme.PenLabColors.backdrop)
-        .drawBehind {
-          drawLine(dev.penlab.app.ui.theme.PenLabColors.hairline, androidx.compose.ui.geometry.Offset(0f, size.height - 0.5f), androidx.compose.ui.geometry.Offset(size.width, size.height - 0.5f), strokeWidth = 1f)
-        }
-    )
-    Column(Modifier.align(Alignment.TopStart).safeDrawingPadding().padding(top = 12.dp, start = 12.dp + railLeft, end = if (twoLineBar) 12.dp else with(density) { rightBarWidth.toDp() } + 24.dp).onGloballyPositioned { topBarBounds[0] = it.boundsInRoot() }) {
-      // When the group is cut off, its right edge fades out (a sign there's more to scroll) instead
-      // of a hard cut through a button (QC round 3).
-      val leftScroll = androidx.compose.foundation.rememberScrollState()
-      Row(
-        Modifier
-          .graphicsLayer { compositingStrategy = androidx.compose.ui.graphics.CompositingStrategy.Offscreen }
-          .drawWithContent {
-            drawContent()
-            if (leftScroll.canScrollForward) {
-              val fade = 40.dp.toPx()
-              drawRect(
-                androidx.compose.ui.graphics.Brush.horizontalGradient(
-                  listOf(androidx.compose.ui.graphics.Color.Black, androidx.compose.ui.graphics.Color.Transparent),
-                  startX = size.width - fade, endX = size.width,
-                ),
-                topLeft = androidx.compose.ui.geometry.Offset(size.width - fade, 0f),
-                size = androidx.compose.ui.geometry.Size(fade, size.height),
-                blendMode = androidx.compose.ui.graphics.BlendMode.DstIn,
-              )
-            }
-          }
-          .horizontalScroll(leftScroll),
-        verticalAlignment = Alignment.CenterVertically,
-      ) {
-        BackToLibrary(title = title, onClick = onBack)
-        for (tab in otherTabs) {
-          Spacer(Modifier.width(6.dp))
-          dev.penlab.app.ui.NotebookTab(tab.title, tabColor(tab), onClick = { onSwitchTab(tab) }, onClose = { onCloseTab(tab) })
-        }
-        val layout = canvas.pageLayout
-        if (layout != null) {
-          Spacer(Modifier.width(8.dp))
-          // Read contentVersion so the count follows added and deleted pages.
-          val count = contentVersion.let { layout.count }
-          PageCounter(page = { currentPage }, count = count, onClick = { pagesOpen = !pagesOpen })
-        }
-        if (dock.side.isCorner) {
-          // With the corner wheel, the page actions live up here; their panels open below.
-          Spacer(Modifier.width(16.dp))
-          for ((item, icon, label) in listOf(
-            Triple(DockItem.Paper, PaperIcon, "Paper style"),
-            Triple(DockItem.Layers, LayersIcon, "Layers"),
-            Triple(DockItem.Instruments, RulerIcon, "Ruler and protractor"),
-            Triple(DockItem.Clear, ClearIcon, "Clear page"),
-          )) {
-            TopIconButton(
-              icon,
-              label,
-              onClick = { onDockItem(item) },
-              modifier = Modifier.onGloballyPositioned { dock.topBarCell(item.key, it.boundsInRoot().center) },
+        modifier =
+          Modifier
+            .zIndex(2.2f)
+            .besideSelection(
+              rect = { Rect(point, point) },
+              topClearancePx = selectionTopClearancePx,
+              bottomClearancePx = selectionBottomClearancePx,
+              leftClearancePx = selectionLeftClearancePx,
+              rightClearancePx = selectionRightClearancePx,
             )
-            Spacer(Modifier.width(8.dp))
-          }
-        }
-      }
-      val layout = canvas.pageLayout
-      if (pagesOpen && layout != null) {
-        Spacer(Modifier.height(8.dp + secondLine))
-        PagesPanel(
-          count = contentVersion.let { layout.count },
-          currentPage = currentPage,
-          bookmarks = contentVersion.let { layout.bookmarks },
-          version = contentVersion,
-          thumbnail = canvas::pageThumbnail,
-          onJump = {
-            if (jumpBack == null) jumpBack = canvas.currentView() to currentPage
-            canvas.scrollToPage(it)
-            pagesOpen = false
-          },
-          onToggleBookmark = canvas::toggleBookmark,
-          onInsert = canvas::insertPage,
-          onDelete = canvas::deletePage,
-          isPalm = isPalm,
-        )
-      }
+            .onGloballyPositioned { pasteMenuBounds[0] = it.boundsInRoot() },
+      )
+    }
+    if (
+      shouldShowFloatingPastePill(
+        selectionUiVisible = chrome.selectionUi,
+        hasClipboard = hasClipboard,
+        hasSelection = selectionRect != null,
+        pasteMenuOpen = pasteMenuAt != null,
+        isLassoSelected = tools.getOrNull(selected)?.isLasso == true,
+      )
+    ) {
+      PasteMenu(
+        onPaste = canvas::paste,
+        onClear = canvas::clearClipboard,
+        isPalm = isPalm,
+        modifier =
+          Modifier
+            .align(Alignment.TopCenter)
+            .zIndex(2f)
+            .windowInsetsPadding(WindowInsets.statusBars)
+            .padding(top = if (chrome.topBar) TOP_BUTTONS_HEIGHT + PenLabSpacing.xs else PenLabSpacing.md),
+      )
     }
 
-    Column(
-      Modifier.align(Alignment.TopEnd).safeDrawingPadding().padding(top = 12.dp + secondLine, end = 12.dp + railRight).onGloballyPositioned { topBarBounds[1] = it.boundsInRoot() },
-      horizontalAlignment = Alignment.End,
-    ) {
-      Row(Modifier.onSizeChanged { rightBarWidth = it.width }, verticalAlignment = Alignment.CenterVertically) {
-      if (search != null) {
-        TopIconButton(SearchIcon, "Search your handwriting", onClick = {
-          searchOpen = !searchOpen
-          if (searchOpen) runSearch()
-          viewPanelOpen = false
-        })
-        Spacer(Modifier.width(8.dp))
-      }
-      ViewReadout(
-        zoomPercent = { viewZoom },
-        angleDegrees = { viewAngle },
-        settings = viewSettings,
-        onClick = { viewPanelOpen = !viewPanelOpen },
-      )
-      Spacer(Modifier.width(8.dp))
-      // Always on the bar, not in the menu.
-      TopIconButton(FullScreenIcon, "Full screen", onClick = {
-        fullScreen = true
-        viewPanelOpen = false
-        searchOpen = false
-      })
-      Spacer(Modifier.width(8.dp))
-      // Everything that isn't needed while writing lives in one menu (user request: bar too crowded).
-      TopMoreMenu(
-        expanded = moreMenuOpen,
-        onExpandedChange = { moreMenuOpen = it },
-        actions = buildList {
-          add(MenuAction(SaveIcon, "Save as PDF", onExport))
-          add(MenuAction(ExportIcon, "Share as PDF", onShare))
-          add(MenuAction(PresentIcon, "Present", { enterPresent() }))
-          add(MenuAction(ImageIcon, "Insert a photo", onInsertImage))
-          if (canvas.pageLayout != null) add(MenuAction(FitWidthIcon, "Fit page to width", canvas::fitToWidth))
-          else add(MenuAction(HomeIcon, "Back to where I was writing", canvas::goHome))
-          // Plugin actions (none with only the built-in plugins).
-          for (entry in pluginActions(true)) add(MenuAction(IdeaIcon, entry.capability.label, { onPluginAction(entry) }, entry.capability.iconRes))
-          add(MenuAction(IdeaIcon, "Note a bug or idea", {
-            val page = if (canvas.pageLayout != null) ", page ${currentPage + 1}" else ""
-            onReport("$title$page")
-          }))
-        },
-      )
-      }
-      if (searchOpen) {
-        Spacer(Modifier.height(8.dp))
-        SearchPanel(
-          query = searchQuery,
-          onQueryChange = {
-            searchQuery = it
-            searchShown = null
-            runSearch()
+    val topChromeZ = if (topBarOverlayOpen()) 3f else 2f
+
+    if (chrome.topBar) {
+      // ---- Left Floating Island + Popovers ----
+      Column(
+        modifier =
+          Modifier
+            .align(Alignment.TopStart)
+            .zIndex(topChromeZ)
+            .graphicsLayer { alpha = topChromeAlpha }
+            .windowInsetsPadding(topStatusInsets)
+            .padding(top = PenLabSpacing.md, start = topChromeHorizontalPaddingDp(PenLabSpacing.md.value, dock.side).dp),
+        horizontalAlignment = Alignment.Start,
+      ) {
+        FileChromePill(
+          title = notebookInfo.title,
+          folder = notebookInfo.folder,
+          quickMenuOpen = fileQuickMenuOpen,
+          optionsOpen = fileOptionsOpen,
+          onBack = onBack,
+          onToggleQuickMenu = {
+            val next = !fileQuickMenuOpen
+            closeOverlays(topBarToo = true)
+            fileQuickMenuOpen = next
           },
-          hits = searchHits,
-          status = searchStatus,
-          paged = canvas.pageLayout != null,
-          onOpen = ::showHit,
+          onToggleOptions = {
+            val next = !fileOptionsOpen
+            closeOverlays(topBarToo = true)
+            fileOptionsOpen = next
+          },
           isPalm = isPalm,
+          isPdfNotebook = isPdfNotebook,
+          modifier =
+            Modifier
+              .onSizeChanged { leftIslandWidthPx = it.width }
+              .onGloballyPositioned { topBarBounds[0] = it.boundsInRoot() },
         )
-      } else {
-        searchShown?.let { shown ->
-          Spacer(Modifier.height(8.dp))
-          SearchStepper(
-            index = shown,
-            count = searchHits.size,
-            onStep = ::showHit,
-            onClose = { searchShown = null },
+
+        if (fileQuickMenuOpen) {
+          Spacer(Modifier.height(PenLabSpacing.sm))
+          FileQuickMenuPopover(
+            current = notebookInfo,
+            recentNotebooks = recentNotebooks,
+            folderColorFor = folderColorFor,
+            onSwitchNotebook = { target ->
+              closeOverlays(topBarToo = true)
+              onSwitchNotebook(target)
+            },
+            onRename = {
+              closeOverlays(topBarToo = true)
+              renamingNotebook = true
+            },
+            onMoveToFolder = {
+              closeOverlays(topBarToo = true)
+              movingNotebook = true
+            },
+            onTurnOrientation = onTurnNotebook?.let { turn ->
+              {
+                closeOverlays(topBarToo = true)
+                turn()
+              }
+            },
             isPalm = isPalm,
+            modifier = Modifier.onGloballyPositioned { topBarBounds[2] = it.boundsInRoot() },
+          )
+        } else if (fileOptionsOpen) {
+          Spacer(Modifier.height(PenLabSpacing.sm))
+          FileOptionsPopover(
+            onExportPdf = {
+              closeOverlays(topBarToo = true)
+              onExport()
+            },
+            onShare = {
+              closeOverlays(topBarToo = true)
+              onShare()
+            },
+            onPresentMode = {
+              enterPresent()
+            },
+            projectorActive = if (projector.available) projector.active else null,
+            onProjectorView = {
+              closeOverlays(topBarToo = true)
+              projector.toggle()
+            },
+            onOpenSettings = ::openSettings,
+            onReportBugs = {
+              closeOverlays(topBarToo = true)
+              val page = if (canvas.pageLayout != null) ", page ${currentPage + 1}" else ""
+              onReport("${notebookInfo.title}$page")
+            },
+            pluginActions =
+              pluginActions(true).map { entry ->
+                MenuAction(
+                  icon = pluginFallbackIcon(entry.capability.label),
+                  label = entry.capability.label,
+                  onClick = {
+                    closeOverlays(topBarToo = true)
+                    onPluginAction(entry)
+                  },
+                  iconRes = entry.capability.iconRes,
+                  iconBitmap = (entry.capability as? HasExternalIcon)?.externalIcon,
+                  group = entry.plugin.name,
+                )
+              } +
+                mediaEntries().filter { mediaSession == null && it.capability.placement == MediaPlacement.FILE_MENU }.map { entry ->
+                  MenuAction(
+                    icon = PenLabIcons.Microphone,
+                    label = entry.capability.label,
+                    onClick = {
+                      closeOverlays(topBarToo = true)
+                      onMediaStart(entry)
+                    },
+                    iconBitmap = (entry.capability as? HasExternalIcon)?.externalIcon,
+                    group = entry.plugin.name,
+                  )
+                },
+            isPalm = isPalm,
+            modifier =
+              Modifier
+                .onSizeChanged { optionsPopoverWidthPx = it.width }
+                .offset {
+                  val buttonW = with(density) { 48.dp.roundToPx() }
+                  IntOffset(fileOptionsPopoverOffsetPx(leftIslandWidthPx, optionsPopoverWidthPx, buttonW), 0)
+                }
+                .onGloballyPositioned { topBarBounds[2] = it.boundsInRoot() },
           )
         }
       }
-      if (viewPanelOpen) {
-        Spacer(Modifier.height(8.dp))
-        ViewPanel(
-          settings = viewSettings,
-          zoomPercent = viewZoom,
-          angleDegrees = viewAngle,
-          onZoomPreset = { canvas.setView(zoom = it / 100f) },
-          onAnglePreset = { canvas.setView(angleDegrees = it.toFloat()) },
+
+      // ---- Right Floating Island + Popovers ----
+      val layout = canvas.pageLayout
+      val isPaged = layout != null
+      val pageCount = if (layout != null) contentVersion.let { layout.count } else 1
+      Column(
+        modifier =
+          Modifier
+            .align(Alignment.TopEnd)
+            .zIndex(topChromeZ)
+            .graphicsLayer { alpha = topChromeAlpha }
+            .windowInsetsPadding(topStatusInsets)
+            .padding(top = PenLabSpacing.md, end = topChromeHorizontalPaddingDp(PenLabSpacing.md.value, dock.side).dp),
+        horizontalAlignment = Alignment.End,
+      ) {
+        PageConfigChromePill(
+          searchAvailable = search != null,
+          searchOpen = searchOpen,
+          zoomPercent = { viewZoom },
+          viewLocked = viewSettings.zoomLocked || viewSettings.rotationLocked,
+          viewPanelOpen = viewPanelOpen,
+          isPaged = isPaged,
+          currentPage = { currentPage },
+          pageCount = pageCount,
+          pageConfigOpen = pageConfigOpen,
+          onToggleSearch = {
+            val next = !searchOpen
+            closeOverlays(topBarToo = true)
+            searchOpen = next
+            if (next) runSearch()
+          },
+          onZoomOut = {
+            canvas.setView(zoom = stepZoomOut(viewZoom) / 100f)
+          },
+          onToggleViewPanel = {
+            val next = !viewPanelOpen
+            closeOverlays(topBarToo = true)
+            viewPanelOpen = next
+          },
+          onZoomIn = {
+            canvas.setView(zoom = stepZoomIn(viewZoom) / 100f)
+          },
+          onEnterFullScreen = {
+            closeOverlays(topBarToo = true)
+            fullScreen = true
+          },
+          onTogglePageConfig = {
+            val next = !pageConfigOpen
+            closeOverlays(topBarToo = true)
+            pageConfigOpen = next
+          },
+          pluginButtons =
+            topBarActions().map { entry ->
+              dev.penlab.app.ui.ChromePluginButton(entry.capability.label, (entry.capability as? HasExternalIcon)?.externalIcon) {
+                closeOverlays(topBarToo = true)
+                onPluginAction(entry)
+              }
+            },
           isPalm = isPalm,
+          modifier =
+            Modifier
+              .onSizeChanged { rightIslandWidthPx = it.width }
+              .onGloballyPositioned { topBarBounds[1] = it.boundsInRoot() },
         )
+
+        if (searchOpen) {
+          Spacer(Modifier.height(PenLabSpacing.sm))
+          SearchPanel(
+            query = searchQuery,
+            onQueryChange = {
+              searchQuery = it
+              searchShown = null
+              runSearch()
+            },
+            hits = searchHits,
+            status = searchStatus,
+            paged = isPaged,
+            onOpen = ::showHit,
+            activeIndex = searchShown,
+            onStepHit = ::previewHit,
+            isPalm = isPalm,
+            modifier = Modifier.onGloballyPositioned { topBarBounds[3] = it.boundsInRoot() },
+          )
+        } else if (viewPanelOpen) {
+          Spacer(Modifier.height(PenLabSpacing.sm))
+          ViewPanel(
+            settings = viewSettings,
+            zoomPercent = viewZoom,
+            angleDegrees = viewAngle,
+            onZoomPreset = { canvas.setView(zoom = it / 100f) },
+            onAnglePreset = { canvas.setView(angleDegrees = it.toFloat()) },
+            isPaged = isPaged,
+            onFitOrHome = {
+              closeOverlays(topBarToo = true)
+              if (isPaged) canvas.fitToWidth() else canvas.goHome()
+            },
+            onOpenSettings = ::openSettings,
+            isPalm = isPalm,
+            modifier = Modifier.onGloballyPositioned { topBarBounds[3] = it.boundsInRoot() },
+          )
+        } else if (pageConfigOpen) {
+          Spacer(Modifier.height(PenLabSpacing.sm))
+          PageConfigPopover(
+            isPaged = isPaged,
+            isPdfNotebook = isPdfNotebook,
+            selectedTab = pageConfigTab,
+            onSelectTab = { pageConfigTab = it },
+            pageCount = pageCount,
+            currentPage = currentPage,
+            bookmarks = layout?.let { contentVersion.let { layout.bookmarks } }.orEmpty(),
+            contentVersion = contentVersion,
+            thumbnail = canvas::pageThumbnail,
+            pageAspect = layout?.let { thumbnailAspect(it.pageWidth, it.pageHeight) } ?: A4_PORTRAIT_ASPECT,
+            onJumpPage = {
+              if (jumpBack == null) jumpBack = canvas.currentView() to currentPage
+              canvas.scrollToPage(it)
+              pageConfigOpen = false
+              topBarBounds[3] = null
+            },
+            onToggleBookmark = canvas::toggleBookmark,
+            onInsertPage = canvas::insertPage,
+            onDeletePage = canvas::deletePage,
+            pageStyle = pageStyle,
+            darkPage = darkPage,
+            rulingMm = rulingMm,
+            onStylePicked = {
+              pageStyle = it
+              canvas.pageStyle = it
+              rulingMm = 0f
+              canvas.rulingMm = 0f
+            },
+            onSpacing = {
+              rulingMm = it
+              canvas.rulingMm = it
+            },
+            layerNames = layerState.names,
+            hiddenLayers = layerState.hidden,
+            currentLayer = layerState.current,
+            onSelectLayer = canvas::selectLayer,
+            onLayerVisible = canvas::setLayerVisible,
+            onRenameLayer = { renamingLayer = it },
+            onDeleteLayer = { index ->
+              canvas.deleteLayer(index)
+              scope.launch {
+                messages.currentSnackbarData?.dismiss()
+                val result = messages.showSnackbar("Layer deleted", actionLabel = "Undo", duration = SnackbarDuration.Short)
+                if (result == SnackbarResult.ActionPerformed) canvas.undo()
+              }
+            },
+            onAddLayer = canvas::addLayer,
+            isPalm = isPalm,
+            modifier = Modifier.onGloballyPositioned { topBarBounds[3] = it.boundsInRoot() },
+          )
+        } else {
+          searchShown?.let { shown ->
+            Spacer(Modifier.height(PenLabSpacing.sm))
+            SearchStepper(
+              index = shown,
+              count = searchHits.size,
+              onStep = ::showHit,
+              onClose = {
+                searchShown = null
+                topBarBounds[3] = null
+              },
+              isPalm = isPalm,
+              modifier = Modifier.onGloballyPositioned { topBarBounds[3] = it.boundsInRoot() },
+            )
+          }
+        }
+      }
+    } else {
+      for (i in 0..3) topBarBounds[i] = null // [4], the recording pill, stays: it is shown in full screen too
+    }
+
+    // ---- Recording pill (lecture recording plugin): inline beside left island on top row; stays in full screen, hidden in Present ----
+    if (showMediaPill) {
+      DisposableEffect(Unit) {
+        onDispose {
+          topBarBounds[4] = null
+          mediaPillWidthPx = 0
+        }
+      }
+      val startPad =
+        if (chrome.topBar) {
+          topChromeHorizontalPaddingDp(PenLabSpacing.md.value, dock.side).dp +
+            with(density) { leftIslandWidthPx.toDp() } +
+            PenLabSpacing.sm
+        } else {
+          PenLabSpacing.md + railLeft
+        }
+      Box(
+        Modifier
+          .align(Alignment.TopStart)
+          .zIndex(2f)
+          .graphicsLayer { alpha = topChromeAlpha }
+          .windowInsetsPadding(topStatusInsets)
+          .padding(top = PenLabSpacing.md, start = startPad)
+          .onSizeChanged { mediaPillWidthPx = it.width }
+          .onGloballyPositioned { topBarBounds[4] = it.boundsInRoot() },
+      ) {
+        val live = mediaSession
+        if (live != null) {
+          RecordingPill(
+            paused = live.paused,
+            elapsedMs = { dev.penlab.app.plugins.host.MediaHost.sessions.elapsedMs() },
+            level = { dev.penlab.app.plugins.host.MediaHost.sessions.level },
+            onPauseOrResume = { onMediaControl(if (live.paused) dev.penlab.sdk.PenLabBridge.MEDIA_RESUME else dev.penlab.sdk.PenLabBridge.MEDIA_PAUSE) },
+            onStop = { onMediaControl(dev.penlab.sdk.PenLabBridge.MEDIA_STOP) },
+            isPalm = isPalm,
+          )
+        } else {
+          topBarMediaEntries.firstOrNull()?.let { entry ->
+            RecordLectureButton(label = entry.capability.label, onClick = { onMediaStart(entry) }, isPalm = isPalm)
+          }
+        }
       }
     }
-    } // (full screen and present mode hide the top bar)
     jumpBack?.takeIf { chrome.messages }?.let { (view, page) ->
       val label = if (canvas.pageLayout != null) "Back to page ${page + 1}" else "Back to where I was"
       Box(Modifier.align(Alignment.BottomCenter).safeDrawingPadding().padding(bottom = 20.dp)) {
@@ -1912,66 +3411,125 @@ private fun NoteScreen(
       }
     }
     if (chrome.leaveFullScreenButton) {
-      // The way back: small and faint in the corner, so it doesn't distract from the page.
-      Box(Modifier.align(Alignment.TopEnd).padding(top = 12.dp, end = 12.dp + railRight).alpha(CORNER_BUTTON_ALPHA)) {
-        TopIconButton(FullScreenExitIcon, "Leave full screen", onClick = { fullScreen = false })
+      // Subtle floating exit pill tucked in the top-right safe area.
+      PenLabChromePill(
+        isPalm = isPalm,
+        contentPadding = PaddingValues(0.dp),
+        modifier =
+          Modifier
+            .align(Alignment.TopEnd)
+            .zIndex(3f)
+            .windowInsetsPadding(topStatusInsets)
+            .padding(top = PenLabSpacing.md, end = topChromeHorizontalPaddingDp(PenLabSpacing.md.value, dock.side).dp)
+            .graphicsLayer { alpha = FULLSCREEN_EXIT_ALPHA },
+      ) {
+        PenLabIconButton(
+          icon = PenLabIcons.FullScreenExit,
+          contentDescription = "Leave full screen",
+          onClick = { fullScreen = false },
+        )
       }
     }
     if (chrome.presentButtons) {
-      // Present mode's only controls, just as faint: the pen tools for a few seconds, and the exit.
-      // Above the toolbar (zIndex) in case the toolbar sits in this corner.
-      Row(
-        Modifier.align(Alignment.TopEnd).zIndex(2f).padding(top = 12.dp, end = 12.dp + railRight).alpha(CORNER_BUTTON_ALPHA),
-        verticalAlignment = Alignment.CenterVertically,
+      // Whisper-quiet translucent Present mode corner pill anchored bottom-right out of the writing center.
+      val presentPillAlphaAnim by animateFloatAsState(
+        targetValue = presentPillAlpha(toolsPeeking),
+        animationSpec = Motion.tween(160),
+        label = "presentPillAlpha",
+      )
+      val (presentEndDp, presentBottomDp) =
+        presentCornerPillMarginsDp(
+          baseDp = PenLabSpacing.lg.value,
+          toolsPeeking = toolsPeeking,
+          side = dock.side,
+          railClearanceDp = (RailWidth + 12.dp).value,
+          bottomBarClearanceDp = (BarHeight + 12.dp).value,
+        )
+      PenLabChromePill(
+        isPalm = isPalm,
+        contentPadding = PaddingValues(horizontal = 2.dp),
+        modifier =
+          Modifier
+            .align(Alignment.BottomEnd)
+            .zIndex(3f)
+            .windowInsetsPadding(WindowInsets.navigationBars)
+            .padding(end = presentEndDp.dp, bottom = presentBottomDp.dp)
+            .graphicsLayer { alpha = presentPillAlphaAnim },
       ) {
-        TopIconButton(PenToolsIcon, if (toolsPeeking) "Hide pen tools" else "Show pen tools", onClick = {
-          if (toolsPeeking) hidePeekingTools() else {
-            peekUses++
-            toolsPeeking = true
-          }
-        })
-        Spacer(Modifier.width(8.dp))
-        TopIconButton(CloseIcon, "Leave present mode", onClick = { leavePresent() })
+        PenLabIconButton(
+          icon = PenLabIcons.PenTools,
+          contentDescription = if (toolsPeeking) "Hide pen tools" else "Show pen tools",
+          selected = toolsPeeking,
+          onClick = {
+            presentHintVisible = false
+            if (toolsPeeking) hidePeekingTools() else toolsPeeking = true
+          },
+        )
+        Box(
+          Modifier
+            .width(1.dp)
+            .height(20.dp)
+            .background(androidx.compose.material3.MaterialTheme.colorScheme.outlineVariant),
+        )
+        PenLabIconButton(
+          icon = PenLabIcons.Close,
+          contentDescription = "Exit present mode",
+          onClick = { leavePresent() },
+        )
+      }
+
+      AnimatedVisibility(
+        visible = presentHintVisible,
+        enter = fadeIn(Motion.tween(180)),
+        exit = fadeOut(Motion.tween(140)),
+        modifier =
+          Modifier
+            .align(Alignment.BottomCenter)
+            .zIndex(2.5f)
+            .windowInsetsPadding(WindowInsets.navigationBars)
+            .padding(bottom = 20.dp),
+      ) {
+        ToolbarMessage(
+          message = PRESENT_HINT_MESSAGE,
+          actionLabel = null,
+          onAction = {},
+          modifier = Modifier.ignorePalm(isPalm),
+        )
       }
     }
-    // Locks are kept in the settings; the canvas reads its own copy for speed.
+    // Locks and input toggles are kept in settings; the canvas reads its own copy for speed.
     canvas.zoomLocked = viewSettings.zoomLocked
     canvas.rotationLocked = viewSettings.rotationLocked
+    canvas.shapeSnappingEnabled = viewSettings.shapeSnapping
+    canvas.pressureSensitivity = viewSettings.pressureSensitivity
+    canvas.eraserVelocityScalingEnabled = viewSettings.eraserVelocityScaling
 
     colorWheelFor?.let { slot ->
-      val tool = tools[slot]
-      ColorWheel(
-        initial = tool.paperColor,
-        darkPage = darkPage,
-        recent = toolSettings.recentColors,
-        onPicked = { color, done ->
-          tools[slot] = tools[slot].copy(paperColor = color)
-          sendToolsToCanvas()
-          if (done) {
-            toolSettings.addRecentColor(color)
-            colorWheelFor = null
-          }
-        },
-        onEyedropper = {
-          colorWheelFor = null
-          eyedropperOn = true
-          canvas.onColorSampled = { sampled ->
-            eyedropperOn = false
-            if (sampled != null) {
-              // Keep the tool's own see-through amount (a highlighter stays a highlighter).
-              val color = (sampled and 0x00FFFFFF) or (tools[slot].paperColor and 0xFF000000.toInt())
+      val tool = tools.getOrNull(slot)
+      if (tool != null) {
+        // Above the dock and the top islands (z 3 at most) so it takes every tap in its area.
+        Box(Modifier.fillMaxSize().zIndex(4f)) {
+          ColorWheel(
+            initial = tool.paperColor,
+            darkPage = darkPage,
+            recent = toolSettings.recentColors,
+            onPicked = { color, done ->
               tools[slot] = tools[slot].copy(paperColor = color)
-              toolSettings.addRecentColor(color)
               sendToolsToCanvas()
-            }
-          }
-        },
-        onDismiss = {
-          toolSettings.addRecentColor(tools[slot].paperColor)
-          colorWheelFor = null
-        },
-        hub = if (dock.side.isCorner) dock.wheelHub else null,
-      )
+              if (done) {
+                toolSettings.addRecentColor(color)
+                colorWheelFor = null
+              }
+            },
+            onEyedropper = { startEyedropper(slot) },
+            onDismiss = {
+              toolSettings.addRecentColor(tools[slot].paperColor)
+              colorWheelFor = null
+            },
+            hub = if (dock.side.isCorner) dock.wheelHub else null,
+          )
+        }
+      }
     }
 
     if (eyedropperOn) {
@@ -1983,6 +3541,45 @@ private fun NoteScreen(
           eyedropperOn = false
         },
         modifier = Modifier.align(Alignment.TopCenter).safeDrawingPadding().padding(top = 72.dp),
+      )
+    }
+
+    AnimatedVisibility(
+      visible = textPlacementHintVisible && !eyedropperOn && editingText == null,
+      enter = fadeIn(Motion.tween(180)),
+      exit = fadeOut(Motion.tween(140)),
+      modifier = Modifier.align(Alignment.TopCenter).safeDrawingPadding().padding(top = 72.dp).zIndex(2.5f),
+    ) {
+      ToolbarMessage(
+        message = "Tap anywhere on the page to add a text box",
+        actionLabel = null,
+        onAction = {},
+        modifier = Modifier.ignorePalm(isPalm),
+      )
+    }
+
+    if (renamingNotebook) {
+      RenameDialog(
+        title = "Rename notebook",
+        initial = notebookInfo.title,
+        onDismiss = { renamingNotebook = false },
+        onDone = { title ->
+          renamingNotebook = false
+          onRenameNotebook(title)
+        },
+      )
+    }
+
+    if (movingNotebook) {
+      MoveNotebookDialog(
+        notebookTitle = notebookInfo.title,
+        currentFolder = notebookInfo.folder,
+        folders = folders,
+        onDismiss = { movingNotebook = false },
+        onMove = { folder ->
+          movingNotebook = false
+          onMoveNotebook(folder)
+        },
       )
     }
 
@@ -2012,45 +3609,83 @@ private fun NoteScreen(
 
     SnackbarHost(
       hostState = messages,
-      modifier = Modifier.align(Alignment.BottomCenter).safeDrawingPadding().padding(bottom = 16.dp),
+      modifier = Modifier.align(Alignment.BottomCenter).safeDrawingPadding().padding(bottom = PenLabSpacing.lg),
     ) { data ->
-      // Present mode keeps the host (so messages still time out) but shows nothing; whatever is
-      // still waiting appears when she leaves.
       if (chrome.messages) ToolbarMessage(data.visuals.message, data.visuals.actionLabel, onAction = data::performAction)
     }
   }
 }
 
 /**
- * Places the selection's buttons centred above its box, or below it when there is no room above,
- * always inside the window. The rectangle is read here, in layout, so following a pan does not
- * re-run the screen's composition.
+ * Places the selection or paste pill centred above its box, or flips below when there is no room
+ * under the top chrome, always clamped inside the safe window bounds. The rectangle is read here,
+ * in layout, so following a pan does not re-run the screen's composition.
  */
-private fun Modifier.besideSelection(rect: () -> Rect?): Modifier = layout { measurable, constraints ->
-  val buttons = measurable.measure(Constraints())
+private fun Modifier.besideSelection(
+  rect: () -> Rect?,
+  topClearancePx: Int = 0,
+  bottomClearancePx: Int = 0,
+  leftClearancePx: Int = 0,
+  rightClearancePx: Int = 0,
+): Modifier = layout { measurable, constraints ->
+  val horizontalMargin = 16.dp.roundToPx()
+  val maxBarWidth =
+    (constraints.maxWidth - leftClearancePx - rightClearancePx - horizontalMargin)
+      .coerceIn(minOf(constraints.maxWidth, 240.dp.roundToPx()), constraints.maxWidth.coerceAtLeast(1))
+  val buttons = measurable.measure(constraints.copy(minWidth = 0, minHeight = 0, maxWidth = maxBarWidth))
   layout(constraints.maxWidth, constraints.maxHeight) {
     val r = rect() ?: return@layout
-    val gap = 12.dp.roundToPx()
-    val x = (r.center.x - buttons.width / 2f).roundToInt().coerceIn(gap, maxOf(gap, constraints.maxWidth - buttons.width - gap))
-    val above = (r.top - gap - buttons.height).roundToInt()
-    val y = if (above >= gap) above else (r.bottom + gap).roundToInt().coerceAtMost(constraints.maxHeight - buttons.height - gap)
-    buttons.place(x, y)
+    val gap = SELECTION_BAR_GAP_DP.dp.roundToPx()
+    val placed =
+      placeSelectionBar(
+        selectionLeft = r.left,
+        selectionTop = r.top,
+        selectionRight = r.right,
+        selectionBottom = r.bottom,
+        barWidth = buttons.width,
+        barHeight = buttons.height,
+        containerWidth = constraints.maxWidth,
+        containerHeight = constraints.maxHeight,
+        gapPx = gap,
+        topClearancePx = topClearancePx,
+        bottomClearancePx = bottomClearancePx,
+        leftClearancePx = leftClearancePx,
+        rightClearancePx = rightClearancePx,
+        horizontalMarginPx = 8.dp.roundToPx(),
+      )
+    buttons.place(placed.x, placed.y)
   }
 }
-
-/** Space kept free above and below the strip when deciding whether undo and redo fit. */
-private val WINDOW_MARGIN = 32.dp
 
 /**
  * Shows an export message, and clears it only after it has been seen. (Clearing it first changed
  * the effect's key, which cancelled the snackbar at once: no export message ever appeared.)
  * "Preparing…" stays up until the next message replaces it.
  */
-private suspend fun showExportMessage(message: String?, messages: SnackbarHostState, onShown: () -> Unit) {
-  if (message == null) return
+private suspend fun showExportMessage(
+  message: String?,
+  messages: SnackbarHostState,
+  actionLabel: String? = null,
+  onAction: (() -> Unit)? = null,
+  onShown: () -> Unit,
+) {
+  if (message == null) {
+    messages.currentSnackbarData?.dismiss()
+    return
+  }
   val waiting = message.startsWith("Preparing") || message.startsWith("Running")
+  val action = if (waiting && onAction != null) actionLabel else null
   messages.currentSnackbarData?.dismiss()
-  messages.showSnackbar(message, duration = if (waiting) SnackbarDuration.Indefinite else SnackbarDuration.Short)
-  onShown()
+  val result =
+    messages.showSnackbar(
+      message = message,
+      actionLabel = action,
+      duration = if (waiting) SnackbarDuration.Indefinite else SnackbarDuration.Short,
+    )
+  if (result == SnackbarResult.ActionPerformed) {
+    onAction?.invoke()
+  } else {
+    onShown()
+  }
 }
 

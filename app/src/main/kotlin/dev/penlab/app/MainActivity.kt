@@ -746,6 +746,8 @@ class MainActivity : ComponentActivity() {
             onShare = { startExport(it, true) },
             onTurn = ::turnNotebook,
             coverFile = { info, dark -> coverFileFor(info, dark) },
+            sort = viewSettings.librarySort,
+            onSortChange = viewSettings::setLibrarySort,
             onOpenSettings = { settingsOpen = true },
             showWelcome = welcomeAction == FirstLaunchAction.SHOW,
             onWelcomeClosed = {

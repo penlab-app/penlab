@@ -1,0 +1,87 @@
+/* PenLab's own colours (Blueprint accent) and title face, matching the app. */
+@import url("https://fonts.googleapis.com/css2?family=Bricolage+Grotesque:opsz,wght@12..96,600;12..96,700&display=swap");
+
+:root,
+[data-md-color-scheme="default"] {
+  --md-primary-fg-color: #2563eb;
+  --md-primary-fg-color--light: #4f83f1;
+  --md-primary-fg-color--dark: #1d4ed8;
+  --md-accent-fg-color: #1d4ed8;
+  --penlab-surface: #f6f7fb;
+  --penlab-line: #dde2ea;
+}
+
+[data-md-color-scheme="slate"] {
+  --md-primary-fg-color: #5aa2ff;
+  --md-primary-fg-color--light: #7db6ff;
+  --md-primary-fg-color--dark: #3b82f6;
+  --md-accent-fg-color: #7db6ff;
+  --md-default-bg-color: #14171c;
+  --penlab-surface: #1b1f26;
+  --penlab-line: #2c323c;
+}
+
+.md-header,
+.md-tabs {
+  background-color: var(--md-default-bg-color);
+  color: var(--md-default-fg-color);
+  border-bottom: 1px solid var(--penlab-line);
+}
+.md-header__topic:first-child,
+.md-typeset h1,
+.md-typeset h2 {
+  font-family: "Bricolage Grotesque", Roboto, sans-serif;
+  letter-spacing: -0.01em;
+}
+.md-typeset h1 { font-weight: 700; color: var(--md-default-fg-color); }
+
+/* Home page */
+.penlab-hero {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(0, 1.25fr);
+  gap: 2.4rem;
+  align-items: center;
+  margin: 1.2rem 0 2.4rem;
+}
+@media (max-width: 860px) {
+  .penlab-hero { grid-template-columns: minmax(0, 1fr); }
+}
+.penlab-hero h1 {
+  font-size: 2.6rem;
+  line-height: 1.08;
+  margin: 0 0 0.8rem;
+}
+.penlab-hero p.lede {
+  font-size: 1.05rem;
+  color: var(--md-default-fg-color--light);
+  margin: 0 0 1.4rem;
+}
+.penlab-hero img,
+.penlab-shot img {
+  width: 100%;
+  border-radius: 16px;
+  border: 1px solid var(--penlab-line);
+  box-shadow: 0 12px 36px rgba(20, 23, 28, 0.12);
+}
+.md-typeset .md-button {
+  border-radius: 999px;
+  margin: 0 0.4rem 0.6rem 0;
+}
+.penlab-note {
+  font-size: 0.8rem;
+  color: var(--md-default-fg-color--light);
+}
+.penlab-shots {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 1.2rem;
+  align-items: start;
+}
+@media (max-width: 860px) {
+  .penlab-shots { grid-template-columns: minmax(0, 1fr); }
+}
+.penlab-shot figcaption {
+  font-size: 0.8rem;
+  color: var(--md-default-fg-color--light);
+  margin-top: 0.4rem;
+}

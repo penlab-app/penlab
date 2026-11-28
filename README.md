@@ -16,6 +16,18 @@ should feel instant, and everything else should stay out of its way.
 - **Photos and text boxes** placed on the page, a dark page that stays ink-on-white in exports,
   and a library with folders and a trash.
 
+## Install
+
+Download the APK from the [latest release](https://github.com/penlab-app/penlab/releases/latest), or add
+`https://github.com/penlab-app/penlab` in [Obtainium](https://obtainium.imranr.dev/) to get updates
+automatically. PenLab also updates itself from **Settings › Updates**. Step by step:
+[install guide](https://penlab-app.github.io/penlab/guide/install/).
+
+## Documentation
+
+Everything is at **https://penlab-app.github.io/penlab/**: the user guide, the codebase reference and
+the plugin developer guide.
+
 ## Build
 
 Requirements: JDK 17 or newer and the Android SDK with platform 36 (set `sdk.dir` in
@@ -27,14 +39,15 @@ Requirements: JDK 17 or newer and the Android SDK with platform 36 (set `sdk.dir
 ./gradlew lintRelease          # Android lint
 ```
 
-The release build is signed with the debug key so it installs without a keystore. Use your own
-signing configuration before distributing it.
+Without a keystore the release build is signed with your local debug key, so it installs but cannot
+update an official release (Android requires the same key). Official releases are signed with the
+project key; see [Build and release](https://penlab-app.github.io/penlab/develop/building/).
 
 ## Plugins
 
-PenLab is the open-source base. Optional features (importers, exporters, recognisers, panels)
-are planned as plugins on top of a small, versioned API. The draft is in
-[docs/plugin-api-spec.md](docs/plugin-api-spec.md).
+PenLab is the open-source base. Extra features (actions, screens, importers, exporters) come from
+plugins: separate apps PenLab finds by itself and talks to through a small, versioned API. Start
+with the [plugin developer guide](https://penlab-app.github.io/penlab/plugins/) and `sample-plugin/`.
 
 ## Design
 

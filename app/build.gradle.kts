@@ -28,6 +28,9 @@ android {
     providers.gradleProperty("penlab.abi").orNull?.takeIf { it.isNotBlank() }?.let { abi ->
       ndk { abiFilters += abi }
     }
+    // Optional id suffix (e.g. -Ppenlab.idSuffix=.fresh) for a throwaway copy that installs beside the real app,
+    // to test a true first run without clearing anyone's data. Never hand such a build out.
+    providers.gradleProperty("penlab.idSuffix").orNull?.takeIf { it.isNotBlank() }?.let { applicationIdSuffix = it }
   }
 
   signingConfigs {

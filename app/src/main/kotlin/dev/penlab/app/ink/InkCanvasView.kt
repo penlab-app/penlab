@@ -2011,6 +2011,7 @@ class InkCanvasView(
       layout.pageWidth, layout.totalHeight + layout.gap,
       oldw.toFloat(), oldh.toFloat(), w.toFloat(), h.toFloat(),
       leftInset, rightInset, bottomInset, topClearance(), minZoom, maxZoom,
+      fitMargin = FIT_MARGIN_DP * density,
     )
     pageToScreen.setScale(settled.scale, settled.scale)
     pageToScreen.postTranslate(settled.tx, settled.ty)

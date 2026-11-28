@@ -525,6 +525,7 @@ class MainActivity : ComponentActivity() {
             onSave = { kind, text ->
               io.execute { requests.add(kind, where, text) }
               reportingFrom = null
+              shareReport(kind, where, text)
             },
           )
         }
@@ -1413,6 +1414,20 @@ class MainActivity : ComponentActivity() {
       file.delete()
       main.post { exportMessage = if (ok) "Exported “${info.title}” as PDF" else "Export failed" }
     }
+  }
+
+  /** Sends a bug report or idea through the share sheet, so it reaches the developers from any tablet. */
+  private fun shareReport(kind: String, where: String, text: String) {
+    val version = runCatching { packageManager.getPackageInfo(packageName, 0).versionName }.getOrNull() ?: "?"
+    val device = "${android.os.Build.MANUFACTURER} ${android.os.Build.MODEL}"
+    val message = RequestList.shareText(kind, where, text, version, device, android.os.Build.VERSION.RELEASE)
+    val send =
+      Intent(Intent.ACTION_SEND).apply {
+        type = "text/plain"
+        putExtra(Intent.EXTRA_SUBJECT, if (kind == "Bug") "PenLab bug report" else "PenLab feature idea")
+        putExtra(Intent.EXTRA_TEXT, message)
+      }
+    runCatching { startActivity(Intent.createChooser(send, "Send to the PenLab developers")) }
   }
 
   /** Opens Android's share sheet for the finished PDF (WhatsApp, Drive, mail, ...). */

@@ -93,6 +93,18 @@ class PullToAddTest {
   }
 
   @Test
+  fun aNotebookOpenedWithItsMarginStaysFittedAfterARotation() {
+    // How a notebook opens: fitted with a 24 dp margin each side (51 px at 340 dpi), a 4% gap from
+    // edge-to-edge, which used to count as a custom zoom and left a portrait page wider than the screen.
+    val m = 51f
+    val fit = (2560f - 2 * m) / pageW
+    val view = ViewSettle.Level(fit, m, 160f) // top of the notebook below the top buttons
+    val out = ViewSettle.afterResize(view, pageW, end, 2560f, 1600f, 1600f, 2560f, 0f, 0f, 0f, 160f, 0.1f, 8f, fitMargin = m)
+    assertEquals((1600f - 2 * m) / pageW, out.scale, 1e-6f)
+    assertEquals(m, out.tx, 0.01f)
+  }
+
+  @Test
   fun aCustomZoomIsKeptAndOnlyClampedOnARotationAndBack() {
     // 75%: narrower than landscape (centred), wider than portrait (1700 > 1600). Zoom is the user's choice.
     val view = ViewSettle.Level(scale75, (2560f - pageW * scale75) / 2f, 1600f - end * scale75)

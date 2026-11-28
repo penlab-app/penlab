@@ -20,7 +20,7 @@ import dev.penlab.app.ui.theme.PenLabSpacing
 private const val LISTED_REQUESTS = 12
 
 /**
- * The quick form: bug or feature, one line about it, Save. Underneath, the running list (open
+ * The quick form: bug or feature, one line about it, Send (saved here and shared). Underneath, the running list (open
  * items first), so it is clear what is already noted. Built on [PenLabDialog] like Rename and
  * New folder: pill primary (Save), text secondary (Cancel).
  */
@@ -32,13 +32,20 @@ fun RequestDialog(where: String, existing: List<Request>, onDismiss: () -> Unit,
   PenLabDialog(
     title = "Note a bug or idea",
     onDismiss = onDismiss,
-    primaryLabel = "Save",
+    primaryLabel = "Send",
     onPrimaryClick = { onSave(kind, text) },
     primaryEnabled = text.isNotBlank(),
   ) {
     PenLabSegmentedControl(options = listOf("Bug", "Feature"), selected = kind, onSelect = { kind = it }, label = { it })
     PenLabTextField(text, { text = it }, if (kind == "Bug") "What went wrong?" else "What should it do?", minLines = 3)
     Text("Location: $where", color = MaterialTheme.colorScheme.onSurfaceVariant, style = MaterialTheme.typography.bodySmall)
+    // On someone else's tablet the list below is invisible to the developers: Send hands the
+    // note to the share sheet (WhatsApp, email) as well as keeping it here.
+    Text(
+      "Send keeps a copy here and lets you pick WhatsApp or email to send it to the developers.",
+      color = MaterialTheme.colorScheme.onSurfaceVariant,
+      style = MaterialTheme.typography.bodySmall,
+    )
     if (existing.isNotEmpty()) {
       Text("Your list · $open open", color = PenLabColors.icon, style = MaterialTheme.typography.titleSmall)
       // Plain rows: the dialog already scrolls, and a scrolling list inside it cannot size itself.

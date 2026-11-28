@@ -91,18 +91,27 @@ internal object ViewSettle {
     oldW: Float, oldH: Float, newW: Float, newH: Float,
     leftInset: Float, rightInset: Float, bottomInset: Float, topLimit: Float,
     minZoom: Float, maxZoom: Float,
+    fitMargin: Float = 0f,
   ): Level {
     var scale = view.scale
     var tx = view.tx
     var ty = view.ty
     val oldFree = oldW - leftInset - rightInset
     val newFree = newW - leftInset - rightInset
-    val fitScale = (oldFree / pageWidth).coerceIn(minZoom, maxZoom)
-    val wasFitted = kotlin.math.abs(scale - fitScale) / fitScale < FITTED_SHARE
-    if (wasFitted) {
+    fun near(fit: Float) = kotlin.math.abs(scale - fit) / fit < FITTED_SHARE
+    // Two ways a page counts as "fitted": edge to edge beside the toolbar (the Fit button), or with
+    // [fitMargin] each side (how a notebook opens). Either way it stays fitted when the window turns.
+    val edgeFitted = near((oldFree / pageWidth).coerceIn(minZoom, maxZoom))
+    val marginFitted = !edgeFitted && fitMargin > 0f && near(((oldW - 2 * fitMargin) / pageWidth).coerceIn(minZoom, maxZoom))
+    if (edgeFitted || marginFitted) {
       val middleY = (oldH / 2f - ty) / scale
-      scale = (newFree / pageWidth).coerceIn(minZoom, maxZoom)
-      tx = leftInset
+      if (marginFitted) {
+        scale = ((newW - 2 * fitMargin) / pageWidth).coerceIn(minZoom, maxZoom)
+        tx = (newW - pageWidth * scale) / 2f
+      } else {
+        scale = (newFree / pageWidth).coerceIn(minZoom, maxZoom)
+        tx = leftInset
+      }
       ty = newH / 2f - middleY * scale
     } else {
       val centreX = (oldW / 2f - tx) / scale // the page point at the top-centre; the top edge keeps its ty

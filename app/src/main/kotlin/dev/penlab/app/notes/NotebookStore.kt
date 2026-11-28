@@ -206,14 +206,76 @@ class NotebookStore(private val location: LibraryLocation) {
     }
   }
 
-  /** Moves the notebook to the trash. Returns false if it was not found. */
+  /**
+   * Moves the notebook to the trash (`.trash/<id>/`, everything kept, so [restore] is a rename
+   * back). Returns false if it was not found. The time is written inside the notebook's own
+   * folder so it travels with it (see LibraryMigration); failing to write it never fails the delete.
+   */
   fun delete(info: NotebookInfo): Boolean {
     trash.mkdirs()
-    return File(library, info.id).renameTo(File(trash, info.id))
+    val target = File(trash, info.id)
+    val moved = File(library, info.id).renameTo(target)
+    if (moved) {
+      try {
+        File(target, TRASHED_AT).writeText(System.currentTimeMillis().toString())
+      } catch (e: Exception) {
+        Log.w(TAG, "Could not note when ${info.id} was deleted", e)
+      }
+    }
+    return moved
   }
 
-  /** Brings a deleted notebook back from the trash. */
-  fun restore(info: NotebookInfo): Boolean = File(trash, info.id).renameTo(File(library, info.id))
+  /** Brings a deleted notebook back from the trash (Undo right after a delete: same folder as before). */
+  fun restore(info: NotebookInfo): Boolean {
+    val back = File(library, info.id)
+    val moved = File(trash, info.id).renameTo(back)
+    if (moved) File(back, TRASHED_AT).delete()
+    return moved
+  }
+
+  /** What is in the trash, newest deletion first. Notebooks whose details cannot be read are not listed (Empty trash still removes them). */
+  fun trashed(): List<TrashedNotebook> =
+    sortTrashed(
+      trash.listFiles { f -> f.isDirectory && !f.name.startsWith(".") }
+        ?.mapNotNull { dir -> readInfo(dir)?.let { TrashedNotebook(it, readTrashedAt(dir)) } }
+        .orEmpty(),
+    )
+
+  /**
+   * Trash manager "Restore": the notebook goes back to its own folder if that folder still exists,
+   * else to the top level. Returns null if there is nothing to restore (unknown id, unreadable
+   * details, or a notebook with this id is already in the library).
+   */
+  fun restoreFromTrash(id: String): RestoredNotebook? {
+    val dir = File(trash, id)
+    if (!TrashGuard.isInside(trash, dir) || !dir.isDirectory) return null
+    val info = readInfo(dir) ?: return null
+    val back = File(library, id)
+    if (back.exists()) return null
+    // Read the folders BEFORE moving: afterwards the notebook itself would make its folder "exist".
+    val folder = folderForRestore(info.folder, folders())
+    if (!dir.renameTo(back)) return null
+    File(back, TRASHED_AT).delete()
+    val missing = folder != cleanFolder(info.folder)
+    val restored = if (folder != info.folder) info.copy(folder = folder).also(::write) else info
+    return RestoredNotebook(restored, missing)
+  }
+
+  /** "Delete permanently" for one trashed notebook. Only ever touches `.trash/<id>/` (see [TrashGuard]). */
+  fun deleteForever(id: String): Boolean = TrashGuard.deleteTree(trash, File(trash, id))
+
+  /**
+   * "Empty trash": removes everything in `.trash/`, walking the folder itself rather than the
+   * list of readable notebooks so a broken one cannot stay behind. Returns how many entries went.
+   */
+  fun emptyTrash(): Int = trash.listFiles().orEmpty().count { TrashGuard.deleteTree(trash, it) }
+
+  private fun readTrashedAt(dir: File): Long? =
+    try {
+      File(dir, TRASHED_AT).readText().trim().toLongOrNull()
+    } catch (e: Exception) {
+      null // deleted before the time was recorded
+    }
 
   /** The notebook's photos folder (created on demand). Safe to call on the main thread. */
   fun imagesDir(info: NotebookInfo) = File(File(library, info.id), "images")
@@ -323,6 +385,9 @@ class NotebookStore(private val location: LibraryLocation) {
     const val META = "notebook.properties"
     const val STROKES = "notebook.graphite"
     const val PDF = "document.pdf"
+
+    /** Written inside a trashed notebook: when it was deleted (milliseconds). Removed again on restore. */
+    const val TRASHED_AT = ".trashed-at"
 
     /** Most layers an import creates (a plugin cannot make an unusable layer list). */
     const val MAX_IMPORT_LAYERS = 16

@@ -241,14 +241,15 @@ fun PenLabPluginGroup(
         .padding(vertical = PenLabSpacing.xs)
         .clip(PenLabShapes.medium)
         .background(PenLabComponentTokens.chipIdleBg)
-        .padding(PenLabSpacing.xs),
+        // No side padding: the rows inside keep their own, so their icons line up with the rows above.
+        .padding(vertical = PenLabSpacing.xs),
     verticalArrangement = Arrangement.spacedBy(2.dp),
   ) {
     Row(
       modifier =
         Modifier
           .fillMaxWidth()
-          .padding(start = PenLabSpacing.sm, end = PenLabSpacing.sm, top = PenLabSpacing.xs),
+          .padding(start = PenLabSpacing.md, end = PenLabSpacing.sm, top = PenLabSpacing.xs),
       verticalAlignment = Alignment.CenterVertically,
     ) {
       Text(

@@ -401,6 +401,7 @@ private fun ImportMenuButton(current: String, formats: List<String>, onImportPdf
             open = false
             if (entry.option == ImportOption.PDF_FILES) onImportPdf() else onImportFolder()
           },
+          iconWell = true,
         )
       }
     }

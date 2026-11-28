@@ -204,16 +204,16 @@ internal fun NotebookCard(
         modifier = Modifier.weight(1f).padding(top = PenLabSpacing.sm),
       )
       CardMenuButton("Options for ${notebook.title}", menu, onOpen = { menu = true }, onDismiss = { menu = false }) {
-        PenLabMenuItem("Rename", { menu = false; onRename() }, icon = PenLabIcons.Rename)
-        PenLabMenuItem("Move to folder", { menu = false; onMove() }, icon = PenLabIcons.Move)
-        PenLabMenuItem("Export PDF", { menu = false; onExport() }, icon = PenLabIcons.Pdf)
-        PenLabMenuItem("Share PDF", { menu = false; onShare() }, icon = PenLabIcons.Export)
+        PenLabMenuItem("Rename", { menu = false; onRename() }, icon = PenLabIcons.Rename, iconWell = true)
+        PenLabMenuItem("Move to folder", { menu = false; onMove() }, icon = PenLabIcons.Move, iconWell = true)
+        PenLabMenuItem("Export PDF", { menu = false; onExport() }, icon = PenLabIcons.Pdf, iconWell = true)
+        PenLabMenuItem("Share PDF", { menu = false; onShare() }, icon = PenLabIcons.Export, iconWell = true)
         // Plain A4 notebooks can be turned; a PDF's pages keep their own shape.
         if (notebook.kind == NotebookKind.A4 && !isPdf) {
           val toLandscape = notebook.pageWidthMm < notebook.pageHeightMm
-          PenLabMenuItem(if (toLandscape) "Turn to landscape" else "Turn to portrait", { menu = false; onTurn() }, icon = PenLabIcons.Rotate)
+          PenLabMenuItem(if (toLandscape) "Turn to landscape" else "Turn to portrait", { menu = false; onTurn() }, icon = PenLabIcons.Rotate, iconWell = true)
         }
-        PenLabMenuItem("Delete", { menu = false; onDelete() }, icon = PenLabIcons.Delete, destructive = true)
+        PenLabMenuItem("Delete", { menu = false; onDelete() }, icon = PenLabIcons.Delete, destructive = true, iconWell = true)
       }
     }
     // A little air under a two-line title before the meta line.
@@ -243,11 +243,11 @@ private fun FolderMenuItems(
   onMove: () -> Unit,
   onDelete: () -> Unit,
 ) {
-  if (onOpen != null) PenLabMenuItem("Open folder", { onDismiss(); onOpen() }, icon = PenLabIcons.Folder)
-  PenLabMenuItem("Rename", { onDismiss(); onRename() }, icon = PenLabIcons.Rename)
-  PenLabMenuItem("Colour", { onDismiss(); onColor() }, icon = PenLabIcons.Palette)
-  PenLabMenuItem("Move to folder", { onDismiss(); onMove() }, icon = PenLabIcons.Move)
-  PenLabMenuItem("Delete (if empty)", { onDismiss(); onDelete() }, icon = PenLabIcons.Delete, destructive = true)
+  if (onOpen != null) PenLabMenuItem("Open folder", { onDismiss(); onOpen() }, icon = PenLabIcons.Folder, iconWell = true)
+  PenLabMenuItem("Rename", { onDismiss(); onRename() }, icon = PenLabIcons.Rename, iconWell = true)
+  PenLabMenuItem("Colour", { onDismiss(); onColor() }, icon = PenLabIcons.Palette, iconWell = true)
+  PenLabMenuItem("Move to folder", { onDismiss(); onMove() }, icon = PenLabIcons.Move, iconWell = true)
+  PenLabMenuItem("Delete (if empty)", { onDismiss(); onDelete() }, icon = PenLabIcons.Delete, destructive = true, iconWell = true)
 }
 
 /** A folder inside a folder: a tinted tile with its icon, name, notebook count and a menu. */

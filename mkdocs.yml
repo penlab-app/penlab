@@ -1,0 +1,89 @@
+site_name: PenLab
+site_description: A fast, simple handwriting notebook for Android tablets. Free and open source.
+site_url: https://penlab-app.github.io/penlab/
+repo_url: https://github.com/penlab-app/penlab
+repo_name: penlab-app/penlab
+edit_uri: edit/main/docs/
+copyright: PenLab is free software under the GNU GPL v3.0.
+
+theme:
+  name: material
+  language: en
+  font:
+    text: Roboto
+    code: Roboto Mono
+  icon:
+    repo: fontawesome/brands/github
+  palette:
+    - media: "(prefers-color-scheme: light)"
+      scheme: default
+      primary: custom
+      accent: custom
+      toggle:
+        icon: material/weather-night
+        name: Dark theme
+    - media: "(prefers-color-scheme: dark)"
+      scheme: slate
+      primary: custom
+      accent: custom
+      toggle:
+        icon: material/weather-sunny
+        name: Light theme
+  features:
+    - navigation.tabs
+    - navigation.sections
+    - navigation.top
+    - navigation.footer
+    - search.suggest
+    - search.highlight
+    - content.action.edit
+
+extra_css:
+  - assets/penlab.css
+
+markdown_extensions:
+  - admonition
+  - attr_list
+  - md_in_html
+  - tables
+  - toc:
+      permalink: true
+  - pymdownx.details
+  - pymdownx.superfences
+  - pymdownx.emoji:
+      emoji_index: !!python/name:material.extensions.emoji.twemoji
+      emoji_generator: !!python/name:material.extensions.emoji.to_svg
+
+nav:
+  - Home: index.md
+  - User guide:
+      - Install PenLab: guide/install.md
+      - Writing: guide/writing.md
+      - Notebooks and the library: guide/notebooks.md
+      - PDFs and class: guide/pdf.md
+      - Updates and bug reports: guide/updates.md
+      - Plugins: guide/plugins.md
+      - Troubleshooting: guide/troubleshooting.md
+  - Plugins:
+      - Overview: plugins/index.md
+      - Quickstart: plugins/quickstart.md
+      - Manifest: plugins/manifest.md
+      - Capabilities: plugins/capabilities.md
+      - Data model: plugins/data-model.md
+      - Bridge and IPC: plugins/bridge.md
+      - Media plugins: plugins/media.md
+      - Security and trust: plugins/security.md
+      - Testing and debugging: plugins/testing.md
+      - Publishing: plugins/publishing.md
+      - FAQ: plugins/faq.md
+  - Codebase:
+      - Overview: develop/index.md
+      - Architecture: develop/architecture.md
+      - Ink and canvas: develop/ink-and-canvas.md
+      - Storage and file formats: develop/storage.md
+      - PDF and presenting: develop/pdf.md
+      - UI and theme: develop/ui.md
+      - Handwriting search: develop/search.md
+      - Build and release: develop/building.md
+      - Testing: develop/testing.md
+      - Contributing: develop/contributing.md

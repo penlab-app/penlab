@@ -53,7 +53,7 @@ class TrashTextTest {
   fun restoredMessageSaysWhereItWent() {
     assertEquals("Restored “T” to Notebooks.", restoredMessage("T", "", false))
     assertEquals("Restored “T” to Lectures.", restoredMessage("T", "Mechanics/Lectures", false))
-    assertTrue(restoredMessage("T", "", true).contains("folder was deleted"))
+    assertTrue(restoredMessage("T", "", true).contains("folder is no longer there"))
   }
 
   @Test

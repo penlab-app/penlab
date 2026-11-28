@@ -44,7 +44,7 @@ fun trashMeta(item: TrashedNotebook, nowMs: Long, zone: ZoneId = ZoneId.systemDe
 /** Where Restore put a notebook, for the line under the list. */
 fun restoredMessage(title: String, folder: String, folderWasMissing: Boolean): String =
   when {
-    folderWasMissing -> "Restored “$title” to Notebooks. Its folder was deleted."
+    folderWasMissing -> "Restored “$title” to Notebooks. Its folder is no longer there."
     folder.isEmpty() -> "Restored “$title” to Notebooks."
     else -> "Restored “$title” to ${folder.substringAfterLast("/")}."
   }

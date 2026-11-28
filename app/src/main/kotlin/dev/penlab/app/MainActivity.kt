@@ -1295,6 +1295,7 @@ class MainActivity : ComponentActivity() {
 
   /** Puts a trashed notebook back (its own folder if it still exists, else the top level) and says where it went. */
   private fun restoreFromTrash(item: TrashedNotebook) {
+    if (!takeOffTrashList(item)) return
     io.execute {
       val result = notebooks.restoreFromTrash(item.info.id)
       refreshLibrary()
@@ -1308,7 +1309,19 @@ class MainActivity : ComponentActivity() {
     }
   }
 
+  /**
+   * Removes the row at once (main thread), so a second tap on the same row cannot queue a second
+   * restore or delete (which would fail and overwrite the success message). False if it was already gone.
+   */
+  private fun takeOffTrashList(item: TrashedNotebook): Boolean {
+    val list = trashItems ?: return false
+    if (list.none { it.info.id == item.info.id }) return false
+    trashItems = list.filter { it.info.id != item.info.id }
+    return true
+  }
+
   private fun deleteFromTrash(item: TrashedNotebook) {
+    if (!takeOffTrashList(item)) return
     io.execute {
       val ok = notebooks.deleteForever(item.info.id)
       dev.penlab.app.ui.Covers.forget(item.info.id)

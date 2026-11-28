@@ -1130,7 +1130,7 @@ private fun Wheel(
             // The darker groove is the tool ring's; the lighter zone inside its inner rim holds the colour dots.
             val ring = dock.wheelRing.radius
             val band = WheelCell.toPx() + 10.dp.toPx()
-            // The light zone is only as wide as the colour dots need (Akram 26 Nov: thinner); the groove fills the rest.
+            // The light zone is only as wide as the colour dots need (design review 26 Nov: thinner); the groove fills the rest.
             val outer = ring + band / 2f
             val inner = (dock.wheelColorRing.radius + WheelGeometry.COLOR_CELL_DP.dp.toPx() / 2f + 8.dp.toPx()).coerceAtMost(ring - band / 2f)
             drawCircle(wheelGroove, radius = (outer + inner) / 2f, center = c, style = Stroke(outer - inner))
@@ -1940,11 +1940,11 @@ private fun ToolCellView(
   val pressed by interaction.collectIsPressedAsState()
   val press by animateFloatAsState(
     targetValue = if (pressed) 0.92f else 1f,
-    animationSpec = Motion.spring(dampingRatio = 0.6f, stiffness = 1500f), // Graphite's snappy press
+    animationSpec = Motion.spring(dampingRatio = 0.6f, stiffness = 1500f), // snappy press
     label = "press",
   )
   val pick by animateFloatAsState(if (selected) 1f else 0f, Motion.tween(160), label = "pick")
-  // A picked tool's sample gives a small hop (Graphite's springy select).
+  // A picked tool's sample gives a small hop (springy select).
   val hop by animateFloatAsState(if (selected) 1f else 0f, Motion.spring(dampingRatio = 0.45f, stiffness = 700f), label = "hop")
   val cellW = when {
     round -> WheelCell

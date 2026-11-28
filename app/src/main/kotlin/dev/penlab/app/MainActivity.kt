@@ -1983,7 +1983,7 @@ class MainActivity : ComponentActivity() {
     }, "penlab-covers").apply { priority = Thread.MIN_PRIORITY }.start()
   }
 
-  /** Autosave: one second after the last change, so a burst of writing is one save. */
+  /** Autosave: [AUTOSAVE_DELAY_MS] after the last change, so a burst of writing is one save. */
   private fun scheduleSave() {
     // Opening a notebook fires the same "changed" signal while the strokes go in; that is not an
     // edit, and saving it rewrote the whole file (10 MB, ~0.9 s for the major task) on every open.
@@ -2204,7 +2204,7 @@ private fun NoteScreen(
   pluginActions: (selectionEmpty: Boolean) -> List<PluginRegistry.Entry<PageAction>>,
   /** Plugin screens placed in the toolbar's More panel. */
   moreMenuActions: () -> List<PluginRegistry.Entry<PageAction>>,
-  /** Plugin screens with their own button in the top-right bar (Claude AI). */
+  /** Plugin screens with their own button in the top-right bar (e.g. an assistant plugin). */
   topBarActions: () -> List<PluginRegistry.Entry<PageAction>>,
   onPluginAction: (PluginRegistry.Entry<PageAction>) -> Unit,
   /** The media plugins (lecture recording) in use, and the live recording (null when none). */

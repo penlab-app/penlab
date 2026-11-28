@@ -24,7 +24,7 @@ class RecordingRefsTest {
   fun refsRoundTripThroughTheFileInOrder() {
     val list = listOf(
       "content://media/external/audio/media/42",
-      "Recordings/Graphite/Unfiled/Lecture 1.m4a", // a migrated Graphite notebook
+      "Recordings/Notes/Unfiled/Lecture 1.m4a", // a migrated older notebook
       "file:///sdcard/Recordings/PenLab/ünïcode ≠ weird=chars:with#specials!.m4a",
       "back\\slash and \"quotes\"",
     )

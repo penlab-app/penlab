@@ -85,8 +85,8 @@ class PluginConsentTest {
 
   @Test
   fun settingsSummarySaysWhatThePluginAddsAndHidesThePackage() {
-    val row = PluginRow("x.pkg", "X", listOf("Word count · page action", "Word count · page action", "Samsung Notes (.sdocx) · importer"), listOf("network"), trusted = false, enabled = true, switchedOff = false, problem = null)
-    assertEquals("Adds Word count, Samsung Notes (.sdocx) · Not verified: from another developer", pluginSummary(row))
+    val row = PluginRow("x.pkg", "X", listOf("Word count · page action", "Word count · page action", "Example notes (.ink) · importer"), listOf("network"), trusted = false, enabled = true, switchedOff = false, problem = null)
+    assertEquals("Adds Word count, Example notes (.ink) · Not verified: from another developer", pluginSummary(row))
     assertFalse("x.pkg" in pluginSummary(row))
     val trusted = PluginRow("y.pkg", "Y", emptyList(), emptyList(), trusted = true, enabled = true, switchedOff = false, problem = null)
     assertEquals("Trusted", pluginSummary(trusted))
@@ -152,4 +152,19 @@ class PluginCrashStateTest {
     assertFalse(registry.isSwitchedOff("p.id"))
     assertTrue(registry.isEnabled("p.id"))
   }
+
+  @Test
+  fun aSecondPluginWithTheSameIdSaysWhyItDoesNothing() {
+    fun manifest(id: String, name: String) =
+      (ManifestParser.parse("""{"id":"$id","name":"$name","apiVersion":2,"capabilities":[{"kind":"pageAction","id":"a","label":"A"}]}""") as ManifestParse.Ok).manifest
+    val first = DiscoveredPlugin("a.pkg", "a.Svc", manifest("dev.example.same", "First"), null, trusted = false)
+    val copy = DiscoveredPlugin("b.pkg", "b.Svc", manifest("dev.example.same", "Copy"), null, trusted = false)
+    val other = DiscoveredPlugin("c.pkg", "c.Svc", manifest("dev.example.other", "Other"), null, trusted = false)
+    val problems = PluginRows.duplicateIdProblems(listOf(first, copy, other))
+    assertEquals(setOf("b.pkg"), problems.keys)
+    assertTrue("First" in problems.getValue("b.pkg"))
+    val row = PluginRows.row(copy, enabled = true, switchedOff = false, extraProblem = problems["b.pkg"])
+    assertTrue("Cannot be used" in pluginSummary(row))
+  }
+
 }

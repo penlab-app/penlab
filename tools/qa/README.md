@@ -3,7 +3,7 @@
 Self-contained helpers for installing, capturing, and geometry-auditing `dev.penlab.app` on Android tablets over ADB.
 
 ## Safety Rules (Mandatory)
-- Only ever interact with `dev.penlab.app`. Never launch, inspect, kill, clear, or uninstall `dev.akram.graphite`.
+- Only ever interact with `dev.penlab.app`. Never launch, inspect, kill, clear, or uninstall any other app on the device.
 - Never run `adb uninstall dev.penlab.app` or `adb shell pm clear dev.penlab.app`. Always use in-place `adb install -r` via `tablet-install.sh`.
 - `tablet-cap.sh` aborts unless `dev.penlab.app` is the focused window across all displays.
 

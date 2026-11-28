@@ -78,8 +78,8 @@ class PluginRegistryExternalTest {
   @Test
   fun extensionImportersAreFoundByFileNameButNeverByTheFallback() {
     val registry = PluginRegistry(emptyList())
-    registry.replaceExternal(listOf(P("a", listOf(ExtImporter(listOf("sdocx"))))))
-    assertEquals(1, registry.importersFor("application/octet-stream", "Note.SDocX").size)
+    registry.replaceExternal(listOf(P("a", listOf(ExtImporter(listOf("ink"))))))
+    assertEquals(1, registry.importersFor("application/octet-stream", "Note.INK").size)
     assertEquals(0, registry.importersFor("application/octet-stream", "Note.pdf").size)
     assertEquals(0, registry.importersFor("application/octet-stream", "noextension").size)
     assertEquals(0, registry.builtInImporters().size) // an unclaimed file is never offered to a plugin app

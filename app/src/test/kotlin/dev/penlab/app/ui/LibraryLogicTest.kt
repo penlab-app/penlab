@@ -45,9 +45,9 @@ class LibraryLogicTest {
 
   @Test
   fun importMenuIsFormatNeutralOnceAnotherImporterExists() {
-    val entries = importMenuEntries("Fall", listOf("PDF", "Samsung Notes (.sdocx)", "pdf"))
+    val entries = importMenuEntries("Fall", listOf("PDF", "Example notes (.ink)", "pdf"))
     assertEquals(listOf("Import files", "Import folder"), entries.map { it.label })
-    assertTrue(entries[0].subtitle.startsWith("PDF, Samsung Notes (.sdocx)."))
+    assertTrue(entries[0].subtitle.startsWith("PDF, Example notes (.ink)."))
     assertTrue(entries.all { it.subtitle.endsWith("Fall") })
     assertEquals(listOf("Import PDF files", "Import folder"), importMenuEntries("", listOf("PDF")).map { it.label })
     assertEquals(listOf("Import PDF files", "Import folder"), importMenuEntries("", listOf(" ")).map { it.label })
@@ -56,8 +56,8 @@ class LibraryLogicTest {
   @Test
   fun importFailureNamesTheFileAndTheImporter() {
     assertEquals(
-      "\u201CNote.sdocx\u201D could not be read by the Samsung Notes (.sdocx) importer.",
-      importFailureMessage(listOf(ImportFailure("Note.sdocx", listOf("Samsung Notes (.sdocx)")))),
+      "\u201CNote.ink\u201D could not be read by the Example notes (.ink) importer.",
+      importFailureMessage(listOf(ImportFailure("Note.ink", listOf("Example notes (.ink)")))),
     )
     assertEquals("\u201Cx.pdf\u201D could not be read by the PDF importer.", importFailureMessage(listOf(ImportFailure("x.pdf", emptyList()))))
     val many = importFailureMessage(listOf("a", "b", "c").map { ImportFailure(it, listOf("PDF")) })

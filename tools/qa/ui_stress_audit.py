@@ -3,7 +3,7 @@
 Automated UI/UX, geometry, and layout stress-audit driver for PenLab (dev.penlab.app).
 
 Uses Python 3 stdlib only (`adb`, `uiautomator dump`, `logcat`, `dumpsys gfxinfo`,
-and `tools/qa/tablet-cap.sh`). Never touches `dev.akram.graphite` and never calls
+and `tools/qa/tablet-cap.sh`). Never touches any other app and never calls
 `adb uninstall` or `pm clear`.
 
 Offline detector verification:

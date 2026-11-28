@@ -1671,7 +1671,7 @@ class InkCanvasView(
    * items are copied now (main thread, cheap: references), and each page is drawn only when the returned sequence reaches it, so a
    * 60-page notebook never freezes the ink or sits in memory as 60 bitmaps. PDF slides are rendered on the PDF thread and waited for.
    * An endless canvas has no pages: it gives one picture of what is on screen (drawn now).
-   * For plugin screens that ask for the `notebook` input (docs/plugin-bridge.md); the same shape as Graphite's version.
+   * For plugin screens that ask for the `notebook` input (docs/plugin-bridge.md); the same shape as the original format.
    */
   fun pagesForBackground(max: Int, widthPx: Int): Pair<List<Int>, () -> Sequence<Bitmap>> {
     val layout = pageLayout ?: run {

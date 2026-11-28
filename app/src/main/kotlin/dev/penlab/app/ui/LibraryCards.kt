@@ -135,15 +135,22 @@ internal fun NotebookCard(
       .semantics { contentDescription = "${notebook.title}, $detail. Long press or use the menu for options." }
   ) {
     val aspect = if (notebook.kind == NotebookKind.A4) notebook.pageWidthMm / notebook.pageHeightMm else PenLabLayout.canvasAspect
-    val outerModifier =
-      if (uniformAspect != null) Modifier.fillMaxWidth().aspectRatio(uniformAspect)
-      else Modifier.fillMaxWidth().aspectRatio(COVER_BOX_ASPECT)
-    // Top-align covers so adjacent thumbnails share a crisp horizontal top edge; when uniformAspect
-    // is provided (Continue strip), every card fills the exact same thumbnail rectangle.
-    Box(outerModifier, contentAlignment = Alignment.TopCenter) {
+    // The title must sit right under the cover (QA 28 Nov: an endless card's title floated far
+    // below a short 4:3 cover in an A4-shaped box). So: an endless canvas, which has no page shape,
+    // fills the A4 box (cropped from the top); a landscape page gets a box of its own shape; a
+    // portrait page fills the A4 box as before. With uniformAspect (Continue strip) every card
+    // fills the same rectangle.
+    val boxAspect =
+      when {
+        uniformAspect != null -> uniformAspect
+        endless -> COVER_BOX_ASPECT
+        coverFillsBoxWidth(aspect) -> aspect
+        else -> COVER_BOX_ASPECT
+      }
+    Box(Modifier.fillMaxWidth().aspectRatio(boxAspect), contentAlignment = Alignment.TopCenter) {
       val innerModifier =
-        if (uniformAspect != null) Modifier.fillMaxSize()
-        else (if (coverFillsBoxWidth(aspect)) Modifier.fillMaxWidth() else Modifier.fillMaxHeight()).aspectRatio(aspect)
+        if (uniformAspect != null || endless || coverFillsBoxWidth(aspect)) Modifier.fillMaxSize()
+        else Modifier.fillMaxHeight().aspectRatio(aspect)
       Box(innerModifier) {
         // The real first page once there is a cover; the paper style until then.
         val cover by produceState(

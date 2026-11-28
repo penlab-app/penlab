@@ -46,6 +46,7 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.foundation.lazy.grid.rememberLazyGridState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -525,8 +526,19 @@ private fun LibraryGrid(
   // repeats the page title (see sectionHeadings).
   val headings = sectionHeadings(recent.isNotEmpty(), subfolders.isNotEmpty(), here.isNotEmpty(), current)
   val full: GridSpan = { GridItemSpan(maxLineSpan) }
+  // A new sort starts at the top. The grid keeps the first visible card in place by its key, so
+  // after "Kind" added a heading above that card the heading sat just out of view.
+  val grid = rememberLazyGridState()
+  var shownSort by remember { mutableStateOf(sort) }
+  LaunchedEffect(sort) {
+    if (sort != shownSort) {
+      shownSort = sort
+      grid.scrollToItem(0)
+    }
+  }
 
   LazyVerticalGrid(
+    state = grid,
     columns = GridCells.Adaptive(minSize = PenLabLayout.cardMinWidth),
     contentPadding = PaddingValues(start = PenLabLayout.libraryGutter, end = PenLabLayout.libraryGutter, top = PenLabSpacing.sm, bottom = PenLabSpacing.xxl),
     horizontalArrangement = Arrangement.spacedBy(PenLabSpacing.xl),

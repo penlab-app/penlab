@@ -43,6 +43,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.clipToBounds
 import androidx.compose.ui.graphics.Brush
@@ -447,7 +448,7 @@ fun SettingsSheet(
             Spacer(Modifier.width(PenLabSpacing.md))
             Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
               Text(
-                text = if (storageShared) "Documents/PenLab" else "App storage",
+                text = if (storageShared) "Documents/" + dev.penlab.app.notes.LibraryLocation.sharedFolderName(LocalContext.current.packageName) else "App storage",
                 color = scheme.onSurface,
                 style = MaterialTheme.typography.bodyLarge,
               )

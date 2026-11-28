@@ -62,6 +62,17 @@ class ViewSettings(context: Context) {
     prefs.edit().putBoolean(KEY_SHAPE_SNAPPING, enabled).apply()
   }
 
+  /** How the library orders notebooks (Recent, Name, Kind); one choice for the whole library. */
+  private var _librarySort by mutableStateOf(librarySortFromStorage(prefs.getString(KEY_LIBRARY_SORT, null)))
+
+  val librarySort: LibrarySort
+    get() = _librarySort
+
+  fun setLibrarySort(sort: LibrarySort) {
+    _librarySort = sort
+    prefs.edit().putString(KEY_LIBRARY_SORT, sort.name).apply()
+  }
+
   private var _pressureSensitivity by mutableStateOf(pressureSensitivityFromStorage(prefs.getString(KEY_PRESSURE_SENSITIVITY, null)))
 
   val pressureSensitivity: PressureSensitivity
@@ -144,6 +155,7 @@ class ViewSettings(context: Context) {
     const val KEY_FINGER_DRAW = "finger_draw"
     const val KEY_SHAPE_SNAPPING = "shape_snapping"
     const val KEY_PRESSURE_SENSITIVITY = "pressure_sensitivity"
+    const val KEY_LIBRARY_SORT = "library_sort"
     const val KEY_ERASER_VELOCITY_SCALING = "eraser_velocity_scaling"
   }
 }

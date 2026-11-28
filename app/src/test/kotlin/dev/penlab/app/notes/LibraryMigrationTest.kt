@@ -176,6 +176,19 @@ class LibraryMigrationTest {
   }
 
   @Test
+  fun aTrashedNotebooksDeletionTimeSurvivesTheMove() {
+    // The trash manager's "Deleted 3 days ago" lives in a dot-file inside the notebook folder.
+    notebook(File(source, ".trash"), "t1")
+    File(source, ".trash/t1/.trashed-at").writeText("1700000000000")
+
+    val result = LibraryMigration.run(source, target)
+
+    assertNull(result.error)
+    assertEquals(1, result.trashedMoved)
+    assertEquals("1700000000000", File(target, ".trash/t1/.trashed-at").readText())
+  }
+
+  @Test
   fun runKeepsBothTrashedNotebooksOnAnIdClash() {
     notebook(File(source, ".trash"), "t1", "mine trashed")
     notebook(File(target, ".trash"), "t1", "theirs trashed")

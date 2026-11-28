@@ -58,6 +58,7 @@ import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.heading
+import androidx.compose.ui.semantics.selected
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.style.TextOverflow
@@ -129,6 +130,9 @@ fun LibraryScreen(
   onWelcomeClosed: () -> Unit,
   /** Where a notebook's cover picture is (it may not exist yet). */
   coverFile: (NotebookInfo, Boolean) -> java.io.File,
+  /** How notebooks are ordered (Sort button beside the folder trail); folders keep their own order. */
+  sort: LibrarySort = DEFAULT_LIBRARY_SORT,
+  onSortChange: (LibrarySort) -> Unit = {},
 ) {
   var creating by remember { mutableStateOf(false) }
   var creatingFolder by remember { mutableStateOf(false) }
@@ -143,7 +147,7 @@ fun LibraryScreen(
   val subfolders = remember(folders, current) {
     folders.filter { it.substringBeforeLast("/", "") == current && it != current }
   }
-  val here = remember(notebooks, current) { notebooks.filter { it.folder == current } }
+  val here = remember(notebooks, current, sort) { sortNotebooks(notebooks.filter { it.folder == current }, sort) }
   // Notebooks whose title matches come first, above the handwriting matches.
   val titleHits = remember(searchQuery, notebooks) { titleMatches(searchQuery, notebooks) }
 
@@ -164,7 +168,14 @@ fun LibraryScreen(
         // the screen's primary, so this one steps back to the tonal style of its neighbours.
         newNotebookIsPrimary = !(searchQuery.isBlank() && subfolders.isEmpty() && here.isEmpty()),
       )
-      FolderTrail(current, folderColors, onGo = onFolderChange)
+      Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+        FolderTrail(current, folderColors, onGo = onFolderChange, modifier = Modifier.weight(1f))
+        // Not while searching (results have their own order) and not for a library with nothing to put in order.
+        if (searchQuery.isBlank() && showSortControl(notebooks.size)) {
+          SortButton(sort, onSortChange)
+          Spacer(Modifier.width(PenLabLayout.libraryGutter))
+        }
+      }
 
       if (storageBanner) StorageBanner(onAllowStorage, onDismissStorageBanner)
 
@@ -183,6 +194,7 @@ fun LibraryScreen(
           subfolders = subfolders,
           here = here,
           darkPage = darkPage,
+          sort = sort,
           folderColors = folderColors,
           coverFile = coverFile,
           onOpen = onOpen,
@@ -399,13 +411,13 @@ private fun ImportMenuButton(current: String, formats: List<String>, onImportPdf
  * Bricolage title with its colour dot. Scrolled to the end so the active folder is always visible.
  */
 @Composable
-private fun FolderTrail(current: String, folderColors: Map<String, Int>, onGo: (String) -> Unit) {
+private fun FolderTrail(current: String, folderColors: Map<String, Int>, onGo: (String) -> Unit, modifier: Modifier = Modifier) {
   val crumbs = remember(current) { breadcrumbs(current) }
   val scheme = MaterialTheme.colorScheme
   val scroll = rememberScrollState()
   LaunchedEffect(current, scroll.maxValue) { scroll.scrollTo(scroll.maxValue) }
   Row(
-    Modifier.fillMaxWidth().padding(horizontal = PenLabLayout.libraryGutter).horizontalScroll(scroll),
+    modifier.fillMaxWidth().padding(horizontal = PenLabLayout.libraryGutter).horizontalScroll(scroll),
     verticalAlignment = Alignment.CenterVertically,
   ) {
     crumbs.forEachIndexed { i, crumb ->
@@ -436,6 +448,45 @@ private fun FolderTrail(current: String, folderColors: Map<String, Int>, onGo: (
   }
 }
 
+/**
+ * "Sort: Recent" with a chevron; opens a menu of the three orders ([LibrarySort]) with a check on
+ * the current one. Quiet text button, so it does not compete with the header's New notebook pill.
+ */
+@Composable
+private fun SortButton(sort: LibrarySort, onChange: (LibrarySort) -> Unit) {
+  var open by remember { mutableStateOf(false) }
+  val scheme = MaterialTheme.colorScheme
+  Box {
+    TextButton(
+      onClick = { open = true },
+      modifier = Modifier.heightIn(min = PenLabSpacing.touchTarget).semantics { contentDescription = "Sort notebooks, now by ${sort.label}" },
+      contentPadding = PaddingValues(start = PenLabSpacing.md, end = PenLabSpacing.sm),
+    ) {
+      Icon(PenLabIcons.SortAscending, contentDescription = null, tint = scheme.onSurfaceVariant, modifier = Modifier.size(PenLabLayout.iconMedium))
+      Spacer(Modifier.width(PenLabSpacing.sm))
+      Text("Sort: ${sort.label}", color = scheme.onSurface, style = MaterialTheme.typography.labelLarge, maxLines = 1)
+      Icon(PenLabIcons.ChevronDown, contentDescription = null, tint = scheme.onSurfaceVariant, modifier = Modifier.padding(start = PenLabSpacing.xs).size(PenLabLayout.iconSmall))
+    }
+    LibraryMenu(open, onDismiss = { open = false }) {
+      for (option in LibrarySort.entries) {
+        val chosen = option == sort
+        PenLabMenuItem(
+          label = option.label,
+          subtitle = option.hint,
+          onClick = {
+            open = false
+            onChange(option)
+          },
+          modifier = Modifier.semantics { selected = chosen },
+          trailingContent = {
+            if (chosen) Icon(PenLabIcons.CheckBare, contentDescription = "Chosen", tint = scheme.primary, modifier = Modifier.size(PenLabLayout.iconMedium))
+          },
+        )
+      }
+    }
+  }
+}
+
 @Composable
 private fun LibraryGrid(
   notebooks: List<NotebookInfo>,
@@ -444,6 +495,7 @@ private fun LibraryGrid(
   subfolders: List<String>,
   here: List<NotebookInfo>,
   darkPage: Boolean,
+  sort: LibrarySort,
   folderColors: Map<String, Int>,
   coverFile: (NotebookInfo, Boolean) -> java.io.File,
   onOpen: (NotebookInfo) -> Unit,
@@ -510,7 +562,7 @@ private fun LibraryGrid(
     // the folder name (or Open) opens the folder. Inside a folder, its folders are cards.
     if (current.isEmpty()) {
       items(shelves, key = { "shelf:$it" }, span = { GridItemSpan(maxLineSpan) }, contentType = { "shelf" }) { folder ->
-        val inside = notebooks.filter { it.folder == folder || it.folder.startsWith("$folder/") }.sortedByDescending { it.modified }
+        val inside = sortNotebooks(notebooks.filter { it.folder == folder || it.folder.startsWith("$folder/") }, sort)
         CourseShelf(
           name = folder.substringAfterLast("/"),
           parent = folder.substringBeforeLast("/", "").replace("/", " › "),
@@ -547,18 +599,27 @@ private fun LibraryGrid(
         )
       }
     }
-    // Loose notebooks after the folders get their own heading.
-    if (headings.notebooks) {
+    // Loose notebooks after the folders. Sorted by Kind with several kinds present, each kind gets
+    // its own heading (instead of the single "Notebooks" one) so the groups can be told apart.
+    val kindGroups = if (sort == LibrarySort.KIND) notebookGroups(here).takeIf { it.size > 1 } else null
+    if (kindGroups == null && headings.notebooks) {
       item(key = "notebooks-heading", span = full, contentType = "heading") {
         PenLabSectionHeader(NOTEBOOKS_HEADING, topPadding = PenLabSpacing.xs)
       }
     }
-    items(here, key = { it.id }, contentType = { "notebook" }) { notebook ->
-      NotebookCard(
-        notebook, darkPage, coverFile,
-        onOpen = { onOpen(notebook) }, onRename = { onRename(notebook) }, onMove = { onMove(notebook) },
-        onDelete = { onDelete(notebook) }, onExport = { onExport(notebook) }, onShare = { onShare(notebook) }, onTurn = { onTurn(notebook) },
-      )
+    for ((group, members) in kindGroups ?: listOf(null to here)) {
+      if (group != null) {
+        item(key = "kind-heading:${group.name}", span = full, contentType = "heading") {
+          PenLabSectionHeader(group.heading, topPadding = PenLabSpacing.xs)
+        }
+      }
+      items(members, key = { it.id }, contentType = { "notebook" }) { notebook ->
+        NotebookCard(
+          notebook, darkPage, coverFile,
+          onOpen = { onOpen(notebook) }, onRename = { onRename(notebook) }, onMove = { onMove(notebook) },
+          onDelete = { onDelete(notebook) }, onExport = { onExport(notebook) }, onShare = { onShare(notebook) }, onTurn = { onTurn(notebook) },
+        )
+      }
     }
   }
 }

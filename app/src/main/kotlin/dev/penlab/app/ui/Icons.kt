@@ -16,6 +16,8 @@ import com.adamglin.phosphoricons.regular.Minus as RegularMinus
 import com.adamglin.phosphoricons.regular.Plus as RegularPlus
 import com.adamglin.phosphoricons.duotone.ArrowArcLeft
 import com.adamglin.phosphoricons.duotone.ArrowArcRight
+import com.adamglin.phosphoricons.duotone.ArrowCounterClockwise
+import com.adamglin.phosphoricons.duotone.SortAscending
 import com.adamglin.phosphoricons.duotone.ArrowsClockwise
 import com.adamglin.phosphoricons.duotone.ArrowsInSimple
 import com.adamglin.phosphoricons.duotone.ArrowsOutCardinal
@@ -167,6 +169,9 @@ object PenLabIcons {
   val FolderPlus: ImageVector get() = PhosphorIcons.Duotone.FolderSimplePlus
   val FilePlus: ImageVector get() = PhosphorIcons.Duotone.FilePlus
   val Pdf: ImageVector get() = PhosphorIcons.Duotone.FilePdf
+  val SortAscending: ImageVector get() = PhosphorIcons.Duotone.SortAscending
+  /** Restore from the trash (an arrow turning back). */
+  val Restore: ImageVector get() = PhosphorIcons.Duotone.ArrowCounterClockwise
   val Rename: ImageVector get() = PhosphorIcons.Duotone.PencilSimpleLine
   val Move: ImageVector get() = PhosphorIcons.Duotone.ArrowsOutCardinal
   val Settings: ImageVector get() = PhosphorIcons.Duotone.GearSix

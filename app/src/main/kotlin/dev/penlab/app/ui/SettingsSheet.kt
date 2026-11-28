@@ -112,6 +112,8 @@ fun SettingsSheet(
   onCheckUpdates: (() -> Unit)? = null,
   /** Shown once a newer version is found: downloads and installs it. */
   onInstallUpdate: (() -> Unit)? = null,
+  /** Opens the trash manager (restore or delete deleted notebooks); null hides the row. */
+  onOpenTrash: (() -> Unit)? = null,
 ) {
   val scheme = MaterialTheme.colorScheme
   val extended = LocalPenLabColors.current
@@ -474,6 +476,18 @@ fun SettingsSheet(
                 Text("Allow access", style = MaterialTheme.typography.labelLarge, maxLines = 1)
               }
             }
+          }
+
+          // Deleted notebooks wait in the trash: this is the one way to get them back later or free the space.
+          if (onOpenTrash != null) {
+            PenLabMenuItem(
+              label = TRASH_TITLE,
+              subtitle = "Restore deleted notebooks or remove them for good",
+              icon = PenLabIcons.Delete,
+              showChevron = true,
+              horizontalPadding = 0.dp,
+              onClick = onOpenTrash,
+            )
           }
 
           // ---- Plugins ----

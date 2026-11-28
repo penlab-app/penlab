@@ -96,6 +96,7 @@ import dev.penlab.app.notes.LibraryMigration
 import dev.penlab.app.notes.NotebookInfo
 import dev.penlab.app.notes.NotebookKind
 import dev.penlab.app.notes.NotebookStore
+import dev.penlab.app.notes.TrashedNotebook
 import dev.penlab.app.notes.cleanFolder
 import dev.penlab.app.notes.IncomingPdf
 import dev.penlab.app.notes.syncNotebookMetadata
@@ -133,6 +134,8 @@ import dev.penlab.app.ui.FIRST_LAUNCH_DONE_KEY
 import dev.penlab.app.ui.FirstLaunchAction
 import dev.penlab.app.ui.LOOK_PREFS
 import dev.penlab.app.ui.SettingsSheet
+import dev.penlab.app.ui.TrashDialog
+import dev.penlab.app.ui.restoredMessage
 import dev.penlab.app.ui.firstLaunchAction
 import dev.penlab.app.ui.resolveCanvasDarkPage
 import dev.penlab.app.ui.systemBarsOverDarkSurface
@@ -306,6 +309,11 @@ class MainActivity : ComponentActivity() {
 
   /** Settings > "Welcome guide": show the sheet whatever the first-run rules say. */
   private var welcomeRequested by mutableStateOf(false)
+
+  /** Settings > Storage > Trash: the trash manager is open. [trashItems] is null until the trash has been read. */
+  private var trashOpen by mutableStateOf(false)
+  private var trashItems by mutableStateOf<List<TrashedNotebook>?>(null)
+  private var trashMessage by mutableStateOf<String?>(null)
 
   private fun markFirstLaunchDone() {
     firstLaunchDone = true
@@ -614,6 +622,7 @@ class MainActivity : ComponentActivity() {
             updateStatus = updateStatus,
             onCheckUpdates = ::checkForUpdates,
             onInstallUpdate = if (newerRelease != null) ::installUpdate else null,
+            onOpenTrash = { settingsOpen = false; openTrash() },
             // The guide lives on the library screen, so it is only offered there.
             onWelcomeGuide = if (open == null) ({ settingsOpen = false; welcomeRequested = true }) else null,
             onReport = {
@@ -622,6 +631,17 @@ class MainActivity : ComponentActivity() {
                 open?.info?.let { "settings › ${it.title}" }
                   ?: if (libraryFolder.isEmpty()) "library" else "library › $libraryFolder"
             },
+          )
+        }
+        if (trashOpen) {
+          TrashDialog(
+            items = trashItems,
+            message = trashMessage,
+            nowMs = System.currentTimeMillis(),
+            onRestore = ::restoreFromTrash,
+            onDeleteForever = ::deleteFromTrash,
+            onEmptyTrash = ::emptyTrash,
+            onDismiss = { trashOpen = false },
           )
         }
         val pickImage = rememberLauncherForActivityResult(ActivityResultContracts.PickVisualMedia()) { uri ->
@@ -726,6 +746,8 @@ class MainActivity : ComponentActivity() {
             onShare = { startExport(it, true) },
             onTurn = ::turnNotebook,
             coverFile = { info, dark -> coverFileFor(info, dark) },
+            sort = viewSettings.librarySort,
+            onSortChange = viewSettings::setLibrarySort,
             onOpenSettings = { settingsOpen = true },
             showWelcome = welcomeAction == FirstLaunchAction.SHOW,
             onWelcomeClosed = {
@@ -1256,6 +1278,71 @@ class MainActivity : ComponentActivity() {
     io.execute {
       notebooks.restore(info)
       refreshLibrary()
+    }
+  }
+
+  // ---- Trash manager (Settings > Storage > Trash). All file work on the io thread; results posted back. ----
+
+  private fun openTrash() {
+    trashMessage = null
+    trashItems = null // "Reading the trash…" until the list arrives
+    trashOpen = true
+    io.execute {
+      val items = notebooks.trashed()
+      main.post { trashItems = items }
+    }
+  }
+
+  /** Puts a trashed notebook back (its own folder if it still exists, else the top level) and says where it went. */
+  private fun restoreFromTrash(item: TrashedNotebook) {
+    if (!takeOffTrashList(item)) return
+    io.execute {
+      val result = notebooks.restoreFromTrash(item.info.id)
+      refreshLibrary()
+      val items = notebooks.trashed()
+      main.post {
+        trashItems = items
+        trashMessage =
+          if (result != null) restoredMessage(result.info.title, result.info.folder, result.folderWasMissing)
+          else "Couldn’t restore “${item.info.title}”."
+      }
+    }
+  }
+
+  /**
+   * Removes the row at once (main thread), so a second tap on the same row cannot queue a second
+   * restore or delete (which would fail and overwrite the success message). False if it was already gone.
+   */
+  private fun takeOffTrashList(item: TrashedNotebook): Boolean {
+    val list = trashItems ?: return false
+    if (list.none { it.info.id == item.info.id }) return false
+    trashItems = list.filter { it.info.id != item.info.id }
+    return true
+  }
+
+  private fun deleteFromTrash(item: TrashedNotebook) {
+    if (!takeOffTrashList(item)) return
+    io.execute {
+      val ok = notebooks.deleteForever(item.info.id)
+      dev.penlab.app.ui.Covers.forget(item.info.id)
+      val items = notebooks.trashed()
+      main.post {
+        trashItems = items
+        trashMessage = if (ok) "Deleted “${item.info.title}” for good." else "Couldn’t delete “${item.info.title}”."
+      }
+    }
+  }
+
+  private fun emptyTrash() {
+    val ids = trashItems.orEmpty().map { it.info.id }
+    io.execute {
+      notebooks.emptyTrash()
+      ids.forEach(dev.penlab.app.ui.Covers::forget)
+      val items = notebooks.trashed()
+      main.post {
+        trashItems = items
+        trashMessage = if (items.isEmpty()) "The trash is empty." else "Some notebooks couldn’t be removed."
+      }
     }
   }
 

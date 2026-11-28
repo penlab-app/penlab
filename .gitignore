@@ -22,3 +22,6 @@ __pycache__/
 *.jks
 *.keystore
 keystore.properties
+
+# Team notes live in the private repo penlab-app/penlab-ai-context; clone it here.
+/AI context/

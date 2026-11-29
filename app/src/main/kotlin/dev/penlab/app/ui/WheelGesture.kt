@@ -1,5 +1,6 @@
 package dev.penlab.app.ui
 
+import androidx.compose.ui.geometry.Offset
 import dev.penlab.app.ink.InkTool
 
 /**
@@ -20,6 +21,113 @@ internal object WheelGesture {
    * reaches it, short enough to feel like a deliberate pause.
    */
   const val DWELL_MS = 400L
+
+  // ---- Flick or swipe ----
+  //
+  // Two ways of reaching a cell from the hub. A SWIPE is deliberate: the finger travels at a normal
+  // pace, so wherever it lets go is what it meant (pens on the inner band, tools on the outer one).
+  // A FLICK is a fast throw in the direction of a cell: the finger overshoots, because nobody stops
+  // a fast flick at an exact radius, and the overshoot used to land on the tool band behind the pen
+  // (flicking at a pen picked the tool beyond it). So a flick picks the cell it was aimed at: the
+  // pen the path crossed on its way out, wherever the finger ended up.
+
+  /**
+   * Outward release speed (dp per second, along the line from the hub to the finger) from which a
+   * release counts as a flick. 1200 dp/s = 1.2 dp/ms: a hub-to-pen throw (about 66 dp) in under
+   * 55 ms, or a throw to the tool band (about 127 dp) in under 105 ms. A deliberate slide to a
+   * tool is expected to take 250 ms or more (about 500 dp/s) and a flick of the same length 60 to
+   * 90 ms (1400 to 2100 dp/s), so the line sits in the gap between the two. An estimate from the
+   * geometry, to be tuned on the tablet. In dp so the same hand gives the same result on any
+   * screen density.
+   */
+  const val FLICK_SPEED_DP_PER_S = 1200f
+
+  /**
+   * How long the finger must have been in the outer (tool) band before a fast release still counts
+   * as aimed at a tool and not as an overshoot past a pen. A flick passes through the band in
+   * roughly 20 to 50 ms; 130 ms is clearly longer than that and still short enough that "go to
+   * the tool, hold for a beat, let go quickly" feels natural.
+   */
+  const val OUTER_REST_MS = 130L
+
+  /**
+   * How far (in ring steps, the angle between two neighbouring cells) from a pen the direction of
+   * a flick may be and still choose that pen. 0.6 of a step covers the whole gap between two pens
+   * (half a step reaches the midpoint) plus a little past the last pen's centre; beyond that the
+   * flick was not aimed at any pen.
+   */
+  const val FLICK_ANGLE_TOLERANCE_STEPS = 0.6f
+
+  /**
+   * After this long without a pointer event the finger is taken to be holding still: touch screens
+   * send nothing while it does, so the last velocity would otherwise stay "fast" for ever. A
+   * moving finger reports every few milliseconds, so 50 ms is a clear stop.
+   */
+  const val STALE_POINTER_MS = 50L
+
+  /**
+   * The part of the velocity ([vx], [vy], px/s) that points away from the hub, as a speed (never
+   * negative: a fast pull back to the hub or along the arc is not a flick). ([dx], [dy]) is the
+   * vector from the hub to the finger.
+   */
+  fun outwardSpeed(vx: Float, vy: Float, dx: Float, dy: Float): Float {
+    val len = kotlin.math.hypot(dx, dy)
+    if (len < 1e-3f) return 0f
+    return ((vx * dx + vy * dy) / len).coerceAtLeast(0f)
+  }
+
+  /**
+   * True if a release at [outwardSpeedDpPerS] is a flick: fast, and the finger has not spent
+   * [OUTER_REST_MS] in the outer band (then it was aimed at a tool, not thrown past a pen).
+   */
+  fun isFlick(outwardSpeedDpPerS: Float, outerRestMs: Long): Boolean =
+    outwardSpeedDpPerS >= FLICK_SPEED_DP_PER_S && outerRestMs < OUTER_REST_MS
+
+  /**
+   * The cell a release picks, and the one the wheel highlights meanwhile (so what is shown is what
+   * happens). [hot] is the cell under the finger (null: none within reach), [flickPen] the pen the
+   * path crossed leaving the hub (null: none was in that direction), [onHub] true while the finger
+   * is on the dead zone round the hub, [outwardSpeedDpPerS] how fast it moves away from the hub
+   * and [outerRestMs] how long it has been in the outer band.
+   *
+   *  - on the hub: nothing, the pull is cancelled;
+   *  - a flick: the pen it was aimed at, even if the finger overshot onto the tools or past the
+   *    wheel. With no pen in that direction there is nothing to correct, so it is [hot] as before
+   *    (a flick straight at a tool still reaches it);
+   *  - anything else (a swipe, or a rest on the tool band): [hot], as it always was. Undo and redo
+   *    are ordinary cells here; they only differ in leaving the wheel open ([closesWheel]).
+   */
+  fun releasePick(hot: DockItem?, flickPen: DockItem?, onHub: Boolean, outwardSpeedDpPerS: Float, outerRestMs: Long): DockItem? = when {
+    onHub -> null
+    isFlick(outwardSpeedDpPerS, outerRestMs) -> flickPen ?: hot
+    else -> hot
+  }
+
+  /**
+   * Among the cells in [keys] that have a spot in [targets] (screen positions by cell key), the one
+   * whose direction from [hub] is nearest the direction of [at], if within [toleranceDeg] degrees.
+   * Used to find the pen a flick was aimed at from where the path left the hub: by angle, so the
+   * answer does not depend on how far out the finger happened to be sampled.
+   */
+  fun nearestByAngle(targets: Map<Int, Offset>, keys: Set<Int>, hub: Offset, at: Offset, toleranceDeg: Float): Int? {
+    val ax = at.x - hub.x
+    val ay = at.y - hub.y
+    if (ax * ax + ay * ay < 1e-6f) return null
+    val aim = Math.atan2(ay.toDouble(), ax.toDouble())
+    var best: Int? = null
+    var bestDeg = Double.MAX_VALUE
+    for (key in keys) {
+      val p = targets[key] ?: continue
+      var d = Math.abs(Math.atan2((p.y - hub.y).toDouble(), (p.x - hub.x).toDouble()) - aim)
+      if (d > Math.PI) d = 2 * Math.PI - d
+      val deg = Math.toDegrees(d)
+      if (deg < bestDeg) {
+        bestDeg = deg
+        best = key
+      }
+    }
+    return if (best != null && bestDeg <= toleranceDeg) best else null
+  }
 
   /** What a release does to the toolbar's callback (`onItem`). */
   enum class Release {

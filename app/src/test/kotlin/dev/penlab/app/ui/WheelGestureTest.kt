@@ -1,5 +1,6 @@
 package dev.penlab.app.ui
 
+import androidx.compose.ui.geometry.Offset
 import dev.penlab.app.ink.InkTool
 import dev.penlab.app.ui.WheelGesture.Release
 import org.junit.Assert.assertEquals
@@ -116,5 +117,122 @@ class WheelGestureTest {
   @Test
   fun theDefaultPauseIsAboutAThirdToHalfASecond() {
     assertTrue(WheelGesture.DWELL_MS in 300L..600L)
+  }
+
+  // ---- Flick or swipe ----
+
+  private val penA = DockItem.Tool(0)
+  private val penB = DockItem.Tool(1)
+  private val eraser = DockItem.Tool(5)
+  private val fast = WheelGesture.FLICK_SPEED_DP_PER_S * 1.5f
+  private val slow = WheelGesture.FLICK_SPEED_DP_PER_S * 0.3f
+  private val longRest = WheelGesture.OUTER_REST_MS + 50
+  private val shortRest = 30L
+
+  @Test
+  fun aFastFlickThatOvershootsIntoTheToolsPicksThePenItWasAimedAt() {
+    assertEquals(penA, WheelGesture.releasePick(eraser, penA, onHub = false, outwardSpeedDpPerS = fast, outerRestMs = shortRest))
+  }
+
+  @Test
+  fun aFlickThatFliesPastTheWheelStillPicksThePen() {
+    assertEquals(penA, WheelGesture.releasePick(null, penA, onHub = false, outwardSpeedDpPerS = fast, outerRestMs = 0))
+  }
+
+  @Test
+  fun aSlowSlideToAToolPicksTheTool() {
+    assertEquals(eraser, WheelGesture.releasePick(eraser, penA, onHub = false, outwardSpeedDpPerS = slow, outerRestMs = longRest))
+    assertEquals(eraser, WheelGesture.releasePick(eraser, penA, onHub = false, outwardSpeedDpPerS = slow, outerRestMs = shortRest))
+  }
+
+  @Test
+  fun aSlowReleaseOverAPenPicksThatPenEvenIfThePathStartedTowardsAnother() {
+    assertEquals(penB, WheelGesture.releasePick(penB, penA, onHub = false, outwardSpeedDpPerS = slow, outerRestMs = 0))
+  }
+
+  @Test
+  fun restingInTheToolBandThenReleasingFastStillPicksTheTool() {
+    assertEquals(eraser, WheelGesture.releasePick(eraser, penA, onHub = false, outwardSpeedDpPerS = fast, outerRestMs = longRest))
+  }
+
+  @Test
+  fun aFlickWithNoPenInThatDirectionStillReachesTheToolItWasAimedAt() {
+    assertEquals(eraser, WheelGesture.releasePick(eraser, null, onHub = false, outwardSpeedDpPerS = fast, outerRestMs = shortRest))
+    assertEquals(null, WheelGesture.releasePick(null, null, onHub = false, outwardSpeedDpPerS = fast, outerRestMs = 0))
+  }
+
+  @Test
+  fun releasingOnTheHubCancelsWhateverTheSpeed() {
+    assertEquals(null, WheelGesture.releasePick(null, penA, onHub = true, outwardSpeedDpPerS = fast, outerRestMs = 0))
+    assertEquals(null, WheelGesture.releasePick(eraser, penA, onHub = true, outwardSpeedDpPerS = slow, outerRestMs = 0))
+  }
+
+  @Test
+  fun undoAndRedoAreOrdinaryCellsForFlicksAndSwipes() {
+    assertEquals(DockItem.Undo, WheelGesture.releasePick(DockItem.Undo, penA, onHub = false, outwardSpeedDpPerS = slow, outerRestMs = 0))
+    assertEquals(penA, WheelGesture.releasePick(DockItem.Redo, penA, onHub = false, outwardSpeedDpPerS = fast, outerRestMs = shortRest))
+    assertFalse(WheelGesture.closesWheel(DockItem.Undo))
+  }
+
+  @Test
+  fun theFlickLineIsExactlyTheThresholdAndTheRestLimitCountsAsRested() {
+    assertTrue(WheelGesture.isFlick(WheelGesture.FLICK_SPEED_DP_PER_S, 0))
+    assertFalse(WheelGesture.isFlick(WheelGesture.FLICK_SPEED_DP_PER_S - 1f, 0))
+    assertFalse(WheelGesture.isFlick(fast, WheelGesture.OUTER_REST_MS))
+    assertTrue(WheelGesture.isFlick(fast, WheelGesture.OUTER_REST_MS - 1))
+  }
+
+  @Test
+  fun onlyTheSpeedAwayFromTheHubCounts() {
+    // Finger to the right of the hub: moving right is outward, left is back to the hub, up is along the arc.
+    assertEquals(3000f, WheelGesture.outwardSpeed(3000f, 0f, 200f, 0f), 0.01f)
+    assertEquals(0f, WheelGesture.outwardSpeed(-3000f, 0f, 200f, 0f), 0.01f)
+    assertEquals(0f, WheelGesture.outwardSpeed(0f, -3000f, 200f, 0f), 0.01f)
+    assertEquals(0f, WheelGesture.outwardSpeed(3000f, 0f, 0f, 0f), 0.01f)
+    assertEquals(3000f * 0.70710678f * 2, WheelGesture.outwardSpeed(3000f, 3000f, 100f, 100f), 0.5f)
+  }
+
+  // Hub bottom-left of a screen (y grows downwards); pens at 0, 56 and 112 degrees on a 140 px ring.
+  private val hub = Offset(150f, 1450f)
+  private fun spot(deg: Double, r: Float = 140f) =
+    Offset(hub.x + r * Math.cos(Math.toRadians(deg)).toFloat(), hub.y - r * Math.sin(Math.toRadians(deg)).toFloat())
+  private val pens = mapOf(0 to spot(0.0), 1 to spot(56.0), 2 to spot(112.0))
+  private val tools = mapOf(5 to spot(30.0, 270f), 6 to spot(80.0, 270f))
+  private val all = pens + tools
+  private val penKeys = pens.keys
+  private val tolerance = 56f * WheelGesture.FLICK_ANGLE_TOLERANCE_STEPS
+
+  @Test
+  fun theDirectionOfTheFlickFindsTheNearestPenByAngleWhateverTheDistance() {
+    assertEquals(1, WheelGesture.nearestByAngle(all, penKeys, hub, spot(60.0, 150f), tolerance))
+    assertEquals(1, WheelGesture.nearestByAngle(all, penKeys, hub, spot(50.0, 600f), tolerance))
+    assertEquals(0, WheelGesture.nearestByAngle(all, penKeys, hub, spot(-5.0, 300f), tolerance))
+  }
+
+  @Test
+  fun aFlickIntoTheGapBetweenPensChoosesTheNearerPen() {
+    assertEquals(0, WheelGesture.nearestByAngle(all, penKeys, hub, spot(25.0), tolerance)) // 25 from pen 0, 31 from pen 1
+    assertEquals(1, WheelGesture.nearestByAngle(all, penKeys, hub, spot(31.0), tolerance))
+  }
+
+  @Test
+  fun aFlickFarBeyondTheLastPenChoosesNone() {
+    assertEquals(null, WheelGesture.nearestByAngle(all, penKeys, hub, spot(112.0 + 50.0), tolerance))
+    assertEquals(null, WheelGesture.nearestByAngle(all, penKeys, hub, spot(-60.0), tolerance))
+    assertEquals(null, WheelGesture.nearestByAngle(all, emptySet(), hub, spot(10.0), tolerance))
+    assertEquals(null, WheelGesture.nearestByAngle(all, penKeys, hub, hub, tolerance))
+  }
+
+  @Test
+  fun toolsAreNeverAFlickTargetEvenWhenTheyLieExactlyInThatDirection() {
+    assertEquals(0, WheelGesture.nearestByAngle(all, penKeys, hub, spot(30.0 - 2.0, 270f), tolerance)) // pen 0 (28) vs tool 5 (2)
+    assertEquals(1, WheelGesture.nearestByAngle(all, penKeys, hub, spot(80.0, 270f), tolerance)) // not tool 6
+  }
+
+  @Test
+  fun theFlickThresholdsAreSensible() {
+    assertTrue(WheelGesture.FLICK_SPEED_DP_PER_S in 1000f..1600f)
+    assertTrue(WheelGesture.OUTER_REST_MS in 100L..200L)
+    assertTrue(WheelGesture.FLICK_ANGLE_TOLERANCE_STEPS in 0.5f..0.75f)
   }
 }

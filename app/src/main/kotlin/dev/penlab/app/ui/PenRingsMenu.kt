@@ -28,7 +28,6 @@ import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Path
-import androidx.compose.ui.graphics.PathEffect
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.drawscope.DrawScope
 import androidx.compose.ui.graphics.drawscope.Stroke
@@ -556,9 +555,11 @@ private fun LineItem(
       .drawBehind {
         val well = Rect(0f, 4.dp.toPx(), size.width, size.height - 4.dp.toPx())
         drawWell(well, paper, edge, PenRingMath.inLane(index, pos()))
-        val d = 2.6.dp.toPx()
+        val d = LINE_PREVIEW_STROKE_DP.dp.toPx()
         val y = size.height / 2f
-        drawLine(ink(), Offset(well.left + 8.dp.toPx(), y), Offset(well.right - 8.dp.toPx(), y), d, StrokeCap.Round, dashEffect(type, d))
+        val inset = 6.dp.toPx()
+        val cap = if (type.pattern == null) StrokeCap.Round else StrokeCap.Butt
+        drawLine(ink(), Offset(well.left + inset, y), Offset(well.right - inset, y), d, cap, previewDashEffect(type, well.width - inset * 2f, d))
       },
   )
 }
@@ -616,19 +617,20 @@ private fun DrawScope.drawPenPicture(pick: PenPick, color: Color, area: Rect, ba
   }
 }
 
-/** The dash pattern of [type] for a line [width] pixels wide (null for solid), as the line panel draws it. */
-private fun dashEffect(type: LineType, width: Float): PathEffect? =
-  type.pattern?.let { pattern ->
-    // Zero-length "on" parts are dots: a round cap makes them visible.
-    PathEffect.dashPathEffect(FloatArray(pattern.size) { i -> maxOf(pattern[i] * width * 0.65f, if (i % 2 == 0) 0.01f else width * 1.15f) })
-  }
-
-/** A wavy sample line with the dashes of [type], of constant width: how a patterned line looks in the hub. */
+/**
+ * A wavy sample line with the dashes of [type], of constant width: how a patterned line looks in
+ * the hub. The stroke is capped at 3 dp for patterns: dashes are laid out in stroke widths, and a
+ * 10 dp pen would leave no room for a long dash and two dots in a 54 dp sample (the size lane
+ * already shows the real width).
+ */
 private fun DrawScope.drawDashedSample(type: LineType, color: Color, area: Rect, width: Float) {
+  val stroke = minOf(width, 3.dp.toPx())
+  // The curve is a little longer than the box it fits in.
+  val length = area.width * 1.15f
   val path =
     Path().apply {
       moveTo(area.left, area.bottom - area.height * 0.2f)
       cubicTo(area.left + area.width * 0.3f, area.top - area.height * 0.2f, area.left + area.width * 0.55f, area.bottom + area.height * 0.2f, area.right, area.top + area.height * 0.15f)
     }
-  drawPath(path, color, style = Stroke(width, cap = StrokeCap.Round, pathEffect = dashEffect(type, width)))
+  drawPath(path, color, style = Stroke(stroke, cap = StrokeCap.Butt, pathEffect = previewDashEffect(type, length, stroke)))
 }

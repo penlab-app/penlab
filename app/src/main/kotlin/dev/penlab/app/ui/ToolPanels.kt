@@ -49,7 +49,6 @@ import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.ImageBitmap
-import androidx.compose.ui.graphics.PathEffect
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.graphicsLayer
@@ -649,7 +648,7 @@ private fun LinePatternRow(tool: InkTool, darkPage: Boolean, onLinePicked: (Line
         horizontalAlignment = Alignment.CenterHorizontally,
         verticalArrangement = Arrangement.spacedBy(2.dp, Alignment.CenterVertically),
       ) {
-        LinePreview(line, tool.paperColor, darkPage, modifier = Modifier.size(width = 38.dp, height = 16.dp))
+        LinePreview(line, tool.paperColor, darkPage, modifier = Modifier.size(width = 44.dp, height = 16.dp))
         Text(
           text = line.label,
           color = fg,
@@ -1114,20 +1113,19 @@ internal fun LinePreview(
       .background(paper)
       .border(0.5.dp, edge, shape)
   ) {
-    val d = 2.4.dp.toPx()
-    val effect =
-      line.pattern?.let { pattern ->
-        // Zero-length "on" parts are dots: a round cap makes them visible.
-        PathEffect.dashPathEffect(FloatArray(pattern.size) { i -> maxOf(pattern[i] * d * 0.65f, if (i % 2 == 0) 0.01f else d * 1.15f) })
-      }
-    val inset = 4.dp.toPx()
+    // Previews get their own dash scale (see previewDashIntervals): the real ISO proportions are
+    // longer than this picture, so Centre and Phantom would otherwise look the same.
+    val d = LINE_PREVIEW_STROKE_DP.dp.toPx()
+    val inset = 3.dp.toPx()
+    val length = size.width - inset * 2f
     drawLine(
       color = color,
       start = Offset(inset, size.height / 2f),
       end = Offset(size.width - inset, size.height / 2f),
       strokeWidth = d,
-      cap = StrokeCap.Round,
-      pathEffect = effect,
+      // Butt caps keep every dash and dot at its exact length (round caps fuse short dashes).
+      cap = if (line.pattern == null) StrokeCap.Round else StrokeCap.Butt,
+      pathEffect = previewDashEffect(line, length, d),
     )
   }
 }

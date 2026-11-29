@@ -13,6 +13,29 @@ import org.junit.Test
 
 class ToolPanelHelpersTest {
   @Test
+  fun panelControlsNearBottomFollowsWhereThePanelOpens() {
+    // Bottom bar and bottom wheels: the panel rises from the dock, size and colour go lowest.
+    assertTrue(panelControlsNearBottom(DockSide.BOTTOM, floatY = 0.16f))
+    assertTrue(panelControlsNearBottom(DockSide.BOTTOM_LEFT, floatY = 0.16f))
+    assertTrue(panelControlsNearBottom(DockSide.BOTTOM_RIGHT, floatY = 0.16f))
+    // Top bar and top wheels: the panel hangs below the dock, size and colour stay on top.
+    assertFalse(panelControlsNearBottom(DockSide.TOP, floatY = 0.9f))
+    assertFalse(panelControlsNearBottom(DockSide.TOP_LEFT, floatY = 0.9f))
+    assertFalse(panelControlsNearBottom(DockSide.TOP_RIGHT, floatY = 0.9f))
+    // Rails open beside the cell: the usual order, whatever the stale floating position says.
+    assertFalse(panelControlsNearBottom(DockSide.LEFT, floatY = 0.9f))
+    assertFalse(panelControlsNearBottom(DockSide.RIGHT, floatY = 0.9f))
+  }
+
+  @Test
+  fun floatingBarPanelOpensAboveOnlyInTheLowerHalf() {
+    assertFalse(panelControlsNearBottom(DockSide.FLOATING, floatY = 0.16f))
+    assertFalse(panelControlsNearBottom(DockSide.FLOATING, floatY = 0.5f))
+    assertTrue(panelControlsNearBottom(DockSide.FLOATING, floatY = 0.51f))
+    assertTrue(panelControlsNearBottom(DockSide.FLOATING, floatY = 0.9f))
+  }
+
+  @Test
   fun penStyleLabelsMatchBallpointPressureFountain() {
     assertEquals(listOf("Ballpoint", "Pressure", "Fountain"), PenStyle.entries.map { it.label })
   }

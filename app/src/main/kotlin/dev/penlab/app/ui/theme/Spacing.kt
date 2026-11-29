@@ -87,12 +87,13 @@ object PenLabLayout {
   val swatchSize = 40.dp
 
   /**
-   * Visible box of a compact number chip (zoom / angle presets, favourite sizes): as tall as the
-   * other 36 dp control visuals and at least [compactChipMinWidth] wide, so it hugs "5" or "100%"
-   * instead of filling its 48 dp touch target. [chipTouchInset] on each side plus that minimum
-   * width keeps the touch target at 48 dp wide.
+   * Visible box of a compact number chip (zoom / angle presets, favourite sizes, ruling presets):
+   * 34 dp, two dp under the other control visuals, so a row of chips reads as lighter than a row
+   * of buttons and the tool panels stay short. At least [compactChipMinWidth] wide, so it hugs "5"
+   * or "100%" instead of filling its 48 dp touch target. [chipTouchInset] on each side plus that
+   * minimum width keeps the touch target at 48 dp wide.
    */
-  val compactChipHeight = controlVisual
+  val compactChipHeight = 34.dp
   val compactChipMinWidth = 40.dp
   val chipTouchInset = 4.dp
 

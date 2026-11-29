@@ -447,6 +447,10 @@ fun PenLabSwitchRow(
  * Slider control with title, tabular value readout ([PenLabTextStyles.tabularLabel]), primary-tinted
  * Material 3 [Slider], and optional editable favourite chips (tap to apply, long-press to remove,
  * plus button to save current value).
+ *
+ * [verticalSpacing] is the gap between the header, the slider and the chips. The tool options
+ * panel passes 0: the slider and each chip already carry invisible touch padding, so any gap on
+ * top of that only makes the panel taller.
  */
 @OptIn(ExperimentalFoundationApi::class, ExperimentalLayoutApi::class, androidx.compose.material3.ExperimentalMaterial3Api::class)
 @Composable
@@ -466,9 +470,10 @@ fun PenLabSliderRow(
   onRemoveFavourite: ((Float) -> Unit)? = null,
   onAddFavourite: (() -> Unit)? = null,
   addFavouriteDescription: String = "Save favourite",
+  verticalSpacing: Dp = PenLabSpacing.xs,
 ) {
   val scheme = MaterialTheme.colorScheme
-  Column(modifier = modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(PenLabSpacing.xs)) {
+  Column(modifier = modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(verticalSpacing)) {
     Row(verticalAlignment = Alignment.CenterVertically) {
       if (leadingPreview != null) {
         leadingPreview()

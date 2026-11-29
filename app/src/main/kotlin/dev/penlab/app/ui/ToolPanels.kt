@@ -15,8 +15,6 @@ import androidx.compose.foundation.interaction.collectIsPressedAsState
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.ExperimentalLayoutApi
-import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
@@ -38,8 +36,6 @@ import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.Slider
-import androidx.compose.material3.SliderDefaults
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.ripple
@@ -49,8 +45,6 @@ import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.draw.drawBehind
-import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
@@ -87,6 +81,7 @@ import dev.penlab.app.ink.PageBackground
 import dev.penlab.app.ink.PageStyle
 import dev.penlab.app.ink.PenStyle
 import dev.penlab.app.ui.components.PenLabChromePill
+import dev.penlab.app.ui.components.PenLabCompactChip
 import dev.penlab.app.ui.components.PenLabIconButton
 import dev.penlab.app.ui.components.PenLabMenuItem
 import dev.penlab.app.ui.components.PenLabIconWell
@@ -96,6 +91,7 @@ import dev.penlab.app.ui.components.PenLabMenuTiles
 import dev.penlab.app.ui.components.PenLabPluginGroup
 import dev.penlab.app.ui.components.PenLabPopoverSurface
 import dev.penlab.app.ui.components.PenLabSegmentedControl
+import dev.penlab.app.ui.components.PenLabSliderRow
 import dev.penlab.app.ui.components.PenLabSnackbar
 import dev.penlab.app.ui.components.PenLabSwitchRow
 import dev.penlab.app.ui.components.insetPillClickable
@@ -185,12 +181,6 @@ internal const val TOOL_PANEL_WIDTH_DP = 296
 private val DenseTouch = 44.dp
 
 /**
- * Visible height of a number box ("0.5 mm", "5 mm"). The box hugs its text; the 48 dp touch
- * target around it is invisible (see [CompactNumberBox]).
- */
-private val NumberBoxHeight = 34.dp
-
-/**
  * The swatches to show for [current]. A colour picked from the wheel or eyedropper (not in the
  * [palette]) takes the place of the last swatch instead of adding one: when the palette fills
  * its rows, an extra swatch would start a new row and push More colours / Pick down by one row.
@@ -218,6 +208,10 @@ internal fun swatchesWithCustom(palette: List<NamedColor>, current: Int): List<N
  *  - **Text**: Text size slider + favourite chips + colour swatches + More colours + Eyedropper.
  *
  * (The Lasso has no options here: its actions live in [SelectionActions].)
+ *
+ * [controlsNearBottom] (see [panelControlsNearBottom]) reverses the vertical order when the
+ * panel opens above a bottom dock, so the same blocks read bottom-up: size and colour next to
+ * the dock, the nib and line pattern farthest away. Every tool variant follows the same rule.
  */
 @Composable
 fun ToolOptionsPanel(
@@ -239,6 +233,7 @@ fun ToolOptionsPanel(
   onPickEyedropper: (() -> Unit)? = null,
   eraserVelocityScalingOn: Boolean = DEFAULT_ERASER_VELOCITY_SCALING,
   onEraserVelocityScalingChanged: ((Boolean) -> Unit)? = null,
+  controlsNearBottom: Boolean = false,
 ) {
   val scheme = MaterialTheme.colorScheme
   val palette = InkTools.colorsFor(tool.kind)
@@ -247,18 +242,12 @@ fun ToolOptionsPanel(
   val range = InkTools.sizeRange(tool.kind)
   val hasSizeControl = range.endInclusive > range.start
 
-  PenLabPopoverSurface(
-    isPalm = isPalm,
-    modifier = modifier.width(TOOL_PANEL_WIDTH_DP.dp).heightIn(max = 560.dp),
-    contentPadding = PaddingValues(horizontal = PenLabSpacing.md, vertical = PenLabSpacing.sm),
-    verticalArrangement = Arrangement.Top,
-  ) {
-    Column(
-      modifier = Modifier.fillMaxWidth().verticalScroll(rememberScrollState()),
-      verticalArrangement = Arrangement.spacedBy(PenLabSpacing.sm),
-    ) {
-      // ---- Eraser: Complete vs Partial mode switcher + helper text (the eraser's main choice) ----
-      if (tool.isEraser) {
+  // Each block is a lambda so the whole panel can be drawn top-down or bottom-up (see
+  // [panelControlsNearBottom]); the order below is the top-dock order, size and colour first.
+  val sections = buildList<@Composable () -> Unit> {
+    // ---- Eraser: Complete vs Partial mode switcher + helper text (the eraser's main choice) ----
+    if (tool.isEraser) {
+      add {
         Column(verticalArrangement = Arrangement.spacedBy(PenLabSpacing.xs)) {
           PenLabSegmentedControl(
             options = listOf(false, true),
@@ -275,9 +264,11 @@ fun ToolOptionsPanel(
           )
         }
       }
+    }
 
-      // ---- Size control: live preview + tabular mm readout + slider + favourite mm chips ----
-      if (hasSizeControl) {
+    // ---- Size control: live preview + tabular mm readout + slider + favourite mm chips ----
+    if (hasSizeControl) {
+      add {
         val sizeTitle =
           when (tool.kind) {
             InkTool.Kind.ERASER -> "Eraser diameter"
@@ -285,13 +276,16 @@ fun ToolOptionsPanel(
             InkTool.Kind.TEXT -> "Text size"
             else -> "Stroke width"
           }
-        ToolSizeSection(
+        // The shared slider row, with its inner gaps at 0: the chips sit straight under the slider
+        // (each has 7 dp of invisible touch padding above and below its 34 dp box).
+        PenLabSliderRow(
           title = sizeTitle,
           valueText = formatToolSizeMm(tool.kind, tool.sizeDp, mmPerDp),
           value = tool.sizeDp,
           onValueChange = onSizeChanging,
           valueRange = range,
-          preview = { SizePreview(tool, tool.sizeDp, darkPage) },
+          verticalSpacing = 0.dp,
+          leadingPreview = { SizePreview(tool, tool.sizeDp, darkPage) },
           favourites = favourites,
           favouriteLabel = { formatFavouriteChipMm(tool.kind, it, mmPerDp) },
           isFavouriteSelected = { abs(it - tool.sizeDp) < 0.05f },
@@ -301,8 +295,10 @@ fun ToolOptionsPanel(
           addFavouriteDescription = "Save current size as favourite",
         )
       }
+    }
 
-      if (tool.isEraser && onEraserVelocityScalingChanged != null) {
+    if (tool.isEraser && onEraserVelocityScalingChanged != null) {
+      add {
         PenLabSwitchRow(
           label = "Speed-scaled size",
           subtitle = "Expand the eraser when sweeping fast.",
@@ -310,9 +306,11 @@ fun ToolOptionsPanel(
           onCheckedChange = onEraserVelocityScalingChanged,
         )
       }
+    }
 
-      // ---- Colour swatches + More colours + 1-tap Eyedropper ----
-      if (colors.isNotEmpty()) {
+    // ---- Colour swatches + More colours + 1-tap Eyedropper ----
+    if (colors.isNotEmpty()) {
+      add {
         ToolColourSection(
           colors = colors,
           selectedPaperColor = tool.paperColor,
@@ -321,211 +319,72 @@ fun ToolOptionsPanel(
           onColorPicked = onColorPicked,
           onMoreColors = onMoreColors,
           onPickEyedropper = onPickEyedropper,
+          actionsFirst = controlsNearBottom,
         )
       }
+    }
 
-      if (tool.isFill) {
+    if (tool.isFill) {
+      add {
         Text(
           text = "Tap inside a closed shape to fill.",
           color = scheme.onSurfaceVariant,
           style = MaterialTheme.typography.bodySmall,
         )
       }
+    }
 
-      // ---- Pen: nib style cards + 5 line patterns (changed rarely, so they sit last) ----
-      if (tool.kind == InkTool.Kind.PEN) {
-        PenStyleCards(tool = tool, darkPage = darkPage, onStylePicked = onStylePicked)
-        LinePatternRow(tool = tool, darkPage = darkPage, onLinePicked = onLinePicked)
-      }
+    // ---- Pen: nib style cards + 5 line patterns (changed rarely, so they sit last) ----
+    if (tool.kind == InkTool.Kind.PEN) {
+      add { PenStyleCards(tool = tool, darkPage = darkPage, onStylePicked = onStylePicked) }
+      add { LinePatternRow(tool = tool, darkPage = darkPage, onLinePicked = onLinePicked) }
     }
   }
-}
 
-/**
- * A number in a box ("0.5 mm", "5 mm"): the visible box hugs its text (34 dp tall, 12 dp either
- * side) while the touch target stays [PenLabSpacing.touchTarget] tall and wide. The click goes on
- * the outer, unclipped box so the hit area is the 48 dp, not the visual; the clip, fill, ring and
- * ripple go on the inner box, the same split as `insetPillClickable`.
- *
- * [onLongClick] is optional (favourite chips remove themselves on a long press).
- */
-@OptIn(ExperimentalFoundationApi::class)
-@Composable
-internal fun CompactNumberBox(
-  text: String,
-  selected: Boolean,
-  onClick: () -> Unit,
-  description: String,
-  modifier: Modifier = Modifier,
-  onLongClick: (() -> Unit)? = null,
-) {
-  val scheme = MaterialTheme.colorScheme
-  val interaction = remember { MutableInteractionSource() }
-  Box(
-    modifier =
-      modifier
-        .heightIn(min = PenLabSpacing.touchTarget)
-        .widthIn(min = PenLabSpacing.touchTarget)
-        .combinedClickable(
-          interactionSource = interaction,
-          indication = null,
-          role = Role.Button,
-          onClick = onClick,
-          onLongClick = onLongClick,
-        )
-        .semantics {
-          contentDescription = description
-          this.selected = selected
-        },
-    contentAlignment = Alignment.Center,
+  // Opening above a bottom dock, a panel that is taller than its cap scrolls: start at the end so
+  // the controls next to the dock are the ones in view, not the rarely used ones at the far top.
+  val scroll = rememberScrollState(initial = if (controlsNearBottom) Int.MAX_VALUE else 0)
+  PenLabPopoverSurface(
+    isPalm = isPalm,
+    modifier = modifier.width(TOOL_PANEL_WIDTH_DP.dp).heightIn(max = 560.dp),
+    contentPadding = PaddingValues(horizontal = PenLabSpacing.md, vertical = PenLabSpacing.sm),
+    verticalArrangement = Arrangement.Top,
   ) {
-    Box(
-      modifier =
-        Modifier
-          .heightIn(min = NumberBoxHeight)
-          .clip(PenLabShapes.small)
-          .background(if (selected) PenLabComponentTokens.chipSelectedBg else PenLabComponentTokens.chipIdleBg)
-          .then(
-            if (selected) Modifier.border(1.5.dp, scheme.primary, PenLabShapes.small)
-            else Modifier
-          )
-          .indication(interaction, ripple(bounded = true))
-          .padding(horizontal = PenLabSpacing.md),
-      contentAlignment = Alignment.Center,
+    Column(
+      modifier = Modifier.fillMaxWidth().verticalScroll(scroll),
+      verticalArrangement = Arrangement.spacedBy(PenLabSpacing.sm),
     ) {
-      Text(
-        text = text,
-        color = if (selected) PenLabComponentTokens.chipSelectedContent else scheme.onSurface,
-        style = PenLabTextStyles.tabularMedium.copy(fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Medium),
-        maxLines = 1,
-        softWrap = false,
-      )
+      for (section in if (controlsNearBottom) sections.asReversed() else sections) section()
     }
   }
 }
 
 /**
- * Size block of [ToolOptionsPanel]: one header line (live preview, title, value), the slider, and
- * the favourite chips. A private copy of what `PenLabSliderRow` draws, so the chips can hug their
- * numbers ([CompactNumberBox]) without touching the shared component: same semantics (slider
- * description = title, "Long press to remove." on chips, dashed add button).
+ * Whether the options panel opens ABOVE its dock, so the panel is drawn bottom-up and the
+ * controls used most (size, colour) end up next to the dock, under the hand. Where the panel
+ * sits comes from the same rules as `computePanelBesidePosition` in ToolDock.kt:
+ *  - bottom bar, bottom-left / bottom-right wheel: the panel rises from the dock: **true**;
+ *  - top bar, top-left / top-right wheel: the panel hangs below the dock: **false**;
+ *  - left / right rail: the panel opens beside the rail, vertically centred on its cell, with
+ *    no top or bottom to be near: **false** (the usual size-first order);
+ *  - floating bar: opens below it in the upper half of the screen and above it in the lower
+ *    half, as `computePanelBesidePlan` does, so [floatY] (0 = top edge, 1 = bottom) decides.
  */
-@OptIn(ExperimentalLayoutApi::class, androidx.compose.material3.ExperimentalMaterial3Api::class)
-@Composable
-private fun ToolSizeSection(
-  title: String,
-  valueText: String,
-  value: Float,
-  onValueChange: (Float) -> Unit,
-  valueRange: ClosedFloatingPointRange<Float>,
-  preview: @Composable () -> Unit,
-  favourites: List<Float>,
-  favouriteLabel: (Float) -> String,
-  isFavouriteSelected: (Float) -> Boolean,
-  onSelectFavourite: (Float) -> Unit,
-  onRemoveFavourite: (Float) -> Unit,
-  onAddFavourite: () -> Unit,
-  addFavouriteDescription: String,
-) {
-  val scheme = MaterialTheme.colorScheme
-  Column(modifier = Modifier.fillMaxWidth()) {
-    Row(verticalAlignment = Alignment.CenterVertically) {
-      preview()
-      Spacer(Modifier.width(PenLabSpacing.sm))
-      Text(
-        text = title,
-        color = scheme.onSurfaceVariant,
-        style = MaterialTheme.typography.labelMedium,
-        modifier = Modifier.weight(1f),
-      )
-      Text(
-        text = valueText,
-        color = scheme.onSurface,
-        style = PenLabTextStyles.tabularLabel,
-      )
-    }
-    val sliderColors =
-      SliderDefaults.colors(
-        thumbColor = scheme.primary,
-        activeTrackColor = scheme.primary,
-        inactiveTrackColor = scheme.outlineVariant,
-      )
-    Slider(
-      value = value.coerceIn(valueRange),
-      onValueChange = onValueChange,
-      valueRange = valueRange,
-      colors = sliderColors,
-      track = { state ->
-        SliderDefaults.Track(
-          sliderState = state,
-          colors = sliderColors,
-          drawStopIndicator = null,
-          thumbTrackGapSize = 0.dp,
-        )
-      },
-      modifier = Modifier.fillMaxWidth().semantics { contentDescription = title },
-    )
-    // Chips sit straight under the slider: each has 7 dp of invisible touch padding above and
-    // below its 34 dp box, so no extra gap is needed.
-    FlowRow(horizontalArrangement = Arrangement.spacedBy(PenLabSpacing.xs)) {
-      for (fav in favourites) {
-        val chipText = favouriteLabel(fav)
-        CompactNumberBox(
-          text = chipText,
-          selected = isFavouriteSelected(fav),
-          onClick = { onSelectFavourite(fav) },
-          onLongClick = { onRemoveFavourite(fav) },
-          description = "$chipText. Long press to remove.",
-        )
-      }
-      val dashColor = scheme.outline
-      Box(
-        modifier =
-          Modifier
-            .size(PenLabSpacing.touchTarget)
-            .clickable(role = Role.Button, onClick = onAddFavourite)
-            .semantics { contentDescription = addFavouriteDescription },
-        contentAlignment = Alignment.Center,
-      ) {
-        Box(
-          modifier =
-            Modifier
-              .size(NumberBoxHeight)
-              .clip(PenLabShapes.small)
-              .drawBehind {
-                val strokeWidth = 1.25.dp.toPx()
-                val inset = strokeWidth / 2f
-                val corner = PenLabSpacing.sm.toPx()
-                drawRoundRect(
-                  color = dashColor,
-                  topLeft = Offset(inset, inset),
-                  size = Size(size.width - strokeWidth, size.height - strokeWidth),
-                  cornerRadius = CornerRadius(corner, corner),
-                  style = Stroke(
-                    width = strokeWidth,
-                    pathEffect = PathEffect.dashPathEffect(floatArrayOf(4.dp.toPx(), 3.dp.toPx())),
-                  ),
-                )
-              },
-          contentAlignment = Alignment.Center,
-        ) {
-          Icon(
-            imageVector = PenLabIcons.Plus,
-            contentDescription = null,
-            tint = scheme.primary,
-            modifier = Modifier.size(PenLabLayout.iconCompact),
-          )
-        }
-      }
-    }
+internal fun panelControlsNearBottom(side: DockSide, floatY: Float): Boolean =
+  when (side) {
+    DockSide.BOTTOM, DockSide.BOTTOM_LEFT, DockSide.BOTTOM_RIGHT -> true
+    DockSide.TOP, DockSide.TOP_LEFT, DockSide.TOP_RIGHT -> false
+    DockSide.LEFT, DockSide.RIGHT -> false
+    DockSide.FLOATING -> floatY > 0.5f
   }
-}
 
 /**
  * Colour block of [ToolOptionsPanel]: [SWATCH_COLUMNS]-wide swatch grid (44 dp cells, no gap
  * between rows: each swatch already has air around it), then More colours and Pick as two
  * compact buttons side by side instead of a full-width row. No "Colour" heading: the swatches
  * say what they are, and the group keeps its "Colour" description for screen readers.
+ * [actionsFirst] puts the two buttons above the swatches, for a panel that opens above its dock
+ * (the swatches, used far more often, then end up nearest the hand).
  */
 @Composable
 private fun ToolColourSection(
@@ -536,6 +395,7 @@ private fun ToolColourSection(
   onColorPicked: (Int) -> Unit,
   onMoreColors: () -> Unit,
   onPickEyedropper: (() -> Unit)?,
+  actionsFirst: Boolean = false,
 ) {
   val scheme = MaterialTheme.colorScheme
   val swatchShape = if (squareSwatches) PenLabShapes.small else CircleShape
@@ -548,94 +408,104 @@ private fun ToolColourSection(
     modifier = Modifier.fillMaxWidth().selectableGroup().semantics { contentDescription = "Colour" },
     verticalArrangement = Arrangement.spacedBy(PenLabSpacing.xs),
   ) {
-    Column {
-      for (row in colors.chunked(SWATCH_COLUMNS)) {
-        Row(
-          modifier = Modifier.fillMaxWidth(),
-          horizontalArrangement = Arrangement.SpaceEvenly,
-        ) {
-          for (color in row) {
-            val isSelected = color.paperColor == selectedPaperColor
-            val displayColor = Color(InkColors.onScreen(color.paperColor, darkPage) or 0xFF000000.toInt())
-            Box(
-              modifier =
-                Modifier
-                  .weight(1f)
-                  .height(DenseTouch)
-                  .clip(ringShape)
-                  .selectable(
-                    selected = isSelected,
-                    role = Role.RadioButton,
-                    onClick = { onColorPicked(color.paperColor) },
-                  )
-                  .semantics {
-                    contentDescription = color.name
-                    if (isSelected) selected = true
-                  },
-              contentAlignment = Alignment.Center,
-            ) {
+    val swatchGrid: @Composable () -> Unit = {
+      Column {
+        for (row in colors.chunked(SWATCH_COLUMNS)) {
+          Row(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.SpaceEvenly,
+          ) {
+            for (color in row) {
+              val isSelected = color.paperColor == selectedPaperColor
+              val displayColor = Color(InkColors.onScreen(color.paperColor, darkPage) or 0xFF000000.toInt())
               Box(
                 modifier =
                   Modifier
-                    .size(42.dp)
-                    .then(
-                      if (isSelected) Modifier.border(2.dp, scheme.primary, ringShape)
-                      else Modifier
-                    ),
+                    .weight(1f)
+                    .height(DenseTouch)
+                    .clip(ringShape)
+                    .selectable(
+                      selected = isSelected,
+                      role = Role.RadioButton,
+                      onClick = { onColorPicked(color.paperColor) },
+                    )
+                    .semantics {
+                      contentDescription = color.name
+                      if (isSelected) selected = true
+                    },
                 contentAlignment = Alignment.Center,
               ) {
                 Box(
                   modifier =
                     Modifier
-                      .size(PenLabLayout.swatchSizeCompact)
-                      .clip(swatchShape)
-                      .background(displayColor)
-                      .border(1.dp, swatchEdge, swatchShape),
+                      .size(42.dp)
+                      .then(
+                        if (isSelected) Modifier.border(2.dp, scheme.primary, ringShape)
+                        else Modifier
+                      ),
                   contentAlignment = Alignment.Center,
                 ) {
-                  if (isSelected) {
-                    Icon(
-                      imageVector = PenLabIcons.CheckBare,
-                      contentDescription = null,
-                      tint = swatchCheckTint(displayColor, lightCheckTint, darkCheckTint),
-                      modifier = Modifier.size(PenLabLayout.iconCompact),
-                    )
+                  Box(
+                    modifier =
+                      Modifier
+                        .size(PenLabLayout.swatchSizeCompact)
+                        .clip(swatchShape)
+                        .background(displayColor)
+                        .border(1.dp, swatchEdge, swatchShape),
+                    contentAlignment = Alignment.Center,
+                  ) {
+                    if (isSelected) {
+                      Icon(
+                        imageVector = PenLabIcons.CheckBare,
+                        contentDescription = null,
+                        tint = swatchCheckTint(displayColor, lightCheckTint, darkCheckTint),
+                        modifier = Modifier.size(PenLabLayout.iconCompact),
+                      )
+                    }
                   }
                 }
               }
             }
-          }
-          repeat(SWATCH_COLUMNS - row.size) {
-            Spacer(Modifier.weight(1f))
+            repeat(SWATCH_COLUMNS - row.size) {
+              Spacer(Modifier.weight(1f))
+            }
           }
         }
       }
-    }
 
-    Row(horizontalArrangement = Arrangement.spacedBy(PenLabSpacing.sm)) {
-      CompactActionChip(
-        icon = PenLabIcons.Palette,
-        iconTint = scheme.primary,
-        label = "More colours",
-        description = "More colours",
-        onClick = onMoreColors,
-      )
-      if (onPickEyedropper != null) {
+    }
+    val actionsRow: @Composable () -> Unit = {
+      Row(horizontalArrangement = Arrangement.spacedBy(PenLabSpacing.sm)) {
         CompactActionChip(
-          icon = PenLabIcons.Eyedropper,
-          iconTint = scheme.onSurface,
-          label = "Pick",
-          description = "Pick from page",
-          onClick = onPickEyedropper,
+          icon = PenLabIcons.Palette,
+          iconTint = scheme.primary,
+          label = "More colours",
+          description = "More colours",
+          onClick = onMoreColors,
         )
+        if (onPickEyedropper != null) {
+          CompactActionChip(
+            icon = PenLabIcons.Eyedropper,
+            iconTint = scheme.onSurface,
+            label = "Pick",
+            description = "Pick from page",
+            onClick = onPickEyedropper,
+          )
+        }
       }
     }
-  }
+    if (actionsFirst) {
+      actionsRow()
+      swatchGrid()
+    } else {
+      swatchGrid()
+      actionsRow()
+    }  }
 }
 
 /**
  * An icon + word button that is only as wide as its content: 36 dp visible, [DenseTouch] tall
- * touch target (click on the outer box, look on the inner one, as in [CompactNumberBox]).
+ * touch target (click on the outer box, look on the inner one, as in `PenLabCompactChip`).
  */
 @Composable
 private fun CompactActionChip(
@@ -1120,7 +990,7 @@ fun PaperPanelContent(
             Box(
               modifier =
                 Modifier
-                  .heightIn(min = NumberBoxHeight)
+                  .heightIn(min = PenLabLayout.compactChipHeight)
                   .widthIn(min = 52.dp)
                   .clip(PenLabShapes.small)
                   .background(PenLabComponentTokens.chipIdleBg)
@@ -1143,18 +1013,27 @@ fun PaperPanelContent(
             )
           }
         }
-        // Preset numbers hug their text (see CompactNumberBox) instead of stretching across the panel.
-        Row(
-          modifier = Modifier.fillMaxWidth(),
-          horizontalArrangement = Arrangement.spacedBy(PenLabSpacing.xs),
-        ) {
+        // Preset numbers hug their text (see PenLabCompactChip) instead of stretching across the
+        // panel; each chip's touch box already leaves a gap, so the Row adds none.
+        Row(modifier = Modifier.fillMaxWidth()) {
           for (mm in presets) {
-            CompactNumberBox(
-              text = "${mm.toInt()} mm",
-              selected = abs(current - mm) < 0.05f,
+            val selected = abs(current - mm) < 0.05f
+            val label = "${mm.toInt()} mm"
+            PenLabCompactChip(
               onClick = { onSpacing(mm) },
-              description = "Spacing ${mm.toInt()} millimetres",
-            )
+              selected = selected,
+              modifier =
+                Modifier.semantics {
+                  contentDescription = "Spacing ${mm.toInt()} millimetres"
+                  this.selected = selected
+                },
+            ) {
+              Text(
+                text = label,
+                color = if (selected) PenLabComponentTokens.chipSelectedContent else scheme.onSurface,
+                style = PenLabTextStyles.tabularMedium,
+              )
+            }
           }
         }
       }

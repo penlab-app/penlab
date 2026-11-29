@@ -612,6 +612,7 @@ private fun SidebarRow(label: String, selected: Boolean, onClick: () -> Unit, tr
       modifier = Modifier.weight(1f),
     )
     if (trailing != null) {
+      Spacer(Modifier.width(PenLabSpacing.sm))
       Text(trailing, color = scheme.onSurfaceVariant, style = PenLabTextStyles.tabularMedium, maxLines = 1)
     }
   }

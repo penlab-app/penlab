@@ -10,6 +10,7 @@ Work in progress, not released yet.
 
 ### Added
 
+- Pen options as spinning rings round the corner wheel (size, colour, pen, line), in place of the options panel in the wheel shape.
 - Library sidebar and a list view for the library, next to the cover grid.
 - Plugins can contribute their own stroke family and layer (in progress).
 - A clear message when two plugins try to use the same plugin id.

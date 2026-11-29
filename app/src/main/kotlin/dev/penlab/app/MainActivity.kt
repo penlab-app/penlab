@@ -208,6 +208,8 @@ import dev.penlab.app.ui.PasteMenu
 import dev.penlab.app.ui.PdfCropDialog
 import dev.penlab.app.ui.SelectionActions
 import dev.penlab.app.ui.ToolOptionsPanel
+import dev.penlab.app.ui.PenRingChoices
+import dev.penlab.app.ui.PenRingsMenu
 import dev.penlab.app.ui.panelControlsNearBottom
 import dev.penlab.app.ui.ToolSettings
 import dev.penlab.app.ui.ToolDock
@@ -2287,6 +2289,12 @@ private fun NoteScreen(
   // Which toolbar panel is open: a tool's index, PAPER_CELL, LAYERS_CELL, INSTRUMENTS_CELL, MORE_CELL, or null.
   var openPanel by remember { mutableStateOf<Int?>(null) }
   var shownPanel by remember { mutableIntStateOf(0) }
+  // The pen rings (corner wheel): the pen slot used before the highlighter, which a nib pick returns to,
+  // and whether "More options" swapped the rings for the full panel until the panel closes.
+  var lastPenIndex by remember { mutableIntStateOf(tools.indexOfFirst { it.kind == InkTool.Kind.PEN }.coerceAtLeast(0)) }
+  var ringsAsPanel by remember { mutableStateOf(false) }
+  LaunchedEffect(openPanel) { if (openPanel == null) ringsAsPanel = false }
+  LaunchedEffect(selected) { if (tools.getOrNull(selected)?.kind == InkTool.Kind.PEN) lastPenIndex = selected }
 
   var canUndo by remember { mutableStateOf(canvas.canUndo) }
   var canRedo by remember { mutableStateOf(canvas.canRedo) }
@@ -2832,6 +2840,44 @@ private fun NoteScreen(
       },
       instrumentsActive = rulerOn || protractorOn,
       modifier = Modifier.fillMaxSize().graphicsLayer { alpha = topChromeAlpha }, // raises itself above other chrome while open (inside DockedToolbar)
+      penRings =
+        if (ringsAsPanel) null
+        else { toolIndex ->
+          val ringTool = tools.getOrNull(toolIndex)
+          if (ringTool != null) {
+            PenRingsMenu(
+              dock = dock,
+              toolIndex = toolIndex,
+              tool = ringTool,
+              hasHighlighter = highlighterIndex >= 0,
+              darkPage = darkPage,
+              mmPerDp = mmPerDp,
+              favourites = toolSettings.favourites.getValue(ringTool.kind),
+              recentColors = toolSettings.recentColors,
+              onChoose = { choice ->
+                // Same as the options panel: edit the tool and send it to the canvas. A pick that
+                // lands on another tool (the highlighter, or back to the last pen) selects that slot.
+                PenRingChoices.resolve(tools, toolIndex, lastPenIndex, choice)?.let { edit ->
+                  tools[edit.index] = edit.tool
+                  if (edit.index != selected) {
+                    selected = edit.index
+                    shownPanel = edit.index
+                    openPanel = edit.index
+                  }
+                  sendToolsToCanvas()
+                }
+              },
+              onMoreColors = {
+                colorWheelFor = toolIndex
+                openPanel = null
+                dock.wheelOpen = false
+              },
+              onMoreOptions = { ringsAsPanel = true },
+              onClose = { openPanel = null },
+              isPalm = isPalm,
+            )
+          }
+        },
     ) {
       when (shownPanel) {
         MORE_CELL -> {

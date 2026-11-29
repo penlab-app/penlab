@@ -1,0 +1,12 @@
+# CODEOWNERS asks GitHub to request a review from the listed people or teams whenever a pull
+# request touches a matching path. The last matching line wins.
+#
+# TODO (maintainers): fill in real GitHub usernames or teams, then uncomment. Until then no one is
+# requested automatically.
+#
+# * @username-or-org/team
+#
+# Examples of narrower rules once there are more reviewers:
+# /docs/        @username-or-org/docs-reviewers
+# /plugin-api/  @username-or-org/maintainers
+# /plugin-sdk/  @username-or-org/maintainers

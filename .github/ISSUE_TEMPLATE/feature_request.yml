@@ -1,0 +1,33 @@
+name: Feature request
+description: Suggest an idea or an improvement.
+labels: [enhancement]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        PenLab aims at fewer features done well, with the pen feeling instant. Features that need
+        a lot of extra code or services are often better as a
+        [plugin](https://penlab-app.github.io/penlab/plugins/). Tell us what you are trying to do.
+  - type: textarea
+    id: problem
+    attributes:
+      label: What are you trying to do?
+      description: The situation or problem, not the solution.
+    validations:
+      required: true
+  - type: textarea
+    id: idea
+    attributes:
+      label: What would you like PenLab to do?
+    validations:
+      required: true
+  - type: textarea
+    id: alternatives
+    attributes:
+      label: Alternatives you have tried
+      description: Other apps, workarounds, or a plugin you considered.
+  - type: input
+    id: version
+    attributes:
+      label: PenLab version
+      description: Shown in Settings › Updates.

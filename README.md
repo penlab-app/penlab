@@ -1,5 +1,10 @@
 # PenLab
 
+[![CI](https://github.com/penlab-app/penlab/actions/workflows/ci.yml/badge.svg)](https://github.com/penlab-app/penlab/actions/workflows/ci.yml)
+[![Docs](https://github.com/penlab-app/penlab/actions/workflows/docs.yml/badge.svg)](https://github.com/penlab-app/penlab/actions/workflows/docs.yml)
+[![Release](https://img.shields.io/github/v/release/penlab-app/penlab)](https://github.com/penlab-app/penlab/releases/latest)
+[![Licence: GPL v3](https://img.shields.io/badge/licence-GPL--3.0-blue.svg)](LICENSE)
+
 A fast, simple handwriting notebook for Android tablets. It is built around one idea: the pen
 should feel instant, and everything else should stay out of its way.
 
@@ -52,6 +57,17 @@ with the [plugin developer guide](https://penlab-app.github.io/penlab/plugins/) 
 ## Design
 
 UI rules and the reasons behind them are in [DESIGN.md](DESIGN.md).
+
+## Contributing
+
+Bug reports, fixes, docs and plugins are welcome. Read [CONTRIBUTING.md](CONTRIBUTING.md) for how to build,
+test and open a pull request, and the [Code of Conduct](CODE_OF_CONDUCT.md). Changes are listed in the
+[changelog](CHANGELOG.md).
+
+## Security
+
+Please report vulnerabilities privately through GitHub's **Report a vulnerability** button on the Security
+tab. Details in [SECURITY.md](SECURITY.md).
 
 ## Licence
 

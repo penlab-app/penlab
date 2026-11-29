@@ -37,6 +37,7 @@ import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.input.pointer.util.VelocityTracker
 import androidx.compose.ui.layout.Layout
+import androidx.compose.ui.layout.layout
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.semantics.Role
@@ -230,8 +231,16 @@ internal fun PenRingsMenu(
 
   Box(
     Modifier
-      .offset { IntOffset((hub.x - outer).roundToInt(), (hub.y - outer).roundToInt()) }
-      .size(with(density) { (outer * 2f).toDp() })
+      // The disc is wider than a small window, and `size` would clamp it to its parent (then the
+      // middle would no longer be the hub). So it is measured at its true size, reports the
+      // parent's own size, and is placed with its middle on the hub, like the wheel's disc.
+      .layout { measurable, constraints ->
+        val d = (outer * 2f).roundToInt()
+        val placeable = measurable.measure(Constraints.fixed(d, d))
+        layout(constraints.maxWidth, constraints.maxHeight) {
+          placeable.place((hub.x - outer).roundToInt(), (hub.y - outer).roundToInt())
+        }
+      }
       .ignorePalm(isPalm)
       // Before the scaling layer below, so pointer positions stay real (a scaled node reports
       // positions that came out infinite while it was at scale 0).
@@ -239,6 +248,7 @@ internal fun PenRingsMenu(
         val tracker = VelocityTracker()
         awaitEachGesture {
           val down = awaitFirstDown(requireUnconsumed = false)
+          if (down.isConsumed) return@awaitEachGesture // a palm the toolbar already ignored
           val g = geoNow
           val slop = viewConfiguration.touchSlop
           val centre = Offset(size.width / 2f, size.height / 2f)

@@ -749,6 +749,9 @@ class MainActivity : ComponentActivity() {
             coverFile = { info, dark -> coverFileFor(info, dark) },
             sort = viewSettings.librarySort,
             onSortChange = viewSettings::setLibrarySort,
+            listView = viewSettings.libraryList,
+            onListViewChange = viewSettings::setLibraryList,
+            onOpenTrash = ::openTrash,
             onOpenSettings = { settingsOpen = true },
             showWelcome = welcomeAction == FirstLaunchAction.SHOW,
             onWelcomeClosed = {

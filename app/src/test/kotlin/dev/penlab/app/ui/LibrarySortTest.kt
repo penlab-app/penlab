@@ -133,4 +133,32 @@ class LibrarySortTest {
     assertFalse(showSortControl(1))
     assertTrue(showSortControl(2))
   }
+
+  private fun inFolder(id: String, folder: String, modified: Long = 0) = nb(id, modified = modified).copy(folder = folder)
+
+  @Test
+  fun theSidebarListsTopLevelFoldersAToZWithEverythingBelowThemCounted() {
+    val notebooks = listOf(inFolder("a", "Mechanics"), inFolder("b", "Mechanics/Lectures"), inFolder("c", "Diff Eq"), nb("d"))
+    val courses = courseEntries(listOf("Mechanics", "Mechanics/Lectures", "Diff Eq", "Empty"), notebooks, Locale.ENGLISH)
+    assertEquals(listOf("Diff Eq", "Empty", "Mechanics"), courses.map { it.name })
+    assertEquals(listOf(1, 0, 2), courses.map { it.count })
+  }
+
+  @Test
+  fun theSelectedCourseIsTheTopFolderOfWhereYouAre() {
+    assertEquals(null, selectedCourse(""))
+    assertEquals("Mechanics", selectedCourse("Mechanics/Lectures"))
+  }
+
+  @Test
+  fun theListGroupsByCourseAtTheTopAndShowsOneFolderInside() {
+    val notebooks = listOf(inFolder("m1", "Mechanics", 1), inFolder("m2", "Mechanics/Lectures", 2), inFolder("d1", "Diff Eq", 3), nb("loose", modified = 4))
+    val top = listGroups(notebooks, "", LibrarySort.RECENT, Locale.ENGLISH)
+    assertEquals(listOf("Diff Eq", "Mechanics", null), top.map { it.first })
+    assertEquals(listOf("m2", "m1"), ids(top[1].second)) // newest first, sub-folders included
+    val inside = listGroups(notebooks, "Mechanics", LibrarySort.RECENT, Locale.ENGLISH)
+    assertEquals(listOf<String?>(null), inside.map { it.first })
+    assertEquals(listOf("m1"), ids(inside.single().second))
+  }
+
 }

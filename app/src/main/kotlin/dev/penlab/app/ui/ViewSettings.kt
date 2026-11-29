@@ -73,6 +73,17 @@ class ViewSettings(context: Context) {
     prefs.edit().putString(KEY_LIBRARY_SORT, sort.name).apply()
   }
 
+  /** The library as cards (false) or as a list of rows (true); one choice for the whole library. */
+  private var _libraryList by mutableStateOf(prefs.getBoolean(KEY_LIBRARY_LIST, false))
+
+  val libraryList: Boolean
+    get() = _libraryList
+
+  fun setLibraryList(list: Boolean) {
+    _libraryList = list
+    prefs.edit().putBoolean(KEY_LIBRARY_LIST, list).apply()
+  }
+
   private var _pressureSensitivity by mutableStateOf(pressureSensitivityFromStorage(prefs.getString(KEY_PRESSURE_SENSITIVITY, null)))
 
   val pressureSensitivity: PressureSensitivity
@@ -156,6 +167,7 @@ class ViewSettings(context: Context) {
     const val KEY_SHAPE_SNAPPING = "shape_snapping"
     const val KEY_PRESSURE_SENSITIVITY = "pressure_sensitivity"
     const val KEY_LIBRARY_SORT = "library_sort"
+    const val KEY_LIBRARY_LIST = "library_list"
     const val KEY_ERASER_VELOCITY_SCALING = "eraser_velocity_scaling"
   }
 }

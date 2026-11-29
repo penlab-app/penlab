@@ -204,16 +204,7 @@ internal fun NotebookCard(
         modifier = Modifier.weight(1f).padding(top = PenLabSpacing.sm),
       )
       CardMenuButton("Options for ${notebook.title}", menu, onOpen = { menu = true }, onDismiss = { menu = false }) {
-        PenLabMenuItem("Rename", { menu = false; onRename() }, icon = PenLabIcons.Rename, iconWell = true)
-        PenLabMenuItem("Move to folder", { menu = false; onMove() }, icon = PenLabIcons.Move, iconWell = true)
-        PenLabMenuItem("Export PDF", { menu = false; onExport() }, icon = PenLabIcons.Pdf, iconWell = true)
-        PenLabMenuItem("Share PDF", { menu = false; onShare() }, icon = PenLabIcons.Export, iconWell = true)
-        // Plain A4 notebooks can be turned; a PDF's pages keep their own shape.
-        if (notebook.kind == NotebookKind.A4 && !isPdf) {
-          val toLandscape = notebook.pageWidthMm < notebook.pageHeightMm
-          PenLabMenuItem(if (toLandscape) "Turn to landscape" else "Turn to portrait", { menu = false; onTurn() }, icon = PenLabIcons.Rotate, iconWell = true)
-        }
-        PenLabMenuItem("Delete", { menu = false; onDelete() }, icon = PenLabIcons.Delete, destructive = true, iconWell = true)
+        NotebookMenuItems(notebook, { menu = false }, onRename, onMove, onExport, onShare, onTurn, onDelete)
       }
     }
     // A little air under a two-line title before the meta line.
@@ -229,6 +220,158 @@ internal fun NotebookCard(
         maxLines = 2,
         overflow = TextOverflow.Ellipsis,
       )
+    }
+  }
+}
+
+/** The notebook menu entries, shared by [NotebookCard] and [NotebookListRow]. */
+@Composable
+private fun NotebookMenuItems(
+  notebook: NotebookInfo,
+  onDismiss: () -> Unit,
+  onRename: () -> Unit,
+  onMove: () -> Unit,
+  onExport: () -> Unit,
+  onShare: () -> Unit,
+  onTurn: () -> Unit,
+  onDelete: () -> Unit,
+) {
+  PenLabMenuItem("Rename", { onDismiss(); onRename() }, icon = PenLabIcons.Rename, iconWell = true)
+  PenLabMenuItem("Move to folder", { onDismiss(); onMove() }, icon = PenLabIcons.Move, iconWell = true)
+  PenLabMenuItem("Export PDF", { onDismiss(); onExport() }, icon = PenLabIcons.Pdf, iconWell = true)
+  PenLabMenuItem("Share PDF", { onDismiss(); onShare() }, icon = PenLabIcons.Export, iconWell = true)
+  // Plain A4 notebooks can be turned; a PDF's pages keep their own shape.
+  if (notebook.kind == NotebookKind.A4 && notebook.pdfPages.isEmpty()) {
+    val toLandscape = notebook.pageWidthMm < notebook.pageHeightMm
+    PenLabMenuItem(if (toLandscape) "Turn to landscape" else "Turn to portrait", { onDismiss(); onTurn() }, icon = PenLabIcons.Rotate, iconWell = true)
+  }
+  PenLabMenuItem("Delete", { onDismiss(); onDelete() }, icon = PenLabIcons.Delete, destructive = true, iconWell = true)
+}
+
+/**
+ * A notebook as one row of the list view: a small cover, the title (with a PDF badge), its course,
+ * pages and when it was last edited, and the same menu as its card (also on a long press).
+ */
+@OptIn(ExperimentalFoundationApi::class)
+@Composable
+internal fun NotebookListRow(
+  notebook: NotebookInfo,
+  darkPage: Boolean,
+  coverFile: (NotebookInfo, Boolean) -> java.io.File,
+  place: String?,
+  accent: Int?,
+  onOpen: () -> Unit,
+  onRename: () -> Unit,
+  onMove: () -> Unit,
+  onDelete: () -> Unit,
+  onExport: () -> Unit,
+  onShare: () -> Unit,
+  onTurn: () -> Unit,
+) {
+  var menu by remember { mutableStateOf(false) }
+  val scheme = MaterialTheme.colorScheme
+  val isPdf = notebook.pdfPages.isNotEmpty()
+  val endless = notebook.kind == NotebookKind.INFINITE
+  val date = remember(notebook.modified) { cardDateLabel(System.currentTimeMillis(), notebook.modified) }
+  val pages = if (endless) "Canvas" else if (notebook.pageCount == 1) "1 page" else "${notebook.pageCount} pages"
+  Row(
+    Modifier
+      .fillMaxWidth()
+      .heightIn(min = 64.dp)
+      .clip(PenLabShapes.small)
+      .combinedClickable(role = Role.Button, onClick = onOpen, onLongClick = { menu = true })
+      .semantics { contentDescription = "${notebook.title}, $pages, $date. Long press or use the menu for options." }
+      .padding(horizontal = PenLabSpacing.sm, vertical = PenLabSpacing.xs),
+    verticalAlignment = Alignment.CenterVertically,
+  ) {
+    Box(Modifier.size(width = 38.dp, height = 52.dp)) {
+      val cover by produceState(
+        Covers.cachedVariant(notebook.id, darkPage, isPdf),
+        notebook.id,
+        notebook.modified,
+        darkPage,
+        Covers.revision(notebook.id),
+      ) {
+        value = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
+          Covers.loadVariant(notebook.id, darkPage, isPdf) { dark -> coverFile(notebook, dark) }
+        }
+      }
+      val resolved = cover
+      if (resolved != null) {
+        Image(
+          resolved.image,
+          contentDescription = null,
+          contentScale = ContentScale.Crop,
+          alignment = if (endless) Alignment.TopStart else Alignment.TopCenter,
+          colorFilter = if (resolved.invertFallback) InvertCover else null,
+          modifier = Modifier.fillMaxSize().flatCardSurface(PenLabShapes.extraSmall, PenLabComponentTokens.cardBg, PenLabComponentTokens.cardBorder),
+        )
+      } else {
+        PaperPreview(notebook.pageStyle, darkPage, pdf = isPdf, modifier = Modifier.fillMaxSize(), shape = PenLabShapes.extraSmall)
+      }
+    }
+    Spacer(Modifier.width(PenLabSpacing.md))
+    Row(Modifier.weight(2.4f), verticalAlignment = Alignment.CenterVertically) {
+      Text(notebook.title, color = scheme.onSurface, style = MaterialTheme.typography.titleSmall, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f, fill = false))
+      if (isPdf) {
+        Spacer(Modifier.width(PenLabSpacing.sm))
+        Text(
+          "PDF",
+          color = scheme.onPrimaryContainer,
+          style = MaterialTheme.typography.labelSmall,
+          modifier = Modifier.clip(PenLabShapes.extraSmall).background(scheme.primaryContainer).padding(horizontal = PenLabSpacing.sm, vertical = 2.dp),
+        )
+      }
+    }
+    Row(Modifier.weight(1.6f).padding(start = PenLabSpacing.md), verticalAlignment = Alignment.CenterVertically) {
+      if (place != null) {
+        Box(Modifier.size(PenLabLayout.dot).background(accent?.let { Color(it) } ?: scheme.onSurfaceVariant, CircleShape))
+        Spacer(Modifier.width(PenLabSpacing.sm))
+        Text(place, color = scheme.onSurfaceVariant, style = MaterialTheme.typography.bodyMedium, maxLines = 1, overflow = TextOverflow.Ellipsis)
+      }
+    }
+    Text(pages, color = scheme.onSurfaceVariant, style = PenLabTextStyles.tabularMedium, maxLines = 1, modifier = Modifier.width(96.dp))
+    Text(date, color = scheme.onSurfaceVariant, style = PenLabTextStyles.tabularMedium, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.width(120.dp))
+    CardMenuButton("Options for ${notebook.title}", menu, onOpen = { menu = true }, onDismiss = { menu = false }) {
+      NotebookMenuItems(notebook, { menu = false }, onRename, onMove, onExport, onShare, onTurn, onDelete)
+    }
+  }
+}
+
+/** A folder as one row of the list view: its icon in its colour, name, notebook count and menu. */
+@OptIn(ExperimentalFoundationApi::class)
+@Composable
+internal fun FolderListRow(
+  name: String,
+  count: Int,
+  color: Int?,
+  onOpen: () -> Unit,
+  onRename: () -> Unit,
+  onMove: () -> Unit,
+  onColor: () -> Unit,
+  onDelete: () -> Unit,
+) {
+  var menu by remember { mutableStateOf(false) }
+  val scheme = MaterialTheme.colorScheme
+  val accent = color?.let { Color(it) }
+  Row(
+    Modifier
+      .fillMaxWidth()
+      .heightIn(min = 56.dp)
+      .clip(PenLabShapes.small)
+      .combinedClickable(role = Role.Button, onClick = onOpen, onLongClick = { menu = true })
+      .semantics { contentDescription = "Folder $name, ${notebooksLabel(count)}. Long press or use the menu for options." }
+      .padding(horizontal = PenLabSpacing.sm),
+    verticalAlignment = Alignment.CenterVertically,
+  ) {
+    Box(Modifier.size(width = 38.dp, height = 38.dp), contentAlignment = Alignment.Center) {
+      Icon(PenLabIcons.Folder, contentDescription = null, tint = accent ?: scheme.onSurfaceVariant, modifier = Modifier.size(PenLabLayout.iconLarge))
+    }
+    Spacer(Modifier.width(PenLabSpacing.md))
+    Text(name, color = scheme.onSurface, style = MaterialTheme.typography.titleSmall, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f))
+    Text(notebooksLabel(count), color = scheme.onSurfaceVariant, style = PenLabTextStyles.tabularMedium, maxLines = 1)
+    CardMenuButton("Options for folder $name", menu, onOpen = { menu = true }, onDismiss = { menu = false }) {
+      FolderMenuItems({ menu = false }, null, onRename, onColor, onMove, onDelete)
     }
   }
 }

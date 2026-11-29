@@ -81,6 +81,9 @@ import com.adamglin.phosphoricons.duotone.Swatches
 import com.adamglin.phosphoricons.duotone.TextT
 import com.adamglin.phosphoricons.duotone.Trash
 import com.adamglin.phosphoricons.duotone.PuzzlePiece
+import com.adamglin.phosphoricons.duotone.SquaresFour
+import com.adamglin.phosphoricons.duotone.ListBullets
+import com.adamglin.phosphoricons.duotone.Books
 import com.adamglin.phosphoricons.duotone.X
 import com.adamglin.phosphoricons.fill.BookmarkSimple as FillBookmarkSimple
 
@@ -123,6 +126,9 @@ object PenLabIcons {
   val Duplicate: ImageVector get() = PhosphorIcons.Duotone.CopySimple
   val Delete: ImageVector get() = PhosphorIcons.Duotone.Trash
   val Plugin: ImageVector get() = PhosphorIcons.Duotone.PuzzlePiece
+  val GridView: ImageVector get() = PhosphorIcons.Duotone.SquaresFour
+  val ListView: ImageVector get() = PhosphorIcons.Duotone.ListBullets
+  val AllNotebooks: ImageVector get() = PhosphorIcons.Duotone.Books
   val FlipHorizontal: ImageVector get() = PhosphorIcons.Duotone.FlipHorizontal
   val FlipVertical: ImageVector get() = PhosphorIcons.Duotone.FlipVertical
 

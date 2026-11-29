@@ -108,3 +108,32 @@ private fun compareNumbers(a: String, b: String): Int {
 }
 
 private fun asciiDigits(text: String): String = text.map { '0' + Character.digit(it, 10) }.joinToString("")
+
+/** A top-level folder (a course) in the library sidebar: its path, name and how many notebooks it holds, sub-folders included. */
+data class CourseEntry(val path: String, val name: String, val count: Int)
+
+/** The top-level folders for the sidebar, A to Z, each with the notebooks in it and below it. */
+fun courseEntries(folders: List<String>, notebooks: List<NotebookInfo>, locale: Locale = Locale.getDefault()): List<CourseEntry> {
+  val tops = (folders.map { it.substringBefore("/") } + notebooks.map { it.folder.substringBefore("/") }).filter { it.isNotEmpty() }.distinct()
+  val byName = naturalComparator(locale)
+  return tops.sortedWith { a, b -> byName.compare(a, b) }.map { top ->
+    CourseEntry(top, top, notebooks.count { it.folder == top || it.folder.startsWith("$top/") })
+  }
+}
+
+/** The sidebar row that is "here": the course [current] is in, or null at the top level. */
+fun selectedCourse(current: String): String? = current.substringBefore("/").ifEmpty { null }
+
+/**
+ * The list view's groups. At the top level every notebook is shown, grouped by course (A to Z), the
+ * ones in no folder last under null; inside a folder, only its own notebooks, as one group. Each
+ * group is in [sort] order.
+ */
+fun listGroups(notebooks: List<NotebookInfo>, current: String, sort: LibrarySort, locale: Locale = Locale.getDefault()): List<Pair<String?, List<NotebookInfo>>> {
+  if (current.isNotEmpty()) return listOf(null to sortNotebooks(notebooks.filter { it.folder == current }, sort, locale))
+  val byName = naturalComparator(locale)
+  val grouped = notebooks.groupBy { it.folder.substringBefore("/").ifEmpty { null } }
+  val courses = grouped.keys.filterNotNull().sortedWith { a, b -> byName.compare(a, b) }
+  val keys: List<String?> = courses + (if (null in grouped) listOf(null) else emptyList())
+  return keys.map { key -> key to sortNotebooks(grouped.getValue(key), sort, locale) }
+}

@@ -235,4 +235,71 @@ class WheelGestureTest {
     assertTrue(WheelGesture.OUTER_REST_MS in 100L..200L)
     assertTrue(WheelGesture.FLICK_ANGLE_TOLERANCE_STEPS in 0.5f..0.75f)
   }
+
+  // ---- A flick as the tablet sees it (layout read off a Tab S9 screenshot, 2.125 px per dp) ----
+
+  private val tabHub = Offset(154f, 1444f)
+  private val tabDensity = 2.125f
+  private val tabPens = mapOf(0 to Offset(62f, 1336f), 1 to Offset(194f, 1310f), 2 to Offset(288f, 1402f), 3 to Offset(260f, 1534f))
+  private val tabTools = mapOf(10 to Offset(70f, 1190f), 11 to Offset(216f, 1184f), 12 to Offset(344f, 1254f), 13 to Offset(414f, 1384f), 14 to Offset(410f, 1532f))
+  private val tabTargets = tabPens + tabTools
+  private val tabTolerance = 56f * WheelGesture.FLICK_ANGLE_TOLERANCE_STEPS
+
+  /** A straight line from the hub to [end] sampled [n] times over [ms], like `adb shell input swipe`; returns what the loop would see at the lift. */
+  private fun flick(end: Offset, ms: Int, n: Int, seedWithDownAndFirstMove: Boolean = true): Triple<Float, Offset, Offset> {
+    val tracker = androidx.compose.ui.input.pointer.util.VelocityTracker()
+    var aim: Offset? = null
+    var at = tabHub
+    val from = if (seedWithDownAndFirstMove) 0 else n // unseeded: only the lift is seen
+    for (i in 0..n) {
+      val f = i / n.toFloat()
+      at = tabHub + (end - tabHub) * f
+      if (i >= from) tracker.addPosition((ms * f).toLong(), at)
+      if (aim == null && (at - tabHub).getDistance() >= 117f) aim = at // the dead zone (55 dp)
+    }
+    val v = tracker.calculateVelocity()
+    val speed = WheelGesture.outwardSpeed(v.x, v.y, at.x - tabHub.x, at.y - tabHub.y) / tabDensity
+    return Triple(speed, aim!!, at)
+  }
+
+  private val tabItems = (tabPens + tabTools).keys.associateWith { DockItem.Tool(it) }
+
+  @Test
+  fun aStraightFastFlickThroughTheLightGreenPenIntoTheRulerPicksTheLightGreenPen() {
+    // adb shell input swipe 154 1444 250 1128 70: through the pen at r=140 to r=330, in the ruler's direction.
+    for (samples in listOf(3, 8, 15)) {
+      val (speed, aim, end) = flick(Offset(250f, 1128f), ms = 70, n = samples)
+      assertTrue("speed $speed with $samples samples", WheelGesture.isFlick(speed, 0))
+      val pen = WheelGesture.nearestByAngle(tabTargets, tabPens.keys, tabHub, aim, tabTolerance)
+      assertEquals(1, pen)
+      val hot = tabTargets.minByOrNull { (it.value - end).getDistance() }!!.key // what the old rule picked: the ruler
+      assertEquals(11, hot)
+      assertEquals(tabItems[1], WheelGesture.releasePick(tabItems[hot], tabItems[pen], onHub = false, outwardSpeedDpPerS = speed, outerRestMs = 20))
+    }
+  }
+
+  @Test
+  fun theAimIsReadFromThePathSoItSurvivesCellPositionsThatAppearLate() {
+    val (_, aim, _) = flick(Offset(250f, 1128f), ms = 70, n = 8)
+    // Before the ring has been laid out the lookup finds nothing; the same aim finds the pen as soon as it is.
+    assertEquals(null, WheelGesture.nearestByAngle(emptyMap(), tabPens.keys, tabHub, aim, tabTolerance))
+    assertEquals(1, WheelGesture.nearestByAngle(tabTargets, tabPens.keys, tabHub, aim, tabTolerance))
+  }
+
+  @Test
+  fun aFlickOnlyHasEnoughSamplesIfTheTrackerSawTheTouchDownAndTheDecidingMove() {
+    val (seeded, _, _) = flick(Offset(250f, 1128f), ms = 70, n = 3)
+    val (unseeded, _, _) = flick(Offset(250f, 1128f), ms = 70, n = 3, seedWithDownAndFirstMove = false)
+    assertTrue(WheelGesture.isFlick(seeded, 0))
+    assertEquals("one sample says nothing about speed", 0f, unseeded, 0.001f)
+  }
+
+  @Test
+  fun theSameLineTakenSlowlyIsASwipeAndPicksTheToolUnderTheFinger() {
+    val (speed, aim, end) = flick(Offset(250f, 1128f), ms = 600, n = 40)
+    assertFalse(WheelGesture.isFlick(speed, 0))
+    val pen = WheelGesture.nearestByAngle(tabTargets, tabPens.keys, tabHub, aim, tabTolerance)
+    assertEquals(tabItems[11], WheelGesture.releasePick(tabItems[11], tabItems[pen!!], onHub = false, outwardSpeedDpPerS = speed, outerRestMs = 200))
+    assertEquals(11, tabTargets.minByOrNull { (it.value - end).getDistance() }!!.key)
+  }
 }

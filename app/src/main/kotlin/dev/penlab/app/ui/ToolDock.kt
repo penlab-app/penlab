@@ -1265,11 +1265,22 @@ private fun Wheel(
               val slop = viewConfiguration.touchSlop
               var mode = 0 // 0 undecided, 1 pulling to a cell, 2 moving the toolbar
               val wasOpen = dock.wheelOpen
+              // The finger's velocity for the flick rule (see WheelGesture), fed from the very first
+              // touch: a fast flick is over within a few events, and the one that moves the finger
+              // past the touch slop (the "decision" below) is often most of it. A tracker that only
+              // started after that saw one or two samples and read the flick as slow.
+              val pullTracker = androidx.compose.ui.input.pointer.util.VelocityTracker()
+              pullTracker.addPointerInputChange(down)
+              var lastEventMs = down.uptimeMillis
+              var moveEvents = 0 // TODO(wheel-flick-debug): remove with the PenLabWheel log below
               // Undecided until the finger moves (pull) or holds still long enough (move).
               val decided = withTimeoutOrNull(HOLD_TO_MOVE_MS) {
                 while (true) {
                   val event = awaitPointerEvent()
                   val change = event.changes.firstOrNull { it.id == down.id } ?: return@withTimeoutOrNull false
+                  pullTracker.addPointerInputChange(change)
+                  lastEventMs = change.uptimeMillis
+                  moveEvents++
                   if (!change.pressed) return@withTimeoutOrNull false // a tap
                   if ((change.position - down.position).getDistance() > slop) return@withTimeoutOrNull true
                 }
@@ -1319,11 +1330,15 @@ private fun Wheel(
               var dwelled = false
               // Flick or swipe (see WheelGesture): the finger's velocity, the pen the path left the hub
               // towards, and how long the finger has been out in the tool band.
-              val tracker = androidx.compose.ui.input.pointer.util.VelocityTracker()
-              var lastEventMs = android.os.SystemClock.uptimeMillis()
-              var flickPenKey: Int? = null
-              var leftHub = false
+              // The pen is remembered as the direction (a point on the path) and looked up in the
+              // current cell positions each time: a fast flick can be over before the ring has been
+              // laid out for the first time, and a key looked up then would be gone for good.
+              var flickAim: Offset? = null
               var outerSince = 0L // 0: not in the tool band
+              var dbgSpeedDp = 0f // TODO(wheel-flick-debug): remove with the PenLabWheel log below
+              var dbgOuterMs = 0L
+              var dbgFlickPen: Int? = null
+              var dbgHot: Int? = null
               while (!released) {
                 // Wake every frame even without movement, so holding near an edge keeps scrolling.
                 val event = withTimeoutOrNull(16L) { awaitPointerEvent() }
@@ -1332,8 +1347,9 @@ private fun Wheel(
                   change.consume()
                   at = hub + (change.position - Offset(half, half))
                   dock.pull = (change.position - Offset(half, half))
-                  tracker.addPointerInputChange(change)
+                  pullTracker.addPointerInputChange(change)
                   lastEventMs = change.uptimeMillis
+                  moveEvents++
                   if (!change.pressed) released = true
                 }
                 // Off either end of the arc (out by the tools), the ring rolls on by itself: faster
@@ -1370,6 +1386,9 @@ private fun Wheel(
                   }
                 }
                 val now = android.os.SystemClock.uptimeMillis()
+                // Times come from the events, not from when this loop got round to them: after a slow
+                // frame (the wheel opening) the events of a flick are handled late, in a burst.
+                val clock = if (event != null) lastEventMs else now
                 val target = WheelGeometry.pickTarget(dock.wheelTargets, at, hub, dead, reach)
                 // Flick or swipe. Speed away from the hub, in dp/s; a finger that has stopped sends no
                 // events, so without a fresh one the last velocity is not trusted (the lift always is).
@@ -1378,28 +1397,34 @@ private fun Wheel(
                 val onHub = distHub < dead
                 val outerBand = distHub > WheelGeometry.ringSplitRadius(dock.wheelColorRing, dock.wheelRing)
                 val speedDp = if (!released && now - lastEventMs > WheelGesture.STALE_POINTER_MS) 0f else {
-                  val v = tracker.calculateVelocity()
+                  val v = pullTracker.calculateVelocity()
                   WheelGesture.outwardSpeed(v.x, v.y, fromHub.x, fromHub.y) / density.density
                 }
                 // The pen the path is heading for: found when it leaves the hub, and kept up to date
                 // while the finger is still in the hub or pen area and moving slowly (a slide along the
                 // pens changes the mind); frozen once a fast throw starts.
                 if (onHub) {
-                  leftHub = false
-                  flickPenKey = null
-                } else if (!leftHub || (!outerBand && speedDp < WheelGesture.FLICK_SPEED_DP_PER_S)) {
-                  leftHub = true
-                  flickPenKey = WheelGesture.nearestByAngle(
-                    dock.wheelTargets, currentInnerKeys, hub, at,
+                  flickAim = null
+                } else if (flickAim == null || (!outerBand && speedDp < WheelGesture.FLICK_SPEED_DP_PER_S)) {
+                  flickAim = at
+                }
+                if (!outerBand) outerSince = 0L else if (outerSince == 0L) outerSince = clock
+                val outerMs = if (outerSince == 0L) 0L else (clock - outerSince).coerceAtLeast(0L)
+                val hotItem = target?.let { key -> currentItems.firstOrNull { it.key == key } }
+                val flickPenKey = flickAim?.let {
+                  WheelGesture.nearestByAngle(
+                    dock.wheelTargets, currentInnerKeys, hub, it,
                     dock.wheelColorRing.stepDeg * WheelGesture.FLICK_ANGLE_TOLERANCE_STEPS,
                   )
                 }
-                if (!outerBand) outerSince = 0L else if (outerSince == 0L) outerSince = now
-                val hotItem = target?.let { key -> currentItems.firstOrNull { it.key == key } }
                 val flickPen = flickPenKey?.let { key -> currentItems.firstOrNull { it.key == key } }
                 // One rule for the highlight and for the release, so what is lit is what is picked.
-                val pointed = WheelGesture.releasePick(hotItem, flickPen, onHub, speedDp, if (outerSince == 0L) 0L else now - outerSince)
+                val pointed = WheelGesture.releasePick(hotItem, flickPen, onHub, speedDp, outerMs)
                 val shown = pointed?.key
+                dbgSpeedDp = speedDp
+                dbgOuterMs = outerMs
+                dbgFlickPen = flickPenKey
+                dbgHot = target
                 if (shown != dock.wheelHighlight) {
                   dock.wheelHighlight = shown
                   if (shown != null) view.performHapticFeedback(android.view.HapticFeedbackConstants.CLOCK_TICK)
@@ -1417,6 +1442,12 @@ private fun Wheel(
                 }
               }
               val picked = dock.wheelHighlight?.let { key -> currentItems.firstOrNull { it.key == key } }
+              // TODO(wheel-flick-debug): temporary, remove once the flick is confirmed on the tablet.
+              android.util.Log.i(
+                "PenLabWheel",
+                "release speed=${dbgSpeedDp.roundToInt()}dp/s (flick at ${WheelGesture.FLICK_SPEED_DP_PER_S.roundToInt()}) " +
+                  "outerMs=$dbgOuterMs flickPen=$dbgFlickPen hot=$dbgHot picked=${picked?.key} events=$moveEvents",
+              )
               val pickedHasOptions = WheelGesture.hasOptions((picked as? DockItem.Tool)?.let { currentTools.getOrNull(it.index) })
               val outcome = WheelGesture.release(picked, currentSelected, pickedHasOptions, dwelled)
               dock.wheelHighlight = null

@@ -1,0 +1,5 @@
+blank_issues_enabled: false
+contact_links:
+  - name: Documentation
+    url: https://penlab-app.github.io/penlab/
+    about: User guide, codebase reference and plugin developer guide. Your question may already be answered there.

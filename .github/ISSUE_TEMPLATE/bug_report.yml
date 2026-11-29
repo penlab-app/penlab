@@ -1,0 +1,54 @@
+name: Bug report
+description: Something in PenLab does not work as it should.
+labels: [bug]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Thanks for taking the time. Tip: in the app, **Bug / idea** then **Send** makes a ready-made report
+        with your app version and device filled in. You can paste it below.
+
+        Please do not attach notebooks that contain private notes.
+  - type: textarea
+    id: what-happened
+    attributes:
+      label: What happened?
+      description: Describe the problem in a few sentences.
+    validations:
+      required: true
+  - type: textarea
+    id: steps
+    attributes:
+      label: Steps to reproduce
+      placeholder: |
+        1. Open a notebook
+        2. ...
+        3. ...
+    validations:
+      required: true
+  - type: textarea
+    id: expected
+    attributes:
+      label: What did you expect to happen?
+    validations:
+      required: true
+  - type: input
+    id: version
+    attributes:
+      label: PenLab version
+      description: Shown in Settings › Updates.
+      placeholder: "0.1.1"
+    validations:
+      required: true
+  - type: input
+    id: device
+    attributes:
+      label: Device and Android version
+      description: For example, "Galaxy Tab S9, Android 16". Mention the pen if it matters.
+    validations:
+      required: true
+  - type: textarea
+    id: screenshots
+    attributes:
+      label: Screenshots or screen recording
+      description: Drag files into this box. Optional, but they help a lot for visual bugs.

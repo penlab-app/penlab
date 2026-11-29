@@ -302,4 +302,46 @@ class WheelGestureTest {
     assertEquals(tabItems[11], WheelGesture.releasePick(tabItems[11], tabItems[pen!!], onHub = false, outwardSpeedDpPerS = speed, outerRestMs = 200))
     assertEquals(11, tabTargets.minByOrNull { (it.value - end).getDistance() }!!.key)
   }
+
+  // ---- Too few samples for the tracker: the average speed from touch-down ----
+
+  @Test
+  fun threeEventsOver70msCoveringTheWholeThrowIsAFlickEvenIfTheTrackerReadsZero() {
+    val avg = WheelGesture.averageOutwardSpeed(radialDownPx = 0f, radialNowPx = 330f, elapsedMs = 70, density = 2.125f)
+    assertEquals(330f / 2.125f / 0.07f, avg, 1f) // about 2200 dp/s
+    val speed = WheelGesture.flickSpeed(trackerDpPerS = 0f, averageDpPerS = avg, samples = 3)
+    assertTrue(WheelGesture.isFlick(speed, outerRestMs = 19))
+  }
+
+  @Test
+  fun theSameDistanceOver600msIsASwipe() {
+    val avg = WheelGesture.averageOutwardSpeed(0f, 330f, 600, 2.125f)
+    assertEquals(259f, avg, 1f)
+    assertFalse(WheelGesture.isFlick(WheelGesture.flickSpeed(0f, avg, samples = 3), 0))
+    // With plenty of samples the tracker (also slow) agrees.
+    assertFalse(WheelGesture.isFlick(WheelGesture.flickSpeed(250f, avg, samples = 40), 0))
+  }
+
+  @Test
+  fun withEnoughSamplesTheFasterOfTrackerAndAverageCounts() {
+    assertEquals(2000f, WheelGesture.flickSpeed(2000f, 500f, samples = 10), 0.01f)
+    assertEquals(1800f, WheelGesture.flickSpeed(300f, 1800f, samples = 10), 0.01f) // a short throw the tracker smoothed away
+  }
+
+  @Test
+  fun aTrackerWithTooFewSamplesOrANanOrZeroReadingIsNotTrusted() {
+    assertFalse(WheelGesture.trackerTrusted(5000f, samples = 3))
+    assertFalse(WheelGesture.trackerTrusted(Float.NaN, samples = 20))
+    assertFalse(WheelGesture.trackerTrusted(0f, samples = 20))
+    assertTrue(WheelGesture.trackerTrusted(5000f, samples = WheelGesture.MIN_TRACKER_SAMPLES))
+    assertEquals(900f, WheelGesture.flickSpeed(5000f, 900f, samples = 2), 0.01f) // too few samples: average only
+    assertEquals(700f, WheelGesture.flickSpeed(Float.NaN, 700f, samples = 20), 0.01f)
+  }
+
+  @Test
+  fun theAverageIsNeverNegativeAndNeedsTime() {
+    assertEquals(0f, WheelGesture.averageOutwardSpeed(200f, 100f, 70, 2.125f), 0f) // moving back in
+    assertEquals(0f, WheelGesture.averageOutwardSpeed(0f, 330f, 0, 2.125f), 0f)
+    assertEquals(0f, WheelGesture.averageOutwardSpeed(0f, 330f, 70, 0f), 0f)
+  }
 }

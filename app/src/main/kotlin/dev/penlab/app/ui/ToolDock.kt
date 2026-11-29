@@ -1272,6 +1272,7 @@ private fun Wheel(
               val pullTracker = androidx.compose.ui.input.pointer.util.VelocityTracker()
               pullTracker.addPointerInputChange(down)
               var lastEventMs = down.uptimeMillis
+              val downRadius = (down.position - Offset(half, half)).getDistance() // touch-down's distance from the hub
               var moveEvents = 0 // TODO(wheel-flick-debug): remove with the PenLabWheel log below
               // Undecided until the finger moves (pull) or holds still long enough (move).
               val decided = withTimeoutOrNull(HOLD_TO_MOVE_MS) {
@@ -1336,6 +1337,8 @@ private fun Wheel(
               var flickAim: Offset? = null
               var outerSince = 0L // 0: not in the tool band
               var dbgSpeedDp = 0f // TODO(wheel-flick-debug): remove with the PenLabWheel log below
+              var dbgTrackerDp = 0f
+              var dbgAverageDp = 0f
               var dbgOuterMs = 0L
               var dbgFlickPen: Int? = null
               var dbgHot: Int? = null
@@ -1396,9 +1399,16 @@ private fun Wheel(
                 val distHub = fromHub.getDistance()
                 val onHub = distHub < dead
                 val outerBand = distHub > WheelGeometry.ringSplitRadius(dock.wheelColorRing, dock.wheelRing)
+                // The tracker alone read 0 for a 3-event flick, so it is backed by the average speed from
+                // touch-down to now (WheelGesture.flickSpeed).
+                var trackerDp = 0f
+                var averageDp = 0f
                 val speedDp = if (!released && now - lastEventMs > WheelGesture.STALE_POINTER_MS) 0f else {
                   val v = pullTracker.calculateVelocity()
-                  WheelGesture.outwardSpeed(v.x, v.y, fromHub.x, fromHub.y) / density.density
+                  trackerDp = WheelGesture.outwardSpeed(v.x, v.y, fromHub.x, fromHub.y) / density.density
+                  if (trackerDp.isNaN()) trackerDp = 0f
+                  averageDp = WheelGesture.averageOutwardSpeed(downRadius, distHub, lastEventMs - down.uptimeMillis, density.density)
+                  WheelGesture.flickSpeed(trackerDp, averageDp, moveEvents + 1)
                 }
                 // The pen the path is heading for: found when it leaves the hub, and kept up to date
                 // while the finger is still in the hub or pen area and moving slowly (a slide along the
@@ -1422,6 +1432,8 @@ private fun Wheel(
                 val pointed = WheelGesture.releasePick(hotItem, flickPen, onHub, speedDp, outerMs)
                 val shown = pointed?.key
                 dbgSpeedDp = speedDp
+                dbgTrackerDp = trackerDp
+                dbgAverageDp = averageDp
                 dbgOuterMs = outerMs
                 dbgFlickPen = flickPenKey
                 dbgHot = target
@@ -1446,6 +1458,8 @@ private fun Wheel(
               android.util.Log.i(
                 "PenLabWheel",
                 "release speed=${dbgSpeedDp.roundToInt()}dp/s (flick at ${WheelGesture.FLICK_SPEED_DP_PER_S.roundToInt()}) " +
+                  "tracker=${dbgTrackerDp.roundToInt()} average=${dbgAverageDp.roundToInt()} " +
+                  "used=${if (WheelGesture.trackerTrusted(dbgTrackerDp, moveEvents + 1)) "max" else "average"} " +
                   "outerMs=$dbgOuterMs flickPen=$dbgFlickPen hot=$dbgHot picked=${picked?.key} events=$moveEvents",
               )
               val pickedHasOptions = WheelGesture.hasOptions((picked as? DockItem.Tool)?.let { currentTools.getOrNull(it.index) })

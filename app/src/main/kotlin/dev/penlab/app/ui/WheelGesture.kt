@@ -77,6 +77,38 @@ internal object WheelGesture {
   }
 
   /**
+   * Fewer samples than this (touch-down included) and the velocity tracker is not trusted: a flick
+   * can be over in two or three events (an `adb input swipe` of 70 ms was), and a tracker given
+   * that little, or a long gap before the lift, reads 0. A hand-made flick sends dozens.
+   */
+  const val MIN_TRACKER_SAMPLES = 4
+
+  /**
+   * The average speed away from the hub over the whole touch, in dp/s: how much further from the
+   * hub the finger is now ([radialNowPx]) than at touch-down ([radialDownPx]), over [elapsedMs]
+   * from touch-down to the last event, at [density] px per dp. Never negative; 0 for no time.
+   * Needs only two points, so it works when the tracker has too little to go on. It under-reads
+   * a flick that follows a long rest, which is why [flickSpeed] only relies on it alone for short
+   * gestures.
+   */
+  fun averageOutwardSpeed(radialDownPx: Float, radialNowPx: Float, elapsedMs: Long, density: Float): Float {
+    if (elapsedMs <= 0L || density <= 0f) return 0f
+    return ((radialNowPx - radialDownPx) / density * 1000f / elapsedMs).coerceAtLeast(0f)
+  }
+
+  /** True if the tracker's reading ([trackerDpPerS], from [samples] points) can be used: enough samples and a real, non-zero number. */
+  fun trackerTrusted(trackerDpPerS: Float, samples: Int): Boolean =
+    samples >= MIN_TRACKER_SAMPLES && !trackerDpPerS.isNaN() && trackerDpPerS > 0f
+
+  /**
+   * The speed the flick rule uses: the average ([averageDpPerS]) when the tracker cannot be trusted
+   * ([trackerTrusted]), else the faster of the two, so a short fast throw is not under-read by a
+   * tracker smoothing it over its last 100 ms.
+   */
+  fun flickSpeed(trackerDpPerS: Float, averageDpPerS: Float, samples: Int): Float =
+    if (trackerTrusted(trackerDpPerS, samples)) maxOf(trackerDpPerS, averageDpPerS) else averageDpPerS
+
+  /**
    * True if a release at [outwardSpeedDpPerS] is a flick: fast, and the finger has not spent
    * [OUTER_REST_MS] in the outer band (then it was aimed at a tool, not thrown past a pen).
    */

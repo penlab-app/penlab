@@ -1273,7 +1273,7 @@ private fun Wheel(
               pullTracker.addPointerInputChange(down)
               var lastEventMs = down.uptimeMillis
               val downRadius = (down.position - Offset(half, half)).getDistance() // touch-down's distance from the hub
-              var moveEvents = 0 // TODO(wheel-flick-debug): remove with the PenLabWheel log below
+              var moveEvents = 0 // samples seen, so a 3-event throw falls back to the average speed
               // Undecided until the finger moves (pull) or holds still long enough (move).
               val decided = withTimeoutOrNull(HOLD_TO_MOVE_MS) {
                 while (true) {
@@ -1336,12 +1336,6 @@ private fun Wheel(
               // laid out for the first time, and a key looked up then would be gone for good.
               var flickAim: Offset? = null
               var outerSince = 0L // 0: not in the tool band
-              var dbgSpeedDp = 0f // TODO(wheel-flick-debug): remove with the PenLabWheel log below
-              var dbgTrackerDp = 0f
-              var dbgAverageDp = 0f
-              var dbgOuterMs = 0L
-              var dbgFlickPen: Int? = null
-              var dbgHot: Int? = null
               while (!released) {
                 // Wake every frame even without movement, so holding near an edge keeps scrolling.
                 val event = withTimeoutOrNull(16L) { awaitPointerEvent() }
@@ -1431,12 +1425,6 @@ private fun Wheel(
                 // One rule for the highlight and for the release, so what is lit is what is picked.
                 val pointed = WheelGesture.releasePick(hotItem, flickPen, onHub, speedDp, outerMs)
                 val shown = pointed?.key
-                dbgSpeedDp = speedDp
-                dbgTrackerDp = trackerDp
-                dbgAverageDp = averageDp
-                dbgOuterMs = outerMs
-                dbgFlickPen = flickPenKey
-                dbgHot = target
                 if (shown != dock.wheelHighlight) {
                   dock.wheelHighlight = shown
                   if (shown != null) view.performHapticFeedback(android.view.HapticFeedbackConstants.CLOCK_TICK)
@@ -1454,14 +1442,6 @@ private fun Wheel(
                 }
               }
               val picked = dock.wheelHighlight?.let { key -> currentItems.firstOrNull { it.key == key } }
-              // TODO(wheel-flick-debug): temporary, remove once the flick is confirmed on the tablet.
-              android.util.Log.i(
-                "PenLabWheel",
-                "release speed=${dbgSpeedDp.roundToInt()}dp/s (flick at ${WheelGesture.FLICK_SPEED_DP_PER_S.roundToInt()}) " +
-                  "tracker=${dbgTrackerDp.roundToInt()} average=${dbgAverageDp.roundToInt()} " +
-                  "used=${if (WheelGesture.trackerTrusted(dbgTrackerDp, moveEvents + 1)) "max" else "average"} " +
-                  "outerMs=$dbgOuterMs flickPen=$dbgFlickPen hot=$dbgHot picked=${picked?.key} events=$moveEvents",
-              )
               val pickedHasOptions = WheelGesture.hasOptions((picked as? DockItem.Tool)?.let { currentTools.getOrNull(it.index) })
               val outcome = WheelGesture.release(picked, currentSelected, pickedHasOptions, dwelled)
               dock.wheelHighlight = null

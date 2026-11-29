@@ -62,6 +62,7 @@ import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.input.pointer.util.addPointerInputChange
 import androidx.compose.foundation.gestures.awaitEachGesture
 import androidx.compose.foundation.gestures.awaitFirstDown
 import kotlinx.coroutines.withTimeoutOrNull
@@ -999,6 +1000,9 @@ internal fun wheelRingItems(items: List<DockItem>, tools: List<InkTool>): Pair<L
  *    Letting go over the tool already in use opens its options, and so does resting on another
  *    tool for [WheelGesture.DWELL_MS] first (an accent ring on the cell shows it), so choosing a
  *    tool and reaching its options is one slide, not two (see [WheelGesture]);
+ *  - a fast flick towards a pen picks that pen even if the finger flies on past it into the tools; a
+ *    slower slide, or a rest in the tool band, picks what is under the finger (see
+ *    [WheelGesture.releasePick]);
  *  - hold still for half a second: the button lifts (a buzz) and drags the toolbar elsewhere.
  */
 @Composable
@@ -1056,6 +1060,8 @@ private fun Wheel(
   // The press-and-pull handler below lives for the whole gesture. Whatever it reads that can change
   // while it runs comes through these, so a recomposition never has to restart it.
   val currentItems by androidx.compose.runtime.rememberUpdatedState(items)
+  // The pens (the inner ring's cells by key): the cells a flick can be aimed at (see WheelGesture).
+  val currentInnerKeys by androidx.compose.runtime.rememberUpdatedState(innerItems.map { it.key }.toSet())
   val currentOnItem by androidx.compose.runtime.rememberUpdatedState(onItem)
   val currentOnDragStart by androidx.compose.runtime.rememberUpdatedState(onDragStart)
   val currentSelected by androidx.compose.runtime.rememberUpdatedState(selectedIndex)
@@ -1259,11 +1265,23 @@ private fun Wheel(
               val slop = viewConfiguration.touchSlop
               var mode = 0 // 0 undecided, 1 pulling to a cell, 2 moving the toolbar
               val wasOpen = dock.wheelOpen
+              // The finger's velocity for the flick rule (see WheelGesture), fed from the very first
+              // touch: a fast flick is over within a few events, and the one that moves the finger
+              // past the touch slop (the "decision" below) is often most of it. A tracker that only
+              // started after that saw one or two samples and read the flick as slow.
+              val pullTracker = androidx.compose.ui.input.pointer.util.VelocityTracker()
+              pullTracker.addPointerInputChange(down)
+              var lastEventMs = down.uptimeMillis
+              val downRadius = (down.position - Offset(half, half)).getDistance() // touch-down's distance from the hub
+              var moveEvents = 0 // samples seen, so a 3-event throw falls back to the average speed
               // Undecided until the finger moves (pull) or holds still long enough (move).
               val decided = withTimeoutOrNull(HOLD_TO_MOVE_MS) {
                 while (true) {
                   val event = awaitPointerEvent()
                   val change = event.changes.firstOrNull { it.id == down.id } ?: return@withTimeoutOrNull false
+                  pullTracker.addPointerInputChange(change)
+                  lastEventMs = change.uptimeMillis
+                  moveEvents++
                   if (!change.pressed) return@withTimeoutOrNull false // a tap
                   if ((change.position - down.position).getDistance() > slop) return@withTimeoutOrNull true
                 }
@@ -1311,6 +1329,13 @@ private fun Wheel(
               var released = false
               val dwell = WheelGesture.Dwell()
               var dwelled = false
+              // Flick or swipe (see WheelGesture): the finger's velocity, the pen the path left the hub
+              // towards, and how long the finger has been out in the tool band.
+              // The pen is remembered as the direction (a point on the path) and looked up in the
+              // current cell positions each time: a fast flick can be over before the ring has been
+              // laid out for the first time, and a key looked up then would be gone for good.
+              var flickAim: Offset? = null
+              var outerSince = 0L // 0: not in the tool band
               while (!released) {
                 // Wake every frame even without movement, so holding near an edge keeps scrolling.
                 val event = withTimeoutOrNull(16L) { awaitPointerEvent() }
@@ -1319,6 +1344,9 @@ private fun Wheel(
                   change.consume()
                   at = hub + (change.position - Offset(half, half))
                   dock.pull = (change.position - Offset(half, half))
+                  pullTracker.addPointerInputChange(change)
+                  lastEventMs = change.uptimeMillis
+                  moveEvents++
                   if (!change.pressed) released = true
                 }
                 // Off either end of the arc (out by the tools), the ring rolls on by itself: faster
@@ -1354,18 +1382,60 @@ private fun Wheel(
                     }
                   }
                 }
+                val now = android.os.SystemClock.uptimeMillis()
+                // Times come from the events, not from when this loop got round to them: after a slow
+                // frame (the wheel opening) the events of a flick are handled late, in a burst.
+                val clock = if (event != null) lastEventMs else now
                 val target = WheelGeometry.pickTarget(dock.wheelTargets, at, hub, dead, reach)
-                if (target != dock.wheelHighlight) {
-                  dock.wheelHighlight = target
-                  if (target != null) view.performHapticFeedback(android.view.HapticFeedbackConstants.CLOCK_TICK)
+                // Flick or swipe. Speed away from the hub, in dp/s; a finger that has stopped sends no
+                // events, so without a fresh one the last velocity is not trusted (the lift always is).
+                val fromHub = at - hub
+                val distHub = fromHub.getDistance()
+                val onHub = distHub < dead
+                val outerBand = distHub > WheelGeometry.ringSplitRadius(dock.wheelColorRing, dock.wheelRing)
+                // The tracker alone read 0 for a 3-event flick, so it is backed by the average speed from
+                // touch-down to now (WheelGesture.flickSpeed).
+                var trackerDp = 0f
+                var averageDp = 0f
+                val speedDp = if (!released && now - lastEventMs > WheelGesture.STALE_POINTER_MS) 0f else {
+                  val v = pullTracker.calculateVelocity()
+                  trackerDp = WheelGesture.outwardSpeed(v.x, v.y, fromHub.x, fromHub.y) / density.density
+                  if (trackerDp.isNaN()) trackerDp = 0f
+                  averageDp = WheelGesture.averageOutwardSpeed(downRadius, distHub, lastEventMs - down.uptimeMillis, density.density)
+                  WheelGesture.flickSpeed(trackerDp, averageDp, moveEvents + 1)
+                }
+                // The pen the path is heading for: found when it leaves the hub, and kept up to date
+                // while the finger is still in the hub or pen area and moving slowly (a slide along the
+                // pens changes the mind); frozen once a fast throw starts.
+                if (onHub) {
+                  flickAim = null
+                } else if (flickAim == null || (!outerBand && speedDp < WheelGesture.FLICK_SPEED_DP_PER_S)) {
+                  flickAim = at
+                }
+                if (!outerBand) outerSince = 0L else if (outerSince == 0L) outerSince = clock
+                val outerMs = if (outerSince == 0L) 0L else (clock - outerSince).coerceAtLeast(0L)
+                val hotItem = target?.let { key -> currentItems.firstOrNull { it.key == key } }
+                val flickPenKey = flickAim?.let {
+                  WheelGesture.nearestByAngle(
+                    dock.wheelTargets, currentInnerKeys, hub, it,
+                    dock.wheelColorRing.stepDeg * WheelGesture.FLICK_ANGLE_TOLERANCE_STEPS,
+                  )
+                }
+                val flickPen = flickPenKey?.let { key -> currentItems.firstOrNull { it.key == key } }
+                // One rule for the highlight and for the release, so what is lit is what is picked.
+                val pointed = WheelGesture.releasePick(hotItem, flickPen, onHub, speedDp, outerMs)
+                val shown = pointed?.key
+                if (shown != dock.wheelHighlight) {
+                  dock.wheelHighlight = shown
+                  if (shown != null) view.performHapticFeedback(android.view.HapticFeedbackConstants.CLOCK_TICK)
                 }
                 // Resting on a tool (WheelGesture.DWELL_MS) makes letting go open its options as well;
                 // the cue ring says so beforehand, and a second tick marks the moment it takes hold.
+                // Only the cell actually under the finger can be rested on, not a flicked-to pen.
                 val wasDwelled = dwelled
-                dwelled = dwell.update(target, android.os.SystemClock.uptimeMillis())
-                val pointed = target?.let { key -> currentItems.firstOrNull { it.key == key } }
+                dwelled = dwell.update(target, now) && shown == target
                 val hasOptions = WheelGesture.hasOptions((pointed as? DockItem.Tool)?.let { currentTools.getOrNull(it.index) })
-                val cue = if (WheelGesture.opensOptions(pointed, currentSelected, hasOptions, dwelled)) target else null
+                val cue = if (WheelGesture.opensOptions(pointed, currentSelected, hasOptions, dwelled)) shown else null
                 if (cue != dock.wheelOptionsKey) dock.wheelOptionsKey = cue
                 if (dwelled && !wasDwelled && WheelGesture.release(pointed, currentSelected, hasOptions, true) == WheelGesture.Release.PICK_THEN_OPTIONS) {
                   view.performHapticFeedback(android.view.HapticFeedbackConstants.CONTEXT_CLICK)

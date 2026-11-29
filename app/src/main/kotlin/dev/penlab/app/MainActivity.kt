@@ -405,6 +405,15 @@ class MainActivity : ComponentActivity() {
   private var newerRelease by mutableStateOf<dev.penlab.app.update.Updates.Release?>(null)
   private val appVersionName: String by lazy { runCatching { packageManager.getPackageInfo(packageName, 0).versionName }.getOrNull() ?: "?" }
 
+  /** "PenLab 0.1.2 is available" waiting to be shown as a message with an Install action (null = nothing to say). */
+  private var updateNotice by mutableStateOf<String?>(null)
+  /** True while an automatic check is on the network, so quick resumes do not start a second one. */
+  private var autoCheckRunning = false
+
+  /**
+   * The Settings button: checks now and always reports the outcome in the Updates row.
+   * [checkForUpdatesQuietly] is the daily automatic version.
+   */
   private fun checkForUpdates() {
     updateStatus = "Checking…"
     newerRelease = null
@@ -417,6 +426,37 @@ class MainActivity : ComponentActivity() {
           release == null -> "No updates published yet. PenLab $appVersionName"
           dev.penlab.app.update.Updates.isNewer(release, appVersionName) -> "${release.tag} is available (you have $appVersionName)".also { newerRelease = release }
           else -> "Up to date: PenLab $appVersionName"
+        }
+      }
+    }.start()
+  }
+
+  /**
+   * The once-a-day check, run when PenLab comes to the front (so a tablet that sleeps on a desk is
+   * still checked). Quiet on purpose: no status text, no error when offline; only a newer release
+   * shows anything, as one message with an Install action. The network call runs on its own thread,
+   * so writing is never held up. A failed attempt is not counted, so the next resume tries again.
+   */
+  private fun checkForUpdatesQuietly() {
+    if (!viewSettings.autoUpdateCheck || autoCheckRunning) return
+    if (!dev.penlab.app.update.Updates.shouldAutoCheck(System.currentTimeMillis(), viewSettings.lastAutoUpdateCheckMs)) return
+    autoCheckRunning = true
+    Thread {
+      val result = runCatching { dev.penlab.app.update.Updates.fetchLatest() }
+      runOnUiThread {
+        autoCheckRunning = false
+        if (result.isFailure) return@runOnUiThread
+        viewSettings.lastAutoUpdateCheckMs = System.currentTimeMillis()
+        val release = result.getOrNull() ?: return@runOnUiThread
+        if (!dev.penlab.app.update.Updates.isNewer(release, appVersionName)) return@runOnUiThread
+        // Keep the Updates row in step (it then offers "Install the update"), unless it already knows this one.
+        if (newerRelease?.tag != release.tag) {
+          newerRelease = release
+          updateStatus = "${release.tag} is available (you have $appVersionName)"
+        }
+        if (dev.penlab.app.update.Updates.shouldAnnounce(release.tag, viewSettings.lastAnnouncedUpdateTag)) {
+          viewSettings.lastAnnouncedUpdateTag = release.tag
+          updateNotice = "PenLab ${release.version} is available"
         }
       }
     }.start()
@@ -659,6 +699,7 @@ class MainActivity : ComponentActivity() {
           val scope = rememberCoroutineScope()
           // Exports started from the library menu report here (the notebook screen has its own).
           LaunchedEffect(exportMessage) { showExportMessage(exportMessage, messages) { exportMessage = null } }
+          UpdateNoticeEffect(updateNotice, messages, onInstall = ::installUpdate, onShown = { updateNotice = null })
           val pickPdfs = rememberLauncherForActivityResult(ActivityResultContracts.OpenMultipleDocuments()) { uris ->
             importPdfs(uris, libraryFolder) { failures ->
               if (failures.isNotEmpty()) scope.launch { messages.showSnackbar(importFailureMessage(failures)) }
@@ -749,6 +790,9 @@ class MainActivity : ComponentActivity() {
             coverFile = { info, dark -> coverFileFor(info, dark) },
             sort = viewSettings.librarySort,
             onSortChange = viewSettings::setLibrarySort,
+            listView = viewSettings.libraryList,
+            onListViewChange = viewSettings::setLibraryList,
+            onOpenTrash = ::openTrash,
             onOpenSettings = { settingsOpen = true },
             showWelcome = welcomeAction == FirstLaunchAction.SHOW,
             onWelcomeClosed = {
@@ -819,6 +863,9 @@ class MainActivity : ComponentActivity() {
               onMediaControl = ::controlMedia,
               exportMessage = exportMessage,
               onExportMessageShown = { exportMessage = null },
+              updateNotice = updateNotice,
+              onInstallUpdate = ::installUpdate,
+              onUpdateNoticeShown = { updateNotice = null },
               onCancelPlugin = pluginCancelAction,
               onPageEdited = ::scheduleSave,
               search = current.search,
@@ -999,6 +1046,7 @@ class MainActivity : ComponentActivity() {
     Motion.refreshSystem(this)
     checkStorage()
     externalPlugins.rescan()
+    checkForUpdatesQuietly()
     // Back from "Install unknown apps": carry on with the APK that was waiting for it.
     val waiting = apkAwaitingPermission
     if (waiting != null && packageManager.canRequestPackageInstalls()) {
@@ -1983,7 +2031,7 @@ class MainActivity : ComponentActivity() {
     }, "penlab-covers").apply { priority = Thread.MIN_PRIORITY }.start()
   }
 
-  /** Autosave: one second after the last change, so a burst of writing is one save. */
+  /** Autosave: [AUTOSAVE_DELAY_MS] after the last change, so a burst of writing is one save. */
   private fun scheduleSave() {
     // Opening a notebook fires the same "changed" signal while the strokes go in; that is not an
     // edit, and saving it rewrote the whole file (10 MB, ~0.9 s for the major task) on every open.
@@ -2204,7 +2252,7 @@ private fun NoteScreen(
   pluginActions: (selectionEmpty: Boolean) -> List<PluginRegistry.Entry<PageAction>>,
   /** Plugin screens placed in the toolbar's More panel. */
   moreMenuActions: () -> List<PluginRegistry.Entry<PageAction>>,
-  /** Plugin screens with their own button in the top-right bar (Claude AI). */
+  /** Plugin screens with their own button in the top-right bar (e.g. an assistant plugin). */
   topBarActions: () -> List<PluginRegistry.Entry<PageAction>>,
   onPluginAction: (PluginRegistry.Entry<PageAction>) -> Unit,
   /** The media plugins (lecture recording) in use, and the live recording (null when none). */
@@ -2215,6 +2263,10 @@ private fun NoteScreen(
   onMediaControl: (String) -> Unit,
   exportMessage: String?,
   onExportMessageShown: () -> Unit,
+  /** "PenLab x is available" from the daily update check, with an Install action (see [UpdateNoticeEffect]). */
+  updateNotice: String?,
+  onInstallUpdate: () -> Unit,
+  onUpdateNoticeShown: () -> Unit,
   onCancelPlugin: (() -> Unit)? = null,
   onPageEdited: () -> Unit,
   search: HandwritingIndex?,
@@ -2430,6 +2482,7 @@ private fun NoteScreen(
   }
   val messages = remember { SnackbarHostState() }
   val scope = rememberCoroutineScope()
+  UpdateNoticeEffect(updateNotice, messages, onInstall = onInstallUpdate, onShown = onUpdateNoticeShown)
   LaunchedEffect(exportMessage) {
     showExportMessage(
       message = exportMessage,
@@ -3613,6 +3666,21 @@ private fun NoteScreen(
     ) { data ->
       if (chrome.messages) ToolbarMessage(data.visuals.message, data.visuals.actionLabel, onAction = data::performAction)
     }
+  }
+}
+
+/**
+ * Shows the daily update check's [notice] as a message with an Install action, once. Used by both the
+ * library and the notebook screen (only one is on screen at a time); when the screen changes before
+ * the message ran out, the notice is still pending and the next screen shows it.
+ */
+@Composable
+private fun UpdateNoticeEffect(notice: String?, messages: SnackbarHostState, onInstall: () -> Unit, onShown: () -> Unit) {
+  LaunchedEffect(notice) {
+    if (notice == null) return@LaunchedEffect
+    val result = messages.showSnackbar(notice, actionLabel = "Install", duration = SnackbarDuration.Long)
+    if (result == SnackbarResult.ActionPerformed) onInstall()
+    onShown()
   }
 }
 

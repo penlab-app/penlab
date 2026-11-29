@@ -5,7 +5,7 @@ package dev.penlab.app.ui
  * rules can be unit-tested.
  *
  * Present mode is for projecting the tablet: the projector mirrors the screen, so the students
- * see exactly what the teacher sees. While it is on, only the page and her ink are shown; the
+ * see exactly what the teacher sees. While it is on, only the page and the ink are shown; the
  * pencil corner button toggles the toolbar ([toolsPeeking]); it stays until tapped again or Present exits.
  */
 data class ScreenChrome(

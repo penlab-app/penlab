@@ -548,6 +548,14 @@ fun SettingsSheet(
               showChevron = true,
               onClick = onInstallUpdate ?: onCheckUpdates,
             )
+            Spacer(Modifier.height(PenLabSpacing.xs))
+            PenLabSwitchRow(
+              label = "Check for updates automatically",
+              subtitle = "About once a day PenLab looks for a newer version and tells you. Nothing personal is sent.",
+              checked = viewSettings.autoUpdateCheck,
+              onCheckedChange = viewSettings::setAutoUpdateCheckEnabled,
+              horizontalPadding = 0.dp,
+            )
           }
 
           // ---- Help & feedback ----

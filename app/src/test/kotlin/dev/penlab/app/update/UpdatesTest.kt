@@ -48,4 +48,31 @@ class UpdatesTest {
     assertNull(Updates.parseLatest("""{"tag_name":"v0.1.0","assets":[]}"""))
     assertNull(Updates.parseLatest("not json"))
   }
+
+  private val hour = 60L * 60 * 1000
+
+  @Test
+  fun `automatic check runs when never checked or long enough ago`() {
+    assertTrue(Updates.shouldAutoCheck(nowMs = 1_000 * hour, lastMs = 0))
+    assertTrue(Updates.shouldAutoCheck(nowMs = 1_000 * hour, lastMs = 1_000 * hour - 20 * hour))
+    assertTrue(Updates.shouldAutoCheck(nowMs = 1_000 * hour, lastMs = 1_000 * hour - 48 * hour))
+  }
+
+  @Test
+  fun `automatic check waits when the last one was recent`() {
+    assertFalse(Updates.shouldAutoCheck(nowMs = 1_000 * hour, lastMs = 1_000 * hour))
+    assertFalse(Updates.shouldAutoCheck(nowMs = 1_000 * hour, lastMs = 1_000 * hour - 19 * hour))
+  }
+
+  @Test
+  fun `automatic check runs when the clock went backwards`() {
+    assertTrue(Updates.shouldAutoCheck(nowMs = 500 * hour, lastMs = 1_000 * hour))
+  }
+
+  @Test
+  fun `a release is announced once`() {
+    assertTrue(Updates.shouldAnnounce("v0.1.2", null))
+    assertTrue(Updates.shouldAnnounce("v0.1.3", "v0.1.2"))
+    assertFalse(Updates.shouldAnnounce("v0.1.2", "v0.1.2"))
+  }
 }

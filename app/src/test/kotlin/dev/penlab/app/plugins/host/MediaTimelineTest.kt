@@ -8,7 +8,7 @@ import org.junit.Test
 
 /** The packing of a stroke's mark and the recording's clock with pauses left out (the pen-up stamp's arithmetic). */
 class MediaTimelineTest {
-  // ---- mark packing (Graphite's AudioMark, unchanged on disk) ----
+  // ---- mark packing (the original AudioMark, unchanged on disk) ----
 
   @Test
   fun markPacksRecordingHighAndPositionLow() {

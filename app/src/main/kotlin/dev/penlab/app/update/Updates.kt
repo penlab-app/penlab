@@ -56,6 +56,22 @@ object Updates {
     }
   }
 
+  /**
+   * How long to wait between automatic checks. A bit under a day, so an app opened at the same time
+   * each morning checks every day instead of drifting to every other day.
+   */
+  const val AUTO_CHECK_INTERVAL_MS = 20L * 60 * 60 * 1000
+
+  /**
+   * Whether it is time for the automatic check: never checked ([lastMs] of 0), long enough ago, or the
+   * clock went backwards (a [lastMs] in the future would otherwise block checking until it catches up).
+   */
+  fun shouldAutoCheck(nowMs: Long, lastMs: Long, intervalMs: Long = AUTO_CHECK_INTERVAL_MS): Boolean =
+    lastMs <= 0L || nowMs < lastMs || nowMs - lastMs >= intervalMs
+
+  /** Whether to tell the user about [tag]: each release is announced once, not at every daily check. */
+  fun shouldAnnounce(tag: String, lastAnnouncedTag: String?): Boolean = tag != lastAnnouncedTag
+
   /** Whether [release] is newer than the installed [installedVersion] (the app's versionName). */
   fun isNewer(release: Release, installedVersion: String): Boolean = compareVersions(release.version, installedVersion) > 0
 

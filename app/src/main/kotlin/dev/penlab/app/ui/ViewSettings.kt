@@ -73,6 +73,17 @@ class ViewSettings(context: Context) {
     prefs.edit().putString(KEY_LIBRARY_SORT, sort.name).apply()
   }
 
+  /** The library as cards (false) or as a list of rows (true); one choice for the whole library. */
+  private var _libraryList by mutableStateOf(prefs.getBoolean(KEY_LIBRARY_LIST, false))
+
+  val libraryList: Boolean
+    get() = _libraryList
+
+  fun setLibraryList(list: Boolean) {
+    _libraryList = list
+    prefs.edit().putBoolean(KEY_LIBRARY_LIST, list).apply()
+  }
+
   private var _pressureSensitivity by mutableStateOf(pressureSensitivityFromStorage(prefs.getString(KEY_PRESSURE_SENSITIVITY, null)))
 
   val pressureSensitivity: PressureSensitivity
@@ -101,6 +112,27 @@ class ViewSettings(context: Context) {
     _eraserVelocityScaling = enabled
     prefs.edit().putBoolean(KEY_ERASER_VELOCITY_SCALING, enabled).apply()
   }
+
+  /** "Check for updates automatically" (on by default): PenLab looks for a newer release about once a day. */
+  var autoUpdateCheck by mutableStateOf(prefs.getBoolean(KEY_AUTO_UPDATE_CHECK, true))
+    private set
+
+  fun setAutoUpdateCheckEnabled(enabled: Boolean) {
+    autoUpdateCheck = enabled
+    prefs.edit().putBoolean(KEY_AUTO_UPDATE_CHECK, enabled).apply()
+    // Switching it on means "look now", not "in up to 20 hours": the next time PenLab comes to the front it checks.
+    if (enabled) lastAutoUpdateCheckMs = 0L
+  }
+
+  /** When the last automatic check got an answer from GitHub (epoch ms; 0 = never). */
+  var lastAutoUpdateCheckMs: Long
+    get() = prefs.getLong(KEY_LAST_UPDATE_CHECK, 0L)
+    set(value) = prefs.edit().putLong(KEY_LAST_UPDATE_CHECK, value).apply()
+
+  /** The release tag the user was last told about, so one release is announced only once. */
+  var lastAnnouncedUpdateTag: String?
+    get() = prefs.getString(KEY_ANNOUNCED_UPDATE_TAG, null)
+    set(value) = prefs.edit().putString(KEY_ANNOUNCED_UPDATE_TAG, value).apply()
 
   /** Call for every touch or hover event: remembers the first time a pen shows up. */
   fun noteMotionEvent(event: MotionEvent) {
@@ -156,7 +188,11 @@ class ViewSettings(context: Context) {
     const val KEY_SHAPE_SNAPPING = "shape_snapping"
     const val KEY_PRESSURE_SENSITIVITY = "pressure_sensitivity"
     const val KEY_LIBRARY_SORT = "library_sort"
+    const val KEY_LIBRARY_LIST = "library_list"
     const val KEY_ERASER_VELOCITY_SCALING = "eraser_velocity_scaling"
+    const val KEY_AUTO_UPDATE_CHECK = "auto_update_check"
+    const val KEY_LAST_UPDATE_CHECK = "last_update_check_ms"
+    const val KEY_ANNOUNCED_UPDATE_TAG = "announced_update_tag"
   }
 }
 

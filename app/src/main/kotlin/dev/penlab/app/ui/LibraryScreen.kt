@@ -9,6 +9,12 @@ import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
+import dev.penlab.app.ui.theme.PenLabTextStyles
+import androidx.compose.ui.unit.Dp
+import androidx.compose.ui.unit.dp
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.FlowRow
@@ -134,6 +140,11 @@ fun LibraryScreen(
   /** How notebooks are ordered (Sort button beside the folder trail); folders keep their own order. */
   sort: LibrarySort = DEFAULT_LIBRARY_SORT,
   onSortChange: (LibrarySort) -> Unit = {},
+  /** Notebooks as rows (true) or cards (false): the Grid / List switch beside Sort. */
+  listView: Boolean = false,
+  onListViewChange: (Boolean) -> Unit = {},
+  /** Opens the trash (the sidebar's Trash row); null hides the row. */
+  onOpenTrash: (() -> Unit)? = null,
 ) {
   var creating by remember { mutableStateOf(false) }
   var creatingFolder by remember { mutableStateOf(false) }
@@ -149,6 +160,8 @@ fun LibraryScreen(
     folders.filter { it.substringBeforeLast("/", "") == current && it != current }
   }
   val here = remember(notebooks, current, sort) { sortNotebooks(notebooks.filter { it.folder == current }, sort) }
+  // Courses (a term folder opens up into its courses): the sidebar rows and the list's groups.
+  val courses = remember(folders, notebooks) { courseEntries(folders, notebooks) }
   // Notebooks whose title matches come first, above the handwriting matches.
   val titleHits = remember(searchQuery, notebooks) { titleMatches(searchQuery, notebooks) }
 
@@ -169,8 +182,29 @@ fun LibraryScreen(
         // the screen's primary, so this one steps back to the tonal style of its neighbours.
         newNotebookIsPrimary = !(searchQuery.isBlank() && subfolders.isEmpty() && here.isEmpty()),
       )
+      // Landscape tablet: the courses sit in a sidebar (one tap to any course); narrower screens keep
+      // the folder trail alone, so the notebooks get the width.
+      BoxWithConstraints(Modifier.fillMaxSize()) {
+      val sidebar = maxWidth >= SIDEBAR_MIN_WIDTH
+      Row(Modifier.fillMaxSize()) {
+      if (sidebar) {
+        LibrarySidebar(
+          courses = courses,
+          allSelected = current.isEmpty(),
+          selected = selectedCourse(courses, current),
+          folderColors = folderColors,
+          onAll = { onFolderChange("") },
+          onCourse = onFolderChange,
+          onNewFolder = { creatingFolder = true },
+          onOpenTrash = onOpenTrash,
+        )
+      }
+      Column(Modifier.weight(1f).fillMaxHeight()) {
       Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
         FolderTrail(current, folderColors, onGo = onFolderChange, modifier = Modifier.weight(1f))
+        if (searchQuery.isBlank() && (here.isNotEmpty() || subfolders.isNotEmpty() || current.isEmpty() && notebooks.isNotEmpty())) {
+          ViewSwitch(listView, onListViewChange)
+        }
         // Not while searching (results have their own order) and not for a library with nothing to put in order.
         if (searchQuery.isBlank() && showSortControl(notebooks.size)) {
           SortButton(sort, onSortChange)
@@ -187,6 +221,29 @@ fun LibraryScreen(
           if (current.isEmpty()) EmptyLibraryState(onNewNotebook = { creating = true }, onImportPdf = onImportPdf)
           else EmptyFolderState(current.substringAfterLast("/"), onNewNotebook = { creating = true }, onImportPdf = onImportPdf)
         }
+      } else if (listView) {
+        LibraryList(
+          notebooks = notebooks,
+          courses = courses,
+          current = current,
+          subfolders = subfolders,
+          darkPage = darkPage,
+          sort = sort,
+          folderColors = folderColors,
+          coverFile = coverFile,
+          onOpen = onOpen,
+          onFolderChange = onFolderChange,
+          onRename = { renaming = it },
+          onMove = { moving = it },
+          onDelete = onDelete,
+          onExport = onExport,
+          onShare = onShare,
+          onTurn = onTurn,
+          onRenameFolder = { renamingFolder = it },
+          onMoveFolder = { movingFolder = it },
+          onColorFolder = { colouringFolder = it },
+          onDeleteFolder = onDeleteFolder,
+        )
       } else {
         LibraryGrid(
           notebooks = notebooks,
@@ -211,6 +268,9 @@ fun LibraryScreen(
           onColorFolder = { colouringFolder = it },
           onDeleteFolder = onDeleteFolder,
         )
+      }
+      }
+      }
       }
     }
 
@@ -454,6 +514,240 @@ private fun FolderTrail(current: String, folderColors: Map<String, Int>, onGo: (
  * "Sort: Recent" with a chevron; opens a menu of the three orders ([LibrarySort]) with a check on
  * the current one. Quiet text button, so it does not compete with the header's New notebook pill.
  */
+/** Below this width the sidebar is hidden (portrait tablet, phone). */
+private val SIDEBAR_MIN_WIDTH = 900.dp
+private val SIDEBAR_WIDTH = 264.dp
+
+/**
+ * The library sidebar: All notebooks, every course with its colour and count (a term's courses
+ * under the term's name), Trash, and New folder. The row you are in is marked.
+ */
+@Composable
+private fun LibrarySidebar(
+  courses: List<CourseEntry>,
+  allSelected: Boolean,
+  selected: String?,
+  folderColors: Map<String, Int>,
+  onAll: () -> Unit,
+  onCourse: (String) -> Unit,
+  onNewFolder: () -> Unit,
+  onOpenTrash: (() -> Unit)?,
+) {
+  val scheme = MaterialTheme.colorScheme
+  Column(
+    Modifier
+      .width(SIDEBAR_WIDTH)
+      .fillMaxHeight()
+      .padding(start = PenLabLayout.libraryGutter, end = PenLabSpacing.sm, bottom = PenLabSpacing.lg)
+      .verticalScroll(rememberScrollState()),
+    verticalArrangement = Arrangement.spacedBy(2.dp),
+  ) {
+    SidebarRow("All notebooks", allSelected, onAll, leading = {
+      Icon(PenLabIcons.AllNotebooks, contentDescription = null, tint = if (allSelected) scheme.primary else scheme.onSurfaceVariant, modifier = Modifier.size(PenLabLayout.iconMedium))
+    })
+    if (courses.isNotEmpty()) {
+      Text(
+        COURSES_HEADING,
+        color = scheme.onSurfaceVariant,
+        style = MaterialTheme.typography.labelMedium,
+        modifier = Modifier.padding(start = PenLabSpacing.md, top = PenLabSpacing.lg, bottom = PenLabSpacing.xs),
+      )
+    }
+    var shownTerm: String? = null
+    for (course in courses) {
+      // A term gets a small heading once, above its courses; they sit a little in from the edge so a
+      // top-level course that sorts after a term is not mistaken for one of its courses.
+      if (course.term != shownTerm) {
+        shownTerm = course.term
+        if (shownTerm != null) {
+          Text(
+            shownTerm.replace("/", " › "),
+            color = scheme.onSurfaceVariant,
+            style = MaterialTheme.typography.labelMedium,
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis,
+            modifier = Modifier.padding(start = PenLabSpacing.lg, top = PenLabSpacing.md, bottom = PenLabSpacing.xs),
+          )
+        }
+      }
+      SidebarRow(course.name, course.path == selected, { onCourse(course.path) }, trailing = course.count.toString(), indent = if (course.term != null) PenLabSpacing.sm else 0.dp, leading = {
+        Box(Modifier.size(PenLabLayout.dotLarge).background(folderColor(course.path, folderColors)?.let { Color(it) } ?: scheme.onSurfaceVariant, CircleShape))
+      })
+    }
+    Spacer(Modifier.height(PenLabSpacing.md))
+    if (onOpenTrash != null) {
+      SidebarRow("Trash", false, onOpenTrash, leading = {
+        Icon(PenLabIcons.Delete, contentDescription = null, tint = scheme.onSurfaceVariant, modifier = Modifier.size(PenLabLayout.iconMedium))
+      })
+    }
+    SidebarRow("New folder", false, onNewFolder, leading = {
+      Icon(PenLabIcons.FolderPlus, contentDescription = null, tint = scheme.onSurfaceVariant, modifier = Modifier.size(PenLabLayout.iconMedium))
+    })
+  }
+}
+
+@Composable
+private fun SidebarRow(label: String, selected: Boolean, onClick: () -> Unit, trailing: String? = null, indent: Dp = 0.dp, leading: @Composable () -> Unit) {
+  val scheme = MaterialTheme.colorScheme
+  Row(
+    Modifier
+      .padding(start = indent)
+      .fillMaxWidth()
+      .heightIn(min = PenLabSpacing.touchTarget)
+      .clip(PenLabShapes.small)
+      .background(if (selected) PenLabComponentTokens.chipSelectedBg else Color.Transparent)
+      .clickable(role = Role.Button, onClick = onClick)
+      .semantics { this.selected = selected }
+      .padding(horizontal = PenLabSpacing.md),
+    verticalAlignment = Alignment.CenterVertically,
+  ) {
+    Box(Modifier.size(PenLabLayout.iconMedium), contentAlignment = Alignment.Center) { leading() }
+    Spacer(Modifier.width(PenLabSpacing.md))
+    Text(
+      label,
+      color = if (selected) PenLabComponentTokens.chipSelectedContent else scheme.onSurface,
+      style = MaterialTheme.typography.labelLarge,
+      maxLines = 1,
+      overflow = TextOverflow.Ellipsis,
+      modifier = Modifier.weight(1f),
+    )
+    if (trailing != null) {
+      Spacer(Modifier.width(PenLabSpacing.sm))
+      Text(trailing, color = scheme.onSurfaceVariant, style = PenLabTextStyles.tabularMedium, maxLines = 1)
+    }
+  }
+}
+
+/** Grid / List: how the notebooks are shown. Two icon buttons, the chosen one filled. */
+@Composable
+private fun ViewSwitch(listView: Boolean, onChange: (Boolean) -> Unit) {
+  val scheme = MaterialTheme.colorScheme
+  Row(
+    Modifier.padding(end = PenLabSpacing.sm).clip(PenLabShapes.pill).background(PenLabComponentTokens.chipIdleBg).padding(3.dp),
+    horizontalArrangement = Arrangement.spacedBy(2.dp),
+  ) {
+    for ((isList, icon, label) in listOf(Triple(false, PenLabIcons.GridView, "Grid view"), Triple(true, PenLabIcons.ListView, "List view"))) {
+      val on = isList == listView
+      Box(
+        Modifier
+          .size(width = 52.dp, height = 42.dp)
+          .clip(PenLabShapes.pill)
+          .background(if (on) scheme.surface else Color.Transparent)
+          .clickable(role = Role.RadioButton) { onChange(isList) }
+          .semantics { contentDescription = label; selected = on },
+        contentAlignment = Alignment.Center,
+      ) {
+        Icon(icon, contentDescription = null, tint = if (on) scheme.primary else scheme.onSurfaceVariant, modifier = Modifier.size(PenLabLayout.iconMedium))
+      }
+    }
+  }
+}
+
+/**
+ * The list view: sub-folders as rows, then the notebooks as rows. At the top level every notebook
+ * is listed, grouped under its course (see [listGroups]); inside a folder, only that folder's.
+ */
+@Composable
+private fun LibraryList(
+  notebooks: List<NotebookInfo>,
+  courses: List<CourseEntry>,
+  current: String,
+  subfolders: List<String>,
+  darkPage: Boolean,
+  sort: LibrarySort,
+  folderColors: Map<String, Int>,
+  coverFile: (NotebookInfo, Boolean) -> java.io.File,
+  onOpen: (NotebookInfo) -> Unit,
+  onFolderChange: (String) -> Unit,
+  onRename: (NotebookInfo) -> Unit,
+  onMove: (NotebookInfo) -> Unit,
+  onDelete: (NotebookInfo) -> Unit,
+  onExport: (NotebookInfo) -> Unit,
+  onShare: (NotebookInfo) -> Unit,
+  onTurn: (NotebookInfo) -> Unit,
+  onRenameFolder: (String) -> Unit,
+  onMoveFolder: (String) -> Unit,
+  onColorFolder: (String) -> Unit,
+  onDeleteFolder: (String) -> Unit,
+) {
+  val scheme = MaterialTheme.colorScheme
+  val groups = remember(notebooks, courses, current, sort) { listGroups(notebooks, courses, current, sort) }
+  val list = androidx.compose.foundation.lazy.rememberLazyListState()
+  var shownSort by remember { mutableStateOf(sort) }
+  LaunchedEffect(sort) {
+    if (sort != shownSort) {
+      shownSort = sort
+      list.scrollToItem(0)
+    }
+  }
+  androidx.compose.foundation.lazy.LazyColumn(
+    state = list,
+    contentPadding = PaddingValues(start = PenLabLayout.libraryGutter, end = PenLabLayout.libraryGutter, top = PenLabSpacing.sm, bottom = PenLabSpacing.xxl),
+    verticalArrangement = Arrangement.spacedBy(2.dp),
+  ) {
+    // Inside a folder its sub-folders come first; at the top level the courses are the groups below.
+    if (current.isNotEmpty()) {
+      items(subfolders.size, key = { "folder:" + subfolders[it] }) { i ->
+        val folder = subfolders[i]
+        FolderListRow(
+          name = folder.substringAfterLast("/"),
+          count = notebooks.count { it.folder == folder || it.folder.startsWith("$folder/") },
+          color = folderColor(folder, folderColors),
+          onOpen = { onFolderChange(folder) },
+          onRename = { onRenameFolder(folder) },
+          onMove = { onMoveFolder(folder) },
+          onColor = { onColorFolder(folder) },
+          onDelete = { onDeleteFolder(folder) },
+        )
+      }
+    }
+    for ((group, members) in groups) {
+      if (members.isEmpty()) continue
+      if (current.isEmpty()) {
+        item(key = "group:" + (group ?: "")) {
+          Row(
+            Modifier.fillMaxWidth().padding(top = PenLabSpacing.lg, bottom = PenLabSpacing.xs, start = PenLabSpacing.sm),
+            verticalAlignment = Alignment.CenterVertically,
+          ) {
+            // The key is the course's path: its name is the header, its term (if any) follows, muted.
+            if (group != null) {
+              Box(Modifier.size(PenLabLayout.dot).background(folderColor(group, folderColors)?.let { Color(it) } ?: scheme.onSurfaceVariant, CircleShape))
+              Spacer(Modifier.width(PenLabSpacing.sm))
+            }
+            Text(group?.substringAfterLast("/") ?: "Not in a folder", color = scheme.onSurface, style = MaterialTheme.typography.titleSmall)
+            val term = group?.substringBeforeLast("/", "")?.ifEmpty { null }
+            if (term != null) {
+              Spacer(Modifier.width(PenLabSpacing.sm))
+              Text(term.replace("/", " › "), color = scheme.onSurfaceVariant, style = MaterialTheme.typography.bodyMedium, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f, fill = false))
+            }
+            Spacer(Modifier.width(PenLabSpacing.sm))
+            Text(notebooksLabel(members.size), color = scheme.onSurfaceVariant, style = PenLabTextStyles.tabularMedium)
+          }
+        }
+      }
+      items(members.size, key = { "nb:" + members[it].id }) { i ->
+        val notebook = members[i]
+        // The place is the folder inside the course ("Tutorials"), nothing for a notebook directly in it.
+        val place = notebook.folder.removePrefix(group ?: current).trimStart('/').ifEmpty { null }?.replace("/", " › ")
+        NotebookListRow(
+          notebook = notebook,
+          darkPage = darkPage,
+          coverFile = coverFile,
+          place = place,
+          accent = folderColor(notebook.folder, folderColors),
+          onOpen = { onOpen(notebook) },
+          onRename = { onRename(notebook) },
+          onMove = { onMove(notebook) },
+          onDelete = { onDelete(notebook) },
+          onExport = { onExport(notebook) },
+          onShare = { onShare(notebook) },
+          onTurn = { onTurn(notebook) },
+        )
+      }
+    }
+  }
+}
+
 @Composable
 private fun SortButton(sort: LibrarySort, onChange: (LibrarySort) -> Unit) {
   var open by remember { mutableStateOf(false) }
@@ -514,15 +808,8 @@ private fun LibraryGrid(
   onDeleteFolder: (String) -> Unit,
 ) {
   val recent = remember(notebooks, current) { continueNotebooks(notebooks, current) }
-  // A term folder (only folders inside, and those have folders of their own, e.g.
-  // Fall 2026 › Mechanics of Materials › Lectures) opens up into its courses.
-  fun shelvesOf(folder: String): List<String> {
-    val kids = folders.filter { it.substringBeforeLast("/", "") == folder }
-    val direct = notebooks.any { it.folder == folder }
-    val isTerm = !direct && kids.isNotEmpty() && kids.all { k -> folders.any { it.substringBeforeLast("/", "") == k } }
-    return if (isTerm) kids.flatMap(::shelvesOf) else listOf(folder)
-  }
-  val shelves = remember(subfolders, folders, notebooks, current) { if (current.isEmpty()) subfolders.flatMap(::shelvesOf) else emptyList() }
+  // A term folder opens up into its courses (see courseFolders).
+  val shelves = remember(folders, notebooks, current) { if (current.isEmpty()) courseFolders(folders, notebooks) else emptyList() }
   // Section headings only when there is more than one section to tell apart, and never one that
   // repeats the page title (see sectionHeadings).
   val headings = sectionHeadings(recent.isNotEmpty(), subfolders.isNotEmpty(), here.isNotEmpty(), current)

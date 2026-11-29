@@ -477,7 +477,7 @@ fun PageConfigChromePill(
     contentPadding = PaddingValues(horizontal = PenLabSpacing.xs),
     horizontalArrangement = Arrangement.spacedBy(0.dp),
   ) {
-    // Plugin buttons first (e.g. Claude AI): one tap from the page instead of a menu.
+    // Plugin buttons first (e.g. an assistant plugin): one tap from the page instead of a menu.
     for (b in pluginButtons) {
       ChromePillIconButton(icon = IdeaIcon, bitmap = b.icon, contentDescription = b.label, onClick = b.onClick)
     }

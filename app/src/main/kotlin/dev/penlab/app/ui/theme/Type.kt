@@ -130,7 +130,7 @@ private val PenLabTypographyRaw =
 /**
  * Every style centres its glyphs in the line box, as Material's own defaults do. The label styles
  * above are built from scratch and had no line-height style, so a number in a 48 dp chip sat
- * high with an empty band under it (Akram, 28 Nov: "a chin to each number").
+ * high with an empty band under it (QA 28 Nov: "a chin to each number").
  */
 private val Centered = LineHeightStyle(alignment = LineHeightStyle.Alignment.Center, trim = LineHeightStyle.Trim.None)
 

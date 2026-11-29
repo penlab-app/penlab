@@ -108,3 +108,84 @@ private fun compareNumbers(a: String, b: String): Int {
 }
 
 private fun asciiDigits(text: String): String = text.map { '0' + Character.digit(it, 10) }.joinToString("")
+
+/**
+ * The folders that count as courses: each top-level folder, except that a "term" folder opens up
+ * into its children, recursively. A term is a folder with no notebooks directly in it, with
+ * sub-folders, every one of which has sub-folders of its own (Fall 2026 > Mechanics > Lectures).
+ * A folder with notebooks directly in it, or one whose sub-folders are leaves (CP > Week 1), is a
+ * course itself. Order: the order of [folders], children in place of their term. The grid's course
+ * shelves and the sidebar and list share this one rule.
+ */
+fun courseFolders(folders: List<String>, notebooks: List<NotebookInfo>): List<String> {
+  fun childrenOf(folder: String) = folders.filter { it.substringBeforeLast("/", "") == folder }
+  fun shelvesOf(folder: String): List<String> {
+    val kids = childrenOf(folder)
+    val direct = notebooks.any { it.folder == folder }
+    val isTerm = !direct && kids.isNotEmpty() && kids.all { k -> childrenOf(k).isNotEmpty() }
+    return if (isTerm) kids.flatMap(::shelvesOf) else listOf(folder)
+  }
+  return folders.filter { it.isNotEmpty() && '/' !in it }.flatMap(::shelvesOf)
+}
+
+/**
+ * A course in the library sidebar and list: its full [path], its [name] (last segment), the [term]
+ * folder it sits in (its parent path, null for a top-level course) and how many notebooks it holds,
+ * sub-folders included.
+ */
+data class CourseEntry(val path: String, val name: String, val term: String?, val count: Int)
+
+/**
+ * One entry per course folder (see [courseFolders]), A to Z by the top-level name, each term's
+ * courses A to Z inside it. Comparing whole paths segment by segment gives exactly that, so a
+ * term's courses stay together.
+ */
+fun courseEntries(folders: List<String>, notebooks: List<NotebookInfo>, locale: Locale = Locale.getDefault()): List<CourseEntry> {
+  val byName = naturalComparator(locale)
+  val byPath = Comparator<String> { a, b ->
+    val left = a.split("/")
+    val right = b.split("/")
+    for (i in 0 until minOf(left.size, right.size)) {
+      val c = byName.compare(left[i], right[i])
+      if (c != 0) return@Comparator c
+    }
+    left.size - right.size
+  }
+  return courseFolders(folders, notebooks).distinct().sortedWith(byPath).map { path ->
+    CourseEntry(
+      path = path,
+      name = path.substringAfterLast("/"),
+      term = path.substringBeforeLast("/", "").ifEmpty { null },
+      count = notebooks.count { it.folder == path || it.folder.startsWith("$path/") },
+    )
+  }
+}
+
+/** The path of the course that holds [folder]: the longest course path equal to it or above it, or null. */
+fun courseOf(courses: List<CourseEntry>, folder: String): String? =
+  courses.filter { folder == it.path || folder.startsWith(it.path + "/") }.maxByOrNull { it.path.length }?.path
+
+/** The sidebar row that is "here": the course [current] is in or below, or null at the top level or in a folder that is no course (a term). */
+fun selectedCourse(courses: List<CourseEntry>, current: String): String? = courseOf(courses, current)
+
+/**
+ * The list view's groups. At the top level every notebook is shown, grouped under its course
+ * (the key is the course's path, in the order of [courses]); a notebook in a folder that is no
+ * course is grouped under its top-level folder after them, and one in no folder last under null.
+ * Inside a folder, only its own notebooks, as one group. Each group is in [sort] order.
+ */
+fun listGroups(
+  notebooks: List<NotebookInfo>,
+  courses: List<CourseEntry>,
+  current: String,
+  sort: LibrarySort,
+  locale: Locale = Locale.getDefault(),
+): List<Pair<String?, List<NotebookInfo>>> {
+  if (current.isNotEmpty()) return listOf(null to sortNotebooks(notebooks.filter { it.folder == current }, sort, locale))
+  val grouped = notebooks.groupBy { courseOf(courses, it.folder) ?: it.folder.substringBefore("/").ifEmpty { null } }
+  val known = courses.map { it.path }.filter { it in grouped }
+  val byName = naturalComparator(locale)
+  val strays = grouped.keys.filterNotNull().filter { it !in known }.sortedWith { a, b -> byName.compare(a, b) }
+  val keys: List<String?> = known + strays + (if (null in grouped) listOf(null) else emptyList())
+  return keys.map { key -> key to sortNotebooks(grouped.getValue(key), sort, locale) }
+}

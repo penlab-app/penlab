@@ -133,4 +133,89 @@ class LibrarySortTest {
     assertFalse(showSortControl(1))
     assertTrue(showSortControl(2))
   }
+
+  private fun inFolder(id: String, folder: String, modified: Long = 0) = nb(id, modified = modified).copy(folder = folder)
+
+  private val termFolders = listOf(
+    "CP",
+    "Fall 2026",
+    "Fall 2026/Mechanics of Materials",
+    "Fall 2026/Mechanics of Materials/Tutorials",
+    "Fall 2026/Mechanics of Materials/Lectures",
+    "Fall 2026/Struct and Prop of Materials",
+    "Fall 2026/Struct and Prop of Materials/Lectures",
+  )
+  private val termNotebooks = listOf(
+    inFolder("t1", "Fall 2026/Mechanics of Materials/Tutorials", 1),
+    inFolder("l1", "Fall 2026/Mechanics of Materials/Lectures", 2),
+    inFolder("s1", "Fall 2026/Struct and Prop of Materials/Lectures", 3),
+    inFolder("cp1", "CP", 4),
+    nb("loose", modified = 5),
+  )
+
+  @Test
+  fun aTermFolderOpensUpIntoItsCourses() {
+    assertEquals(
+      listOf("CP", "Fall 2026/Mechanics of Materials", "Fall 2026/Struct and Prop of Materials"),
+      courseFolders(termFolders, termNotebooks),
+    )
+  }
+
+  @Test
+  fun aFolderWithNotebooksDirectlyInItIsACourseNotATerm() {
+    val folders = listOf("Fall 2026", "Fall 2026/Mechanics", "Fall 2026/Mechanics/Lectures")
+    assertEquals(listOf("Fall 2026/Mechanics"), courseFolders(folders, emptyList()))
+    assertEquals(listOf("Fall 2026"), courseFolders(folders, listOf(inFolder("x", "Fall 2026"))))
+  }
+
+  @Test
+  fun aFolderWhoseSubFoldersAreLeavesIsACourse() {
+    // CP > Week 1 has no folders of its own, so CP is not a term.
+    assertEquals(listOf("CP"), courseFolders(listOf("CP", "CP/Week 1", "CP/Week 2"), emptyList()))
+  }
+
+  @Test
+  fun theSidebarListsEachCourseUnderItsTermAToZWithEverythingBelowItCounted() {
+    val courses = courseEntries(termFolders + "Empty", termNotebooks, Locale.ENGLISH)
+    assertEquals(listOf("CP", "Empty", "Mechanics of Materials", "Struct and Prop of Materials"), courses.map { it.name })
+    assertEquals(listOf(null, null, "Fall 2026", "Fall 2026"), courses.map { it.term })
+    assertEquals(listOf("CP", "Empty", "Fall 2026/Mechanics of Materials", "Fall 2026/Struct and Prop of Materials"), courses.map { it.path })
+    assertEquals(listOf(1, 0, 2, 1), courses.map { it.count })
+  }
+
+  @Test
+  fun aTermsCoursesStayTogetherAndAreAToZInsideIt() {
+    val folders = listOf("Zoology", "Spring", "Spring/B", "Spring/B/x", "Spring/A", "Spring/A/x", "Algebra")
+    assertEquals(listOf("Algebra", "Spring/A", "Spring/B", "Zoology"), courseEntries(folders, emptyList(), Locale.ENGLISH).map { it.path })
+  }
+
+  @Test
+  fun theSelectedCourseIsTheOneHoldingWhereYouAre() {
+    val courses = courseEntries(termFolders, termNotebooks, Locale.ENGLISH)
+    assertEquals(null, selectedCourse(courses, ""))
+    assertEquals("CP", selectedCourse(courses, "CP"))
+    assertEquals("Fall 2026/Mechanics of Materials", selectedCourse(courses, "Fall 2026/Mechanics of Materials/Tutorials"))
+    // The term itself is no course, and a name that only starts the same is not inside one.
+    assertEquals(null, selectedCourse(courses, "Fall 2026"))
+    assertEquals(null, selectedCourse(courses, "CP2"))
+  }
+
+  @Test
+  fun theListGroupsByCourseAtTheTopAndShowsOneFolderInside() {
+    val courses = courseEntries(termFolders, termNotebooks, Locale.ENGLISH)
+    val top = listGroups(termNotebooks, courses, "", LibrarySort.RECENT, Locale.ENGLISH)
+    assertEquals(listOf("CP", "Fall 2026/Mechanics of Materials", "Fall 2026/Struct and Prop of Materials", null), top.map { it.first })
+    assertEquals(listOf("l1", "t1"), ids(top[1].second)) // newest first, sub-folders included
+    val inside = listGroups(termNotebooks, courses, "Fall 2026/Mechanics of Materials", LibrarySort.RECENT, Locale.ENGLISH)
+    assertEquals(listOf<String?>(null), inside.map { it.first })
+    assertEquals(emptyList<String>(), ids(inside.single().second)) // only the folder's own notebooks
+  }
+
+  @Test
+  fun aNotebookInAFolderThatIsNoCourseIsGroupedUnderItsTopFolder() {
+    val courses = courseEntries(listOf("A"), emptyList(), Locale.ENGLISH)
+    val groups = listGroups(listOf(inFolder("a", "A"), inFolder("g", "Ghost/Sub")), courses, "", LibrarySort.RECENT, Locale.ENGLISH)
+    assertEquals(listOf<String?>("A", "Ghost"), groups.map { it.first })
+  }
+
 }

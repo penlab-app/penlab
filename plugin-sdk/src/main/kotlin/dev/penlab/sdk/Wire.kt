@@ -68,7 +68,7 @@ class SourceInfo(val displayName: String, val mimeType: String, val suggestedTit
  * [ref] and [positionMs] are a seek's target (the recording's reference as the plugin gave it, and milliseconds into it), and
  * [recordingIndex] is the recording's index in the notebook's list (the one a stroke's mark holds; -1 if unknown): a plugin
  * reports it back in `playbackPosition` so the glow follows even for a recording whose reference it does not recognise
- * (a notebook migrated from Graphite). A `media:command` request also carries the open notebook in `page` (its `notebookId`).
+ * (a notebook migrated from the older format). A `media:command` request also carries the open notebook in `page` (its `notebookId`).
  */
 class MediaRequest(val command: String? = null, val ref: String? = null, val positionMs: Long = 0L, val recordingIndex: Int = -1)
 

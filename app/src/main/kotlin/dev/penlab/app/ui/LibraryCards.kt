@@ -325,11 +325,11 @@ internal fun NotebookListRow(
         )
       }
     }
-    Row(Modifier.weight(1.6f).padding(start = PenLabSpacing.md), verticalAlignment = Alignment.CenterVertically) {
+    Row(Modifier.weight(1.6f).padding(start = PenLabSpacing.md, end = PenLabSpacing.md), verticalAlignment = Alignment.CenterVertically) {
       if (place != null) {
         Box(Modifier.size(PenLabLayout.dot).background(accent?.let { Color(it) } ?: scheme.onSurfaceVariant, CircleShape))
         Spacer(Modifier.width(PenLabSpacing.sm))
-        Text(place, color = scheme.onSurfaceVariant, style = MaterialTheme.typography.bodyMedium, maxLines = 1, overflow = TextOverflow.Ellipsis)
+        Text(place, color = scheme.onSurfaceVariant, style = MaterialTheme.typography.bodyMedium, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f))
       }
     }
     Text(pages, color = scheme.onSurfaceVariant, style = PenLabTextStyles.tabularMedium, maxLines = 1, modifier = Modifier.width(96.dp))

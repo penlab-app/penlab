@@ -344,8 +344,17 @@ class ToolDock(context: Context) {
   /** The same for the folded wheel: just the button's neighbourhood at the side edge. */
   internal var hubExclusion: List<WheelGeometry.PxRect> = emptyList()
 
-  /** What to keep out of the Back gesture right now: the open wheel, or the folded button. */
-  internal fun gestureRects(): List<WheelGeometry.PxRect> = if (wheelOpen) wheelExclusion else hubExclusion
+  /**
+   * The pen rings' disc while they are open (see [PenRingsMenu]): its radius (0 when closed), centred
+   * on the hub, and the rectangles to keep out of the Back gesture while it is. The wheel is folded
+   * while the rings show, so these stand in for it.
+   */
+  internal var ringsRadiusPx = 0f
+  internal var ringsExclusion: List<WheelGeometry.PxRect> = emptyList()
+
+  /** What to keep out of the Back gesture right now: the open pen rings, the open wheel, or the folded button. */
+  internal fun gestureRects(): List<WheelGeometry.PxRect> =
+    if (ringsRadiusPx > 0f) ringsExclusion else if (wheelOpen) wheelExclusion else hubExclusion
 
   /**
    * True if a press at [p] (root pixels) is on the toolbar or its panel, so it must not close
@@ -357,6 +366,11 @@ class ToolDock(context: Context) {
     if ((p - gripCenter).getDistance() < maxOf(cellReachPx * 1.3f, if (side.isCorner) hubHalfPx + 6f else 0f)) return true
     if (gripCenters.values.any { (it - p).getDistance() < cellReachPx * 1.2f }) return true
     if (cellCenters.values.any { (it - p).getDistance() < cellReachPx }) return true
+    if (side.isCorner && ringsRadiusPx > 0f) {
+      // The pen rings: a press anywhere on their disc is on them (and never draws on the page).
+      val c = cornerLayout(side)
+      if (WheelGeometry.inDisc(p, Offset(c.hubX, c.hubY), ringsRadiusPx)) return true
+    }
     if (side.isCorner && wheelOpen) {
       val c = cornerLayout(side)
       if (WheelGeometry.inDisc(p, Offset(c.hubX, c.hubY), wheelRadiusPx + 8f)) return true
@@ -575,6 +589,12 @@ fun DockedToolbar(
   /** Height the bottom bar covers (px; 0 when it is not docked at the bottom), so the page's end clears it. */
   onBottomCovered: (Float) -> Unit = {},
   instrumentsActive: Boolean = false,
+  /**
+   * The pen rings for the tool in slot `toolIndex`, shown in place of [panel] when the dock is a
+   * corner wheel, the open panel belongs to a pen or highlighter and the rings fit on the screen
+   * (see [PenRingsMenu]); null keeps the rectangular panel everywhere.
+   */
+  penRings: (@Composable (toolIndex: Int) -> Unit)? = null,
   panel: @Composable () -> Unit,
 ) {
   val side = dock.side
@@ -698,7 +718,10 @@ fun DockedToolbar(
     if (dock.dragging) DragBall(dock, tools.getOrNull(selectedIndex), darkPage, mmPerDp)
 
     if (panelKey != null && !dock.dragging) {
-      PanelBeside(dock, side, panelKey, panel)
+      // The wheel's pen and highlighter options are the spinning rings; every other shape and tool keeps the panel.
+      val ringsFit = penRings != null && side.isCorner && panelKey >= 0 && PenRingChoices.supports(tools.getOrNull(panelKey)) &&
+        dock.penRingGeometry(density.density) != null
+      if (ringsFit) penRings!!(panelKey) else PanelBeside(dock, side, panelKey, panel)
     }
   }
 }
@@ -1437,7 +1460,7 @@ private val PullReach = 104.dp
 private val MaxExclusionHeight = WheelGeometry.MAX_EXCLUSION_HEIGHT_DP.dp
 
 /** Keeps [rects] (root pixels) out of the system Back gesture; an empty list clears it. */
-private fun setGestureExclusion(view: android.view.View, rects: List<WheelGeometry.PxRect>) {
+internal fun setGestureExclusion(view: android.view.View, rects: List<WheelGeometry.PxRect>) {
   view.systemGestureExclusionRects = rects.map { android.graphics.Rect(it.left, it.top, it.right, it.bottom) }
 }
 

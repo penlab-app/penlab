@@ -96,6 +96,20 @@ auto-hiding toolbar, tooltips, onboarding. Each adds a mode or a control; the ki
 While dragged, the toolbar shrinks into a ball. Dropped on the left or right edge it becomes
 a vertical bar, on the top or bottom a horizontal bar, in a corner the tool wheel.
 
+### Pen options as spinning rings (corner wheel only)
+
+In the wheel shape, a pen's or the highlighter's options open as four quarter-ring bands round the
+hub instead of the rectangular panel: size (dots), colour (swatches, then a "+" for the colour
+wheel), pen (stroke pictures: ballpoint, pressure, fountain, highlighter) and line (real dashed
+lines). Each ring spins on its own; the item resting in the lane (the soft diagonal band from the
+hub) is the choice, applied when the ring settles. A tap brings an item into the lane. The hub shows
+a live preview; the "..." button beside it opens the full panel. The highlighter entry switches to
+the highlighter tool (the size and colour rings then show its widths and palette; the line ring is
+dimmed). A nib picked from the highlighter returns to the last pen and restyles it. Bars, rails
+and the ball keep the panel, and so does a screen too small to hold the rings. The code is
+`PenRingMath.kt` (geometry, tested), `PenRingChoices.kt` (what is offered and how a pick maps
+onto the tools, tested) and `PenRingsMenu.kt` (the Compose side).
+
 ## Open
 
 - Highlighter over coloured ink on the dark page: the band is faded to 70% there; judge on

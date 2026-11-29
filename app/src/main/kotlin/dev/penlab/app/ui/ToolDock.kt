@@ -49,6 +49,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.drawBehind
+import androidx.compose.ui.draw.drawWithContent
 import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Color
@@ -241,6 +242,13 @@ class ToolDock(context: Context) {
   /** Wheel: the cell a pull is pointing at (by [DockItem.key]), the button's middle, where each
    *  cell sits when open, and how far the finger has pulled from the middle. */
   internal var wheelHighlight by mutableStateOf<Int?>(null)
+
+  /**
+   * The cell (by [DockItem.key]) whose options would open if the finger lifted now: the selected
+   * tool, or a tool the finger has rested on (see [WheelGesture]). Read only in the cell's draw
+   * phase, so a change redraws that one cell and recomposes nothing.
+   */
+  internal var wheelOptionsKey by mutableStateOf<Int?>(null)
   internal var wheelHub = Offset.Zero
   internal var wheelTargets: Map<Int, Offset> = emptyMap()
   internal var wheelLocalTargets: Map<Int, Offset> = emptyMap()
@@ -962,8 +970,12 @@ internal fun wheelRingItems(items: List<DockItem>, tools: List<InkTool>): Pair<L
  * the same way.
  *
  * The button:
- *  - tap: open or close;
- *  - press and pull: the wheel opens, the cell pointed at grows (with a tick), letting go picks it;
+ *  - tap: open or close. The ring then stays open without a finger: tap a tool to pick it, tap the
+ *    selected tool again for its options, tap the page or the button to close;
+ *  - press and pull: the wheel opens, the cell pointed at grows (with a tick), letting go picks it.
+ *    Letting go over the tool already in use opens its options, and so does resting on another
+ *    tool for [WheelGesture.DWELL_MS] first (an accent ring on the cell shows it), so choosing a
+ *    tool and reaching its options is one slide, not two (see [WheelGesture]);
  *  - hold still for half a second: the button lifts (a buzz) and drags the toolbar elsewhere.
  */
 @Composable
@@ -990,6 +1002,7 @@ private fun Wheel(
   val wheelCore = scheme.surfaceContainerHighest
   val wheelGroove = scheme.surfaceContainerLow
   val wheelInnerRim = scheme.outlineVariant
+  val accentCue = PenLabColors.accent
   val hubWell = hubWellColor(tools.getOrNull(selectedIndex), darkPage, scheme, isDarkTheme)
   val (innerItems, outerItems) = wheelRingItems(items, tools)
   val ringItems = innerItems + outerItems // content order: inner ring first, then the outer one
@@ -1022,6 +1035,8 @@ private fun Wheel(
   val currentItems by androidx.compose.runtime.rememberUpdatedState(items)
   val currentOnItem by androidx.compose.runtime.rememberUpdatedState(onItem)
   val currentOnDragStart by androidx.compose.runtime.rememberUpdatedState(onDragStart)
+  val currentSelected by androidx.compose.runtime.rememberUpdatedState(selectedIndex)
+  val currentTools by androidx.compose.runtime.rememberUpdatedState(tools)
   // A dial, not a list: a light tick each time a tool passes a slot (15 Nov wheel redesign).
   androidx.compose.runtime.LaunchedEffect(Unit) {
     androidx.compose.runtime.snapshotFlow {
@@ -1150,6 +1165,13 @@ private fun Wheel(
                 scaleX = grow * fit
                 scaleY = grow * fit
               }.then(if (hot) Modifier.background(PenLabColors.optionSelected, CircleShape) else Modifier)
+                // "Letting go opens the options": an accent ring round the cell, read while drawing.
+                .drawWithContent {
+                  drawContent()
+                  if (dock.wheelOptionsKey == item.key) {
+                    drawCircle(accentCue, radius = size.minDimension / 2f - 1.dp.toPx(), style = Stroke(2.dp.toPx()))
+                  }
+                }
             ) { cell(item, true) }
           }
         }) { measurables, constraints ->
@@ -1264,6 +1286,8 @@ private fun Wheel(
               val reach = with(density) { PullReach.toPx() }
               var at = hub
               var released = false
+              val dwell = WheelGesture.Dwell()
+              var dwelled = false
               while (!released) {
                 // Wake every frame even without movement, so holding near an edge keeps scrolling.
                 val event = withTimeoutOrNull(16L) { awaitPointerEvent() }
@@ -1312,22 +1336,39 @@ private fun Wheel(
                   dock.wheelHighlight = target
                   if (target != null) view.performHapticFeedback(android.view.HapticFeedbackConstants.CLOCK_TICK)
                 }
+                // Resting on a tool (WheelGesture.DWELL_MS) makes letting go open its options as well;
+                // the cue ring says so beforehand, and a second tick marks the moment it takes hold.
+                val wasDwelled = dwelled
+                dwelled = dwell.update(target, android.os.SystemClock.uptimeMillis())
+                val pointed = target?.let { key -> currentItems.firstOrNull { it.key == key } }
+                val hasOptions = WheelGesture.hasOptions((pointed as? DockItem.Tool)?.let { currentTools.getOrNull(it.index) })
+                val cue = if (WheelGesture.opensOptions(pointed, currentSelected, hasOptions, dwelled)) target else null
+                if (cue != dock.wheelOptionsKey) dock.wheelOptionsKey = cue
+                if (dwelled && !wasDwelled && WheelGesture.release(pointed, currentSelected, hasOptions, true) == WheelGesture.Release.PICK_THEN_OPTIONS) {
+                  view.performHapticFeedback(android.view.HapticFeedbackConstants.CONTEXT_CLICK)
+                }
               }
               val picked = dock.wheelHighlight?.let { key -> currentItems.firstOrNull { it.key == key } }
+              val pickedHasOptions = WheelGesture.hasOptions((picked as? DockItem.Tool)?.let { currentTools.getOrNull(it.index) })
+              val outcome = WheelGesture.release(picked, currentSelected, pickedHasOptions, dwelled)
               dock.wheelHighlight = null
+              dock.wheelOptionsKey = null
               dock.pull = Offset.Zero
               if (picked != null) {
                 view.performHapticFeedback(android.view.HapticFeedbackConstants.CONFIRM)
                 currentOnItem(picked)
-                // Undo and redo keep the wheel open for another go; everything else closes it.
-                if (picked != DockItem.Undo && picked != DockItem.Redo) dock.wheelOpen = false
+                // Rested on a tool that was not selected: the first call selected it, so the second
+                // one is the "tap the selected tool again" that opens its options. One gesture, no
+                // second slide from the hub.
+                if (outcome == WheelGesture.Release.PICK_THEN_OPTIONS) currentOnItem(picked)
+                if (WheelGesture.closesWheel(picked)) dock.wheelOpen = false
               } else if (!wasOpen) {
                 dock.wheelOpen = false // pulled out and back: nothing picked, as it was
               }
             }
           }
           .semantics {
-            contentDescription = "Tools. Tap to " + (if (dock.wheelOpen) "close" else "open") + "; press and pull to pick; hold to move."
+            contentDescription = "Tools. Tap to " + (if (dock.wheelOpen) "close" else "open") + "; press and pull to pick, pause on a tool to open its options; hold to move."
             role = Role.Button
             // The wheel is driven by raw pointer gestures, which TalkBack's double tap does not send.
             onClick(label = if (dock.wheelOpen) "Close tools" else "Open tools") {

@@ -208,6 +208,7 @@ import dev.penlab.app.ui.PasteMenu
 import dev.penlab.app.ui.PdfCropDialog
 import dev.penlab.app.ui.SelectionActions
 import dev.penlab.app.ui.ToolOptionsPanel
+import dev.penlab.app.ui.panelControlsNearBottom
 import dev.penlab.app.ui.ToolSettings
 import dev.penlab.app.ui.ToolDock
 import dev.penlab.app.ui.Motion
@@ -2997,6 +2998,7 @@ private fun NoteScreen(
               isPalm = isPalm,
               eraserVelocityScalingOn = viewSettings.eraserVelocityScaling,
               onEraserVelocityScalingChanged = viewSettings::setEraserVelocityScaling,
+              controlsNearBottom = panelControlsNearBottom(dock.side, dock.floatY),
             )
           }
         }

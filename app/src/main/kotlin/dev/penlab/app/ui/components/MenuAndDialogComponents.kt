@@ -4,9 +4,12 @@ import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.indication
+import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxScope
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ColumnScope
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
@@ -31,6 +34,7 @@ import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
+import androidx.compose.material3.ripple
 import androidx.compose.material3.Slider
 import androidx.compose.material3.SliderDefaults
 import androidx.compose.material3.Surface
@@ -40,6 +44,7 @@ import androidx.compose.material3.SwitchDefaults
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -442,6 +447,10 @@ fun PenLabSwitchRow(
  * Slider control with title, tabular value readout ([PenLabTextStyles.tabularLabel]), primary-tinted
  * Material 3 [Slider], and optional editable favourite chips (tap to apply, long-press to remove,
  * plus button to save current value).
+ *
+ * [verticalSpacing] is the gap between the header, the slider and the chips. The tool options
+ * panel passes 0: the slider and each chip already carry invisible touch padding, so any gap on
+ * top of that only makes the panel taller.
  */
 @OptIn(ExperimentalFoundationApi::class, ExperimentalLayoutApi::class, androidx.compose.material3.ExperimentalMaterial3Api::class)
 @Composable
@@ -461,9 +470,10 @@ fun PenLabSliderRow(
   onRemoveFavourite: ((Float) -> Unit)? = null,
   onAddFavourite: (() -> Unit)? = null,
   addFavouriteDescription: String = "Save favourite",
+  verticalSpacing: Dp = PenLabSpacing.xs,
 ) {
   val scheme = MaterialTheme.colorScheme
-  Column(modifier = modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(PenLabSpacing.xs)) {
+  Column(modifier = modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(verticalSpacing)) {
     Row(verticalAlignment = Alignment.CenterVertically) {
       if (leadingPreview != null) {
         leadingPreview()
@@ -504,35 +514,21 @@ fun PenLabSliderRow(
       modifier = Modifier.fillMaxWidth().semantics { contentDescription = title },
     )
     if (favourites.isNotEmpty() || onAddFavourite != null) {
-      FlowRow(
-        horizontalArrangement = Arrangement.spacedBy(6.dp),
-        verticalArrangement = Arrangement.spacedBy(6.dp),
-      ) {
+      // No spacing: each compact chip's 48 dp touch box already leaves a gap between the visible boxes.
+      FlowRow {
         for (fav in favourites) {
           val selected = isFavouriteSelected?.invoke(fav) == true
           val chipText = favouriteLabel?.invoke(fav) ?: "%.1f".format(fav)
-          Box(
+          PenLabCompactChip(
+            onClick = { onSelectFavourite?.invoke(fav) },
+            onLongClick = { onRemoveFavourite?.invoke(fav) },
+            enabled = enabled,
+            selected = selected,
             modifier =
-              Modifier
-                .heightIn(min = PenLabSpacing.touchTarget)
-                .clip(PenLabShapes.small)
-                .background(if (selected) PenLabComponentTokens.chipSelectedBg else PenLabComponentTokens.chipIdleBg)
-                .then(
-                  if (selected) Modifier.border(1.5.dp, scheme.primary, PenLabShapes.small)
-                  else Modifier
-                )
-                .combinedClickable(
-                  enabled = enabled,
-                  role = Role.Button,
-                  onClick = { onSelectFavourite?.invoke(fav) },
-                  onLongClick = { onRemoveFavourite?.invoke(fav) },
-                )
-                .padding(horizontal = PenLabSpacing.md, vertical = PenLabSpacing.sm)
-                .semantics {
-                  contentDescription = "$chipText. Long press to remove."
-                  this.selected = selected
-                },
-            contentAlignment = Alignment.Center,
+              Modifier.semantics {
+                contentDescription = "$chipText. Long press to remove."
+                this.selected = selected
+              },
           ) {
             Text(
               text = chipText,
@@ -543,29 +539,27 @@ fun PenLabSliderRow(
         }
         if (onAddFavourite != null) {
           val dashColor = if (enabled) scheme.outline else PenLabComponentTokens.toolIconDisabled
-          Box(
-            modifier =
-              Modifier
-                .size(PenLabSpacing.touchTarget)
-                .clip(PenLabShapes.small)
-                .drawBehind {
-                  val strokeWidth = 1.25.dp.toPx()
-                  val inset = strokeWidth / 2f
-                  val corner = PenLabSpacing.sm.toPx()
-                  drawRoundRect(
-                    color = dashColor,
-                    topLeft = androidx.compose.ui.geometry.Offset(inset, inset),
-                    size = androidx.compose.ui.geometry.Size(size.width - strokeWidth, size.height - strokeWidth),
-                    cornerRadius = CornerRadius(corner, corner),
-                    style = Stroke(
-                      width = strokeWidth,
-                      pathEffect = PathEffect.dashPathEffect(floatArrayOf(4.dp.toPx(), 3.dp.toPx())),
-                    ),
-                  )
-                }
-                .clickable(enabled = enabled, role = Role.Button, onClick = onAddFavourite)
-                .semantics { contentDescription = addFavouriteDescription },
-            contentAlignment = Alignment.Center,
+          PenLabCompactChip(
+            onClick = onAddFavourite,
+            enabled = enabled,
+            filled = false,
+            modifier = Modifier.semantics { contentDescription = addFavouriteDescription },
+            visual =
+              Modifier.drawBehind {
+                val strokeWidth = 1.25.dp.toPx()
+                val inset = strokeWidth / 2f
+                val corner = PenLabSpacing.sm.toPx()
+                drawRoundRect(
+                  color = dashColor,
+                  topLeft = androidx.compose.ui.geometry.Offset(inset, inset),
+                  size = androidx.compose.ui.geometry.Size(size.width - strokeWidth, size.height - strokeWidth),
+                  cornerRadius = CornerRadius(corner, corner),
+                  style = Stroke(
+                    width = strokeWidth,
+                    pathEffect = PathEffect.dashPathEffect(floatArrayOf(4.dp.toPx(), 3.dp.toPx())),
+                  ),
+                )
+              },
           ) {
             Icon(
               imageVector = PenLabIcons.Plus,
@@ -577,6 +571,68 @@ fun PenLabSliderRow(
         }
       }
     }
+  }
+}
+
+/**
+ * A small chip for a short value ("5", "100%", "45°"). The VISIBLE box hugs its content
+ * ([PenLabLayout.compactChipHeight] tall, [PenLabLayout.compactChipMinWidth] at least, 12 dp side
+ * padding) while the touch target stays 48 dp: the click sits on an outer box that is padded out
+ * to [PenLabSpacing.touchTarget], and the ripple is drawn on the smaller inner box so it matches
+ * what the eye sees. Lay chips out with no extra spacing: the outer boxes already leave a gap.
+ *
+ * Put semantics (content description, selected state) in [modifier]. [filled] = false draws no
+ * fill (the caller draws its own outline through [visual], e.g. the dashed "+" chip).
+ */
+@OptIn(ExperimentalFoundationApi::class)
+@Composable
+fun PenLabCompactChip(
+  onClick: () -> Unit,
+  modifier: Modifier = Modifier,
+  onLongClick: (() -> Unit)? = null,
+  enabled: Boolean = true,
+  selected: Boolean = false,
+  filled: Boolean = true,
+  visual: Modifier = Modifier,
+  content: @Composable BoxScope.() -> Unit,
+) {
+  val shape = PenLabShapes.small
+  val interaction = remember { MutableInteractionSource() }
+  Box(
+    modifier =
+      modifier
+        .combinedClickable(
+          interactionSource = interaction,
+          indication = null,
+          enabled = enabled,
+          role = Role.Button,
+          onClick = onClick,
+          onLongClick = onLongClick,
+        )
+        .heightIn(min = PenLabSpacing.touchTarget)
+        .padding(horizontal = PenLabLayout.chipTouchInset),
+    contentAlignment = Alignment.Center,
+  ) {
+    Box(
+      modifier =
+        Modifier
+          .heightIn(min = PenLabLayout.compactChipHeight)
+          .widthIn(min = PenLabLayout.compactChipMinWidth)
+          .clip(shape)
+          .then(
+            if (filled) Modifier.background(if (selected) PenLabComponentTokens.chipSelectedBg else PenLabComponentTokens.chipIdleBg)
+            else Modifier
+          )
+          .then(
+            if (selected) Modifier.border(PenLabLayout.ringSelected, MaterialTheme.colorScheme.primary, shape)
+            else Modifier
+          )
+          .then(visual)
+          .indication(interaction, ripple(bounded = true))
+          .padding(horizontal = PenLabSpacing.md),
+      contentAlignment = Alignment.Center,
+      content = content,
+    )
   }
 }
 

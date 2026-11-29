@@ -9,6 +9,7 @@ import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.horizontalScroll
+import androidx.compose.foundation.indication
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.interaction.collectIsPressedAsState
 import androidx.compose.foundation.layout.Arrangement
@@ -37,6 +38,7 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
+import androidx.compose.material3.ripple
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
@@ -44,6 +46,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.graphics.PathEffect
@@ -78,6 +81,7 @@ import dev.penlab.app.ink.PageBackground
 import dev.penlab.app.ink.PageStyle
 import dev.penlab.app.ink.PenStyle
 import dev.penlab.app.ui.components.PenLabChromePill
+import dev.penlab.app.ui.components.PenLabCompactChip
 import dev.penlab.app.ui.components.PenLabIconButton
 import dev.penlab.app.ui.components.PenLabMenuItem
 import dev.penlab.app.ui.components.PenLabIconWell
@@ -164,6 +168,19 @@ private const val MAX_SPACING_MM = 20f
 internal const val SWATCH_COLUMNS = 4
 
 /**
+ * Width of [ToolOptionsPanel] (dp). Was 320: three nib cards, five line patterns and a 4-column
+ * swatch grid all fit in 296 with a 12 dp gutter, and a narrower panel means a shorter reach
+ * from the pen to the far edge of the controls.
+ */
+internal const val TOOL_PANEL_WIDTH_DP = 296
+
+/**
+ * Touch height of the dense rows (colour swatches, More colours / Pick). 44 dp is the floor for a
+ * stylus target; number boxes keep the full [PenLabSpacing.touchTarget].
+ */
+private val DenseTouch = 44.dp
+
+/**
  * The swatches to show for [current]. A colour picked from the wheel or eyedropper (not in the
  * [palette]) takes the place of the last swatch instead of adding one: when the palette fills
  * its rows, an extra swatch would start a new row and push More colours / Pick down by one row.
@@ -176,16 +193,25 @@ internal fun swatchesWithCustom(palette: List<NamedColor>, current: Int): List<N
 }
 
 /**
- * Anchored stylus popover opened by a second tap on an already-selected tool slot:
- *  - **Pen**: 3 visual nib cards (Ballpoint / Pressure / Fountain), 5 line-pattern buttons,
- *    stroke width preview + slider + editable favourite mm chips, curated ink swatches +
- *    More colours + 1-tap Pick from page eyedropper.
+ * Anchored stylus popover opened by a second tap on an already-selected tool slot. The controls
+ * used most (size, then colour) come first and the rarely changed ones (nib style, line pattern)
+ * last, so a pen that just landed on the panel has the least far to travel; there are no section
+ * headings or dividers, only 8 dp of air between groups, which keeps the whole panel short.
+ *  - **Pen**: stroke width preview + slider + editable favourite mm chips, curated ink swatches +
+ *    More colours + 1-tap Pick from page eyedropper, then 3 visual nib cards (Ballpoint /
+ *    Pressure / Fountain) and 5 line-pattern buttons.
  *  - **Eraser**: Complete stroke vs Partial stroke segmented switch with helper text, live
  *    circular radius preview + diameter readout + slider + favourite chips.
  *  - **Highlighter**: Translucent stroke band preview + width slider + favourite chips +
  *    curated highlighter swatches + More colours + Eyedropper.
  *  - **Fill**: Curated swatches + More colours + Eyedropper + concise tip.
  *  - **Text**: Text size slider + favourite chips + colour swatches + More colours + Eyedropper.
+ *
+ * (The Lasso has no options here: its actions live in [SelectionActions].)
+ *
+ * [controlsNearBottom] (see [panelControlsNearBottom]) reverses the vertical order when the
+ * panel opens above a bottom dock, so the same blocks read bottom-up: size and colour next to
+ * the dock, the nib and line pattern farthest away. Every tool variant follows the same rule.
  */
 @Composable
 fun ToolOptionsPanel(
@@ -207,6 +233,7 @@ fun ToolOptionsPanel(
   onPickEyedropper: (() -> Unit)? = null,
   eraserVelocityScalingOn: Boolean = DEFAULT_ERASER_VELOCITY_SCALING,
   onEraserVelocityScalingChanged: ((Boolean) -> Unit)? = null,
+  controlsNearBottom: Boolean = false,
 ) {
   val scheme = MaterialTheme.colorScheme
   val palette = InkTools.colorsFor(tool.kind)
@@ -215,120 +242,13 @@ fun ToolOptionsPanel(
   val range = InkTools.sizeRange(tool.kind)
   val hasSizeControl = range.endInclusive > range.start
 
-  PenLabPopoverSurface(
-    isPalm = isPalm,
-    modifier = modifier.width(320.dp).heightIn(max = 600.dp),
-    contentPadding = PaddingValues(PenLabSpacing.md),
-    verticalArrangement = Arrangement.Top,
-  ) {
-    Column(
-      modifier = Modifier.fillMaxWidth().verticalScroll(rememberScrollState()),
-      verticalArrangement = Arrangement.spacedBy(PenLabSpacing.md),
-    ) {
-      // ---- Pen: nib style cards + 5 line patterns ----
-      if (tool.kind == InkTool.Kind.PEN) {
-        Row(
-          modifier =
-            Modifier
-              .fillMaxWidth()
-              .selectableGroup()
-              .semantics { contentDescription = "Pen style" },
-          horizontalArrangement = Arrangement.spacedBy(6.dp),
-        ) {
-          for (style in PenStyle.entries) {
-            val isSelected = style == tool.style
-            val bg = if (isSelected) PenLabComponentTokens.chipSelectedBg else PenLabComponentTokens.chipIdleBg
-            val fg = if (isSelected) PenLabComponentTokens.chipSelectedContent else scheme.onSurface
-            Column(
-              modifier =
-                Modifier
-                  .weight(1f)
-                  .heightIn(min = 68.dp)
-                  .clip(PenLabShapes.small)
-                  .background(bg)
-                  .then(
-                    if (isSelected) Modifier.border(1.5.dp, scheme.primary, PenLabShapes.small)
-                    else Modifier
-                  )
-                  .selectable(selected = isSelected, role = Role.RadioButton, onClick = { onStylePicked(style) })
-                  .padding(horizontal = 6.dp, vertical = PenLabSpacing.sm)
-                  .semantics {
-                    contentDescription = style.label
-                    if (isSelected) selected = true
-                  },
-              horizontalAlignment = Alignment.CenterHorizontally,
-              verticalArrangement = Arrangement.spacedBy(6.dp, Alignment.CenterVertically),
-            ) {
-              PenStylePreview(style, tool.paperColor, darkPage)
-              Text(
-                text = style.label,
-                color = fg,
-                style =
-                  MaterialTheme.typography.labelMedium.copy(
-                    fontWeight = if (isSelected) FontWeight.SemiBold else FontWeight.Medium,
-                  ),
-                maxLines = 1,
-                softWrap = false,
-                overflow = TextOverflow.Ellipsis,
-              )
-            }
-          }
-        }
-
-        // Five technical line patterns: Solid, Dotted, Dashed, Centre, Phantom.
-        Row(
-          modifier =
-            Modifier
-              .fillMaxWidth()
-              .selectableGroup()
-              .semantics { contentDescription = "Line pattern" },
-          horizontalArrangement = Arrangement.spacedBy(PenLabSpacing.xs),
-        ) {
-          for (line in LineType.entries) {
-            val isSelected = line == tool.line
-            val bg = if (isSelected) PenLabComponentTokens.chipSelectedBg else PenLabComponentTokens.chipIdleBg
-            val fg = if (isSelected) PenLabComponentTokens.chipSelectedContent else scheme.onSurface
-            Column(
-              modifier =
-                Modifier
-                  .weight(1f)
-                  .heightIn(min = 54.dp)
-                  .clip(PenLabShapes.small)
-                  .background(bg)
-                  .then(
-                    if (isSelected) Modifier.border(1.5.dp, scheme.primary, PenLabShapes.small)
-                    else Modifier
-                  )
-                  .selectable(selected = isSelected, role = Role.RadioButton, onClick = { onLinePicked(line) })
-                  .padding(horizontal = 2.dp, vertical = 6.dp)
-                  .semantics {
-                    contentDescription = "${line.label} line"
-                    if (isSelected) selected = true
-                  },
-              horizontalAlignment = Alignment.CenterHorizontally,
-              verticalArrangement = Arrangement.spacedBy(PenLabSpacing.xs, Alignment.CenterVertically),
-            ) {
-              LinePreview(line, tool.paperColor, darkPage, modifier = Modifier.size(width = 38.dp, height = 16.dp))
-              Text(
-                text = line.label,
-                color = fg,
-                style =
-                  PenLabTextStyles.lineTypeLabel.copy(
-                    fontWeight = if (isSelected) FontWeight.SemiBold else FontWeight.Medium,
-                  ),
-                maxLines = 1,
-                softWrap = false,
-              )
-            }
-          }
-        }
-
-        PanelDivider()
-      }
-
-      // ---- Eraser: Complete vs Partial mode switcher + helper text ----
-      if (tool.isEraser) {
-        Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+  // Each block is a lambda so the whole panel can be drawn top-down or bottom-up (see
+  // [panelControlsNearBottom]); the order below is the top-dock order, size and colour first.
+  val sections = buildList<@Composable () -> Unit> {
+    // ---- Eraser: Complete vs Partial mode switcher + helper text (the eraser's main choice) ----
+    if (tool.isEraser) {
+      add {
+        Column(verticalArrangement = Arrangement.spacedBy(PenLabSpacing.xs)) {
           PenLabSegmentedControl(
             options = listOf(false, true),
             selected = tool.partialErase,
@@ -343,11 +263,12 @@ fun ToolOptionsPanel(
             style = MaterialTheme.typography.bodySmall,
           )
         }
-        PanelDivider()
       }
+    }
 
-      // ---- Size control: live preview + tabular mm readout + slider + favourite mm chips ----
-      if (hasSizeControl) {
+    // ---- Size control: live preview + tabular mm readout + slider + favourite mm chips ----
+    if (hasSizeControl) {
+      add {
         val sizeTitle =
           when (tool.kind) {
             InkTool.Kind.ERASER -> "Eraser diameter"
@@ -355,12 +276,15 @@ fun ToolOptionsPanel(
             InkTool.Kind.TEXT -> "Text size"
             else -> "Stroke width"
           }
+        // The shared slider row, with its inner gaps at 0: the chips sit straight under the slider
+        // (each has 7 dp of invisible touch padding above and below its 34 dp box).
         PenLabSliderRow(
           title = sizeTitle,
           valueText = formatToolSizeMm(tool.kind, tool.sizeDp, mmPerDp),
           value = tool.sizeDp,
           onValueChange = onSizeChanging,
           valueRange = range,
+          verticalSpacing = 0.dp,
           leadingPreview = { SizePreview(tool, tool.sizeDp, darkPage) },
           favourites = favourites,
           favouriteLabel = { formatFavouriteChipMm(tool.kind, it, mmPerDp) },
@@ -371,9 +295,10 @@ fun ToolOptionsPanel(
           addFavouriteDescription = "Save current size as favourite",
         )
       }
+    }
 
-      if (tool.isEraser && onEraserVelocityScalingChanged != null) {
-        PanelDivider()
+    if (tool.isEraser && onEraserVelocityScalingChanged != null) {
+      add {
         PenLabSwitchRow(
           label = "Speed-scaled size",
           subtitle = "Expand the eraser when sweeping fast.",
@@ -381,161 +306,359 @@ fun ToolOptionsPanel(
           onCheckedChange = onEraserVelocityScalingChanged,
         )
       }
+    }
 
-      // ---- Colour swatches + More colours + 1-tap Eyedropper ----
-      if (colors.isNotEmpty()) {
-        if (hasSizeControl) PanelDivider()
-        Column(
-          modifier = Modifier.fillMaxWidth().selectableGroup().semantics { contentDescription = "Colour" },
-          verticalArrangement = Arrangement.spacedBy(PenLabSpacing.sm),
-        ) {
-          Text(
-            text = "Colour",
-            color = scheme.onSurfaceVariant,
-            style = MaterialTheme.typography.labelMedium,
-          )
-          val swatchShape = if (tool.isHighlighter) PenLabShapes.small else CircleShape
-          val ringShape = if (tool.isHighlighter) RoundedCornerShape(13.dp) else CircleShape
-          val swatchEdge = LocalPenLabColors.current.swatchEdge
-          val lightCheckTint = if (LocalPenLabColors.current.isDark) scheme.onSurface else scheme.surface
-          val darkCheckTint = if (LocalPenLabColors.current.isDark) scheme.surface else scheme.onSurface
+    // ---- Colour swatches + More colours + 1-tap Eyedropper ----
+    if (colors.isNotEmpty()) {
+      add {
+        ToolColourSection(
+          colors = colors,
+          selectedPaperColor = tool.paperColor,
+          squareSwatches = tool.isHighlighter,
+          darkPage = darkPage,
+          onColorPicked = onColorPicked,
+          onMoreColors = onMoreColors,
+          onPickEyedropper = onPickEyedropper,
+          actionsFirst = controlsNearBottom,
+        )
+      }
+    }
 
-          Column(verticalArrangement = Arrangement.spacedBy(PenLabSpacing.xs)) {
-            for (row in colors.chunked(SWATCH_COLUMNS)) {
-              Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.SpaceEvenly,
+    if (tool.isFill) {
+      add {
+        Text(
+          text = "Tap inside a closed shape to fill.",
+          color = scheme.onSurfaceVariant,
+          style = MaterialTheme.typography.bodySmall,
+        )
+      }
+    }
+
+    // ---- Pen: nib style cards + 5 line patterns (changed rarely, so they sit last) ----
+    if (tool.kind == InkTool.Kind.PEN) {
+      add { PenStyleCards(tool = tool, darkPage = darkPage, onStylePicked = onStylePicked) }
+      add { LinePatternRow(tool = tool, darkPage = darkPage, onLinePicked = onLinePicked) }
+    }
+  }
+
+  // Opening above a bottom dock, a panel that is taller than its cap scrolls: start at the end so
+  // the controls next to the dock are the ones in view, not the rarely used ones at the far top.
+  val scroll = rememberScrollState(initial = if (controlsNearBottom) Int.MAX_VALUE else 0)
+  PenLabPopoverSurface(
+    isPalm = isPalm,
+    modifier = modifier.width(TOOL_PANEL_WIDTH_DP.dp).heightIn(max = 560.dp),
+    contentPadding = PaddingValues(horizontal = PenLabSpacing.md, vertical = PenLabSpacing.sm),
+    verticalArrangement = Arrangement.Top,
+  ) {
+    Column(
+      modifier = Modifier.fillMaxWidth().verticalScroll(scroll),
+      verticalArrangement = Arrangement.spacedBy(PenLabSpacing.sm),
+    ) {
+      for (section in if (controlsNearBottom) sections.asReversed() else sections) section()
+    }
+  }
+}
+
+/**
+ * Whether the options panel opens ABOVE its dock, so the panel is drawn bottom-up and the
+ * controls used most (size, colour) end up next to the dock, under the hand. Where the panel
+ * sits comes from the same rules as `computePanelBesidePosition` in ToolDock.kt:
+ *  - bottom bar, bottom-left / bottom-right wheel: the panel rises from the dock: **true**;
+ *  - top bar, top-left / top-right wheel: the panel hangs below the dock: **false**;
+ *  - left / right rail: the panel opens beside the rail, vertically centred on its cell, with
+ *    no top or bottom to be near: **false** (the usual size-first order);
+ *  - floating bar: opens below it in the upper half of the screen and above it in the lower
+ *    half, as `computePanelBesidePlan` does, so [floatY] (0 = top edge, 1 = bottom) decides.
+ */
+internal fun panelControlsNearBottom(side: DockSide, floatY: Float): Boolean =
+  when (side) {
+    DockSide.BOTTOM, DockSide.BOTTOM_LEFT, DockSide.BOTTOM_RIGHT -> true
+    DockSide.TOP, DockSide.TOP_LEFT, DockSide.TOP_RIGHT -> false
+    DockSide.LEFT, DockSide.RIGHT -> false
+    DockSide.FLOATING -> floatY > 0.5f
+  }
+
+/**
+ * Colour block of [ToolOptionsPanel]: [SWATCH_COLUMNS]-wide swatch grid (44 dp cells, no gap
+ * between rows: each swatch already has air around it), then More colours and Pick as two
+ * compact buttons side by side instead of a full-width row. No "Colour" heading: the swatches
+ * say what they are, and the group keeps its "Colour" description for screen readers.
+ * [actionsFirst] puts the two buttons above the swatches, for a panel that opens above its dock
+ * (the swatches, used far more often, then end up nearest the hand).
+ */
+@Composable
+private fun ToolColourSection(
+  colors: List<NamedColor>,
+  selectedPaperColor: Int,
+  squareSwatches: Boolean,
+  darkPage: Boolean,
+  onColorPicked: (Int) -> Unit,
+  onMoreColors: () -> Unit,
+  onPickEyedropper: (() -> Unit)?,
+  actionsFirst: Boolean = false,
+) {
+  val scheme = MaterialTheme.colorScheme
+  val swatchShape = if (squareSwatches) PenLabShapes.small else CircleShape
+  val ringShape = if (squareSwatches) RoundedCornerShape(13.dp) else CircleShape
+  val swatchEdge = LocalPenLabColors.current.swatchEdge
+  val lightCheckTint = if (LocalPenLabColors.current.isDark) scheme.onSurface else scheme.surface
+  val darkCheckTint = if (LocalPenLabColors.current.isDark) scheme.surface else scheme.onSurface
+
+  Column(
+    modifier = Modifier.fillMaxWidth().selectableGroup().semantics { contentDescription = "Colour" },
+    verticalArrangement = Arrangement.spacedBy(PenLabSpacing.xs),
+  ) {
+    val swatchGrid: @Composable () -> Unit = {
+      Column {
+        for (row in colors.chunked(SWATCH_COLUMNS)) {
+          Row(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.SpaceEvenly,
+          ) {
+            for (color in row) {
+              val isSelected = color.paperColor == selectedPaperColor
+              val displayColor = Color(InkColors.onScreen(color.paperColor, darkPage) or 0xFF000000.toInt())
+              Box(
+                modifier =
+                  Modifier
+                    .weight(1f)
+                    .height(DenseTouch)
+                    .clip(ringShape)
+                    .selectable(
+                      selected = isSelected,
+                      role = Role.RadioButton,
+                      onClick = { onColorPicked(color.paperColor) },
+                    )
+                    .semantics {
+                      contentDescription = color.name
+                      if (isSelected) selected = true
+                    },
+                contentAlignment = Alignment.Center,
               ) {
-                for (color in row) {
-                  val isSelected = color.paperColor == tool.paperColor
-                  val displayColor = Color(InkColors.onScreen(color.paperColor, darkPage) or 0xFF000000.toInt())
+                Box(
+                  modifier =
+                    Modifier
+                      .size(42.dp)
+                      .then(
+                        if (isSelected) Modifier.border(2.dp, scheme.primary, ringShape)
+                        else Modifier
+                      ),
+                  contentAlignment = Alignment.Center,
+                ) {
                   Box(
                     modifier =
                       Modifier
-                        .weight(1f)
-                        .height(PenLabSpacing.touchTarget)
-                        .clip(ringShape)
-                        .selectable(
-                          selected = isSelected,
-                          role = Role.RadioButton,
-                          onClick = { onColorPicked(color.paperColor) },
-                        )
-                        .semantics {
-                          contentDescription = color.name
-                          if (isSelected) selected = true
-                        },
+                        .size(PenLabLayout.swatchSizeCompact)
+                        .clip(swatchShape)
+                        .background(displayColor)
+                        .border(1.dp, swatchEdge, swatchShape),
                     contentAlignment = Alignment.Center,
                   ) {
-                    Box(
-                      modifier =
-                        Modifier
-                          .size(42.dp)
-                          .then(
-                            if (isSelected) Modifier.border(2.dp, scheme.primary, ringShape)
-                            else Modifier
-                          ),
-                      contentAlignment = Alignment.Center,
-                    ) {
-                      Box(
-                        modifier =
-                          Modifier
-                            .size(PenLabLayout.swatchSizeCompact)
-                            .clip(swatchShape)
-                            .background(displayColor)
-                            .border(1.dp, swatchEdge, swatchShape),
-                        contentAlignment = Alignment.Center,
-                      ) {
-                        if (isSelected) {
-                          Icon(
-                            imageVector = PenLabIcons.CheckBare,
-                            contentDescription = null,
-                            tint = swatchCheckTint(displayColor, lightCheckTint, darkCheckTint),
-                            modifier = Modifier.size(PenLabLayout.iconCompact),
-                          )
-                        }
-                      }
+                    if (isSelected) {
+                      Icon(
+                        imageVector = PenLabIcons.CheckBare,
+                        contentDescription = null,
+                        tint = swatchCheckTint(displayColor, lightCheckTint, darkCheckTint),
+                        modifier = Modifier.size(PenLabLayout.iconCompact),
+                      )
                     }
                   }
                 }
-                repeat(SWATCH_COLUMNS - row.size) {
-                  Spacer(Modifier.weight(1f))
-                }
               }
             }
-          }
-
-          Row(
-            modifier = Modifier.fillMaxWidth(),
-            horizontalArrangement = Arrangement.spacedBy(PenLabSpacing.sm),
-            verticalAlignment = Alignment.CenterVertically,
-          ) {
-            Row(
-              modifier =
-                Modifier
-                  .weight(1f)
-                  .heightIn(min = PenLabSpacing.touchTarget)
-                  .clip(PenLabShapes.small)
-                  .background(PenLabComponentTokens.chipIdleBg)
-                  .clickable(role = Role.Button, onClick = onMoreColors)
-                  .padding(horizontal = PenLabSpacing.md)
-                  .semantics { contentDescription = "More colours" },
-              horizontalArrangement = Arrangement.Center,
-              verticalAlignment = Alignment.CenterVertically,
-            ) {
-              Icon(
-                imageVector = PenLabIcons.Palette,
-                contentDescription = null,
-                tint = scheme.primary,
-                modifier = Modifier.size(PenLabLayout.iconMedium),
-              )
-              Spacer(Modifier.width(PenLabSpacing.sm))
-              Text(
-                text = "More colours",
-                color = scheme.onSurface,
-                style = MaterialTheme.typography.labelLarge,
-                maxLines = 1,
-                softWrap = false,
-                overflow = TextOverflow.Ellipsis,
-              )
-            }
-            if (onPickEyedropper != null) {
-              Row(
-                modifier =
-                  Modifier
-                    .heightIn(min = PenLabSpacing.touchTarget)
-                    .clip(PenLabShapes.small)
-                    .background(PenLabComponentTokens.chipIdleBg)
-                    .clickable(role = Role.Button, onClick = onPickEyedropper)
-                    .padding(horizontal = PenLabSpacing.md)
-                    .semantics { contentDescription = "Pick from page" },
-                horizontalArrangement = Arrangement.Center,
-                verticalAlignment = Alignment.CenterVertically,
-              ) {
-                Icon(
-                  imageVector = PenLabIcons.Eyedropper,
-                  contentDescription = null,
-                  tint = scheme.onSurface,
-                  modifier = Modifier.size(PenLabLayout.iconMedium),
-                )
-                Spacer(Modifier.width(6.dp))
-                Text(
-                  text = "Pick",
-                  color = scheme.onSurface,
-                  style = MaterialTheme.typography.labelLarge,
-                  maxLines = 1,
-                  softWrap = false,
-                )
-              }
+            repeat(SWATCH_COLUMNS - row.size) {
+              Spacer(Modifier.weight(1f))
             }
           }
         }
       }
 
-      if (tool.isFill) {
+    }
+    val actionsRow: @Composable () -> Unit = {
+      Row(horizontalArrangement = Arrangement.spacedBy(PenLabSpacing.sm)) {
+        CompactActionChip(
+          icon = PenLabIcons.Palette,
+          iconTint = scheme.primary,
+          label = "More colours",
+          description = "More colours",
+          onClick = onMoreColors,
+        )
+        if (onPickEyedropper != null) {
+          CompactActionChip(
+            icon = PenLabIcons.Eyedropper,
+            iconTint = scheme.onSurface,
+            label = "Pick",
+            description = "Pick from page",
+            onClick = onPickEyedropper,
+          )
+        }
+      }
+    }
+    if (actionsFirst) {
+      actionsRow()
+      swatchGrid()
+    } else {
+      swatchGrid()
+      actionsRow()
+    }  }
+}
+
+/**
+ * An icon + word button that is only as wide as its content: 36 dp visible, [DenseTouch] tall
+ * touch target (click on the outer box, look on the inner one, as in `PenLabCompactChip`).
+ */
+@Composable
+private fun CompactActionChip(
+  icon: ImageVector,
+  iconTint: Color,
+  label: String,
+  description: String,
+  onClick: () -> Unit,
+) {
+  val scheme = MaterialTheme.colorScheme
+  val interaction = remember { MutableInteractionSource() }
+  Box(
+    modifier =
+      Modifier
+        .heightIn(min = DenseTouch)
+        .widthIn(min = PenLabSpacing.touchTarget)
+        .clickable(
+          interactionSource = interaction,
+          indication = null,
+          role = Role.Button,
+          onClick = onClick,
+        )
+        .semantics { contentDescription = description },
+    contentAlignment = Alignment.Center,
+  ) {
+    Row(
+      modifier =
+        Modifier
+          .heightIn(min = 36.dp)
+          .clip(PenLabShapes.small)
+          .background(PenLabComponentTokens.chipIdleBg)
+          .indication(interaction, ripple(bounded = true))
+          .padding(horizontal = PenLabSpacing.md),
+      horizontalArrangement = Arrangement.Center,
+      verticalAlignment = Alignment.CenterVertically,
+    ) {
+      Icon(
+        imageVector = icon,
+        contentDescription = null,
+        tint = iconTint,
+        modifier = Modifier.size(PenLabLayout.iconMedium),
+      )
+      Spacer(Modifier.width(6.dp))
+      Text(
+        text = label,
+        color = scheme.onSurface,
+        style = MaterialTheme.typography.labelLarge,
+        maxLines = 1,
+        softWrap = false,
+      )
+    }
+  }
+}
+
+/** The three nib cards (Ballpoint / Pressure / Fountain): 58 dp tall, was 68. */
+@Composable
+private fun PenStyleCards(tool: InkTool, darkPage: Boolean, onStylePicked: (PenStyle) -> Unit) {
+  val scheme = MaterialTheme.colorScheme
+  Row(
+    modifier =
+      Modifier
+        .fillMaxWidth()
+        .selectableGroup()
+        .semantics { contentDescription = "Pen style" },
+    horizontalArrangement = Arrangement.spacedBy(6.dp),
+  ) {
+    for (style in PenStyle.entries) {
+      val isSelected = style == tool.style
+      val bg = if (isSelected) PenLabComponentTokens.chipSelectedBg else PenLabComponentTokens.chipIdleBg
+      val fg = if (isSelected) PenLabComponentTokens.chipSelectedContent else scheme.onSurface
+      Column(
+        modifier =
+          Modifier
+            .weight(1f)
+            .heightIn(min = 58.dp)
+            .clip(PenLabShapes.small)
+            .background(bg)
+            .then(
+              if (isSelected) Modifier.border(1.5.dp, scheme.primary, PenLabShapes.small)
+              else Modifier
+            )
+            .selectable(selected = isSelected, role = Role.RadioButton, onClick = { onStylePicked(style) })
+            .padding(horizontal = 6.dp, vertical = 6.dp)
+            .semantics {
+              contentDescription = style.label
+              if (isSelected) selected = true
+            },
+        horizontalAlignment = Alignment.CenterHorizontally,
+        verticalArrangement = Arrangement.spacedBy(2.dp, Alignment.CenterVertically),
+      ) {
+        PenStylePreview(style, tool.paperColor, darkPage)
         Text(
-          text = "Tap inside a closed shape to fill.",
-          color = scheme.onSurfaceVariant,
-          style = MaterialTheme.typography.bodySmall,
+          text = style.label,
+          color = fg,
+          style =
+            MaterialTheme.typography.labelMedium.copy(
+              fontWeight = if (isSelected) FontWeight.SemiBold else FontWeight.Medium,
+            ),
+          maxLines = 1,
+          softWrap = false,
+          overflow = TextOverflow.Ellipsis,
+        )
+      }
+    }
+  }
+}
+
+/** Five technical line patterns: Solid, Dotted, Dashed, Centre, Phantom (48 dp tall, was 54). */
+@Composable
+private fun LinePatternRow(tool: InkTool, darkPage: Boolean, onLinePicked: (LineType) -> Unit) {
+  val scheme = MaterialTheme.colorScheme
+  Row(
+    modifier =
+      Modifier
+        .fillMaxWidth()
+        .selectableGroup()
+        .semantics { contentDescription = "Line pattern" },
+    horizontalArrangement = Arrangement.spacedBy(PenLabSpacing.xs),
+  ) {
+    for (line in LineType.entries) {
+      val isSelected = line == tool.line
+      val bg = if (isSelected) PenLabComponentTokens.chipSelectedBg else PenLabComponentTokens.chipIdleBg
+      val fg = if (isSelected) PenLabComponentTokens.chipSelectedContent else scheme.onSurface
+      Column(
+        modifier =
+          Modifier
+            .weight(1f)
+            .heightIn(min = PenLabSpacing.touchTarget)
+            .clip(PenLabShapes.small)
+            .background(bg)
+            .then(
+              if (isSelected) Modifier.border(1.5.dp, scheme.primary, PenLabShapes.small)
+              else Modifier
+            )
+            .selectable(selected = isSelected, role = Role.RadioButton, onClick = { onLinePicked(line) })
+            .padding(horizontal = 2.dp, vertical = 4.dp)
+            .semantics {
+              contentDescription = "${line.label} line"
+              if (isSelected) selected = true
+            },
+        horizontalAlignment = Alignment.CenterHorizontally,
+        verticalArrangement = Arrangement.spacedBy(2.dp, Alignment.CenterVertically),
+      ) {
+        LinePreview(line, tool.paperColor, darkPage, modifier = Modifier.size(width = 38.dp, height = 16.dp))
+        Text(
+          text = line.label,
+          color = fg,
+          style =
+            PenLabTextStyles.lineTypeLabel.copy(
+              fontWeight = if (isSelected) FontWeight.SemiBold else FontWeight.Medium,
+            ),
+          maxLines = 1,
+          softWrap = false,
         )
       }
     }
@@ -854,13 +977,9 @@ fun PaperPanelContent(
             style = MaterialTheme.typography.labelMedium,
             modifier = Modifier.weight(1f),
           )
-          Row(
-            modifier =
-              Modifier
-                .clip(PenLabShapes.small)
-                .background(PenLabComponentTokens.chipIdleBg),
-            verticalAlignment = Alignment.CenterVertically,
-          ) {
+          // [-] value [+]: the value sits in its own box that hugs the number; the two buttons keep
+          // their 48 dp touch targets without a grey slab behind all three.
+          Row(verticalAlignment = Alignment.CenterVertically) {
             PenLabIconButton(
               icon = PenLabIcons.Minus,
               contentDescription = "Decrease ruling spacing",
@@ -868,13 +987,23 @@ fun PaperPanelContent(
               iconSize = PenLabLayout.iconCompact,
               onClick = { onSpacing(stepPaperSpacingMm(current, -0.5f)) },
             )
-            Text(
-              text = String.format(Locale.US, "%.1f mm", current),
-              color = scheme.onSurface,
-              style = PenLabTextStyles.tabularLabel,
-              textAlign = TextAlign.Center,
-              modifier = Modifier.widthIn(min = 60.dp),
-            )
+            Box(
+              modifier =
+                Modifier
+                  .heightIn(min = PenLabLayout.compactChipHeight)
+                  .widthIn(min = 52.dp)
+                  .clip(PenLabShapes.small)
+                  .background(PenLabComponentTokens.chipIdleBg)
+                  .padding(horizontal = PenLabSpacing.md),
+              contentAlignment = Alignment.Center,
+            ) {
+              Text(
+                text = String.format(Locale.US, "%.1f mm", current),
+                color = scheme.onSurface,
+                style = PenLabTextStyles.tabularLabel,
+                textAlign = TextAlign.Center,
+              )
+            }
             PenLabIconButton(
               icon = PenLabIcons.Plus,
               contentDescription = "Increase ruling spacing",
@@ -884,41 +1013,25 @@ fun PaperPanelContent(
             )
           }
         }
-        Row(
-          modifier = Modifier.fillMaxWidth(),
-          horizontalArrangement = Arrangement.spacedBy(6.dp),
-        ) {
+        // Preset numbers hug their text (see PenLabCompactChip) instead of stretching across the
+        // panel; each chip's touch box already leaves a gap, so the Row adds none.
+        Row(modifier = Modifier.fillMaxWidth()) {
           for (mm in presets) {
-            val isSelected = abs(current - mm) < 0.05f
-            val bg = if (isSelected) PenLabComponentTokens.chipSelectedBg else PenLabComponentTokens.chipIdleBg
-            val fg = if (isSelected) PenLabComponentTokens.chipSelectedContent else scheme.onSurface
-            Box(
+            val selected = abs(current - mm) < 0.05f
+            val label = "${mm.toInt()} mm"
+            PenLabCompactChip(
+              onClick = { onSpacing(mm) },
+              selected = selected,
               modifier =
-                Modifier
-                  .weight(1f)
-                  .heightIn(min = PenLabSpacing.touchTarget)
-                  .clip(PenLabShapes.small)
-                  .background(bg)
-                  .then(
-                    if (isSelected) Modifier.border(1.5.dp, scheme.primary, PenLabShapes.small)
-                    else Modifier
-                  )
-                  .clickable(role = Role.Button) { onSpacing(mm) }
-                  .semantics {
-                    contentDescription = "Spacing ${mm.toInt()} millimetres"
-                    if (isSelected) selected = true
-                  },
-              contentAlignment = Alignment.Center,
+                Modifier.semantics {
+                  contentDescription = "Spacing ${mm.toInt()} millimetres"
+                  this.selected = selected
+                },
             ) {
               Text(
-                text = "${mm.toInt()} mm",
-                color = fg,
-                style =
-                  PenLabTextStyles.tabularMedium.copy(
-                    fontWeight = if (isSelected) FontWeight.SemiBold else FontWeight.Medium,
-                  ),
-                maxLines = 1,
-                softWrap = false,
+                text = label,
+                color = if (selected) PenLabComponentTokens.chipSelectedContent else scheme.onSurface,
+                style = PenLabTextStyles.tabularMedium,
               )
             }
           }
@@ -1447,6 +1560,7 @@ fun SelectionActions(
       verticalAlignment = Alignment.CenterVertically,
     ) {
       SelectionPillAction(
+        stacked = true,
         label = "Copy",
         icon = PenLabIcons.Copy,
         onClick = {
@@ -1455,6 +1569,7 @@ fun SelectionActions(
         },
       )
       SelectionPillAction(
+        stacked = true,
         label = "Cut",
         icon = PenLabIcons.Cut,
         onClick = {
@@ -1463,6 +1578,7 @@ fun SelectionActions(
         },
       )
       SelectionPillAction(
+        stacked = true,
         label = "Paste",
         icon = PenLabIcons.Paste,
         enabled = state.pasteEnabled,
@@ -1472,6 +1588,7 @@ fun SelectionActions(
         },
       )
       SelectionPillAction(
+        stacked = true,
         label = "Duplicate",
         icon = PenLabIcons.Duplicate,
         contentDescription = "Duplicate selection",
@@ -1481,6 +1598,7 @@ fun SelectionActions(
         },
       )
       SelectionPillAction(
+        stacked = true,
         label = "Delete",
         icon = PenLabIcons.Delete,
         destructive = true,
@@ -1493,6 +1611,7 @@ fun SelectionActions(
       SelectionPillDivider()
 
       SelectionPillAction(
+        stacked = true,
         label = "Flip H",
         icon = PenLabIcons.FlipHorizontal,
         contentDescription = "Mirror horizontally",
@@ -1502,6 +1621,7 @@ fun SelectionActions(
         },
       )
       SelectionPillAction(
+        stacked = true,
         label = "Flip V",
         icon = PenLabIcons.FlipVertical,
         contentDescription = "Mirror vertically",
@@ -1568,7 +1688,7 @@ private fun SelectionMorePopover(
   val scheme = MaterialTheme.colorScheme
   PenLabPopoverSurface(
     isPalm = isPalm,
-    modifier = Modifier.width(284.dp).heightIn(max = 460.dp),
+    modifier = Modifier.width(248.dp).heightIn(max = 420.dp),
     contentPadding = PaddingValues(vertical = PenLabSpacing.sm, horizontal = PenLabSpacing.sm),
     verticalArrangement = Arrangement.spacedBy(2.dp),
   ) {
@@ -1660,6 +1780,7 @@ private fun SelectionPillAction(
   enabled: Boolean = true,
   destructive: Boolean = false,
   contentDescription: String = label,
+  stacked: Boolean = false,
 ) {
   val scheme = MaterialTheme.colorScheme
   val interaction = remember { MutableInteractionSource() }
@@ -1686,37 +1807,41 @@ private fun SelectionPillAction(
       else -> scheme.onSurfaceVariant
     }
 
-  Row(
-    modifier =
-      Modifier
-        .heightIn(min = BarHeight)
-        .widthIn(min = PenLabSpacing.touchTarget)
-        .insetPillClickable(interaction, onClick, enabled = enabled)
-        .padding(horizontal = 9.dp)
-        .semantics { this.contentDescription = contentDescription }
-        .graphicsLayer {
-          scaleX = pressScale
-          scaleY = pressScale
-        },
-    verticalAlignment = Alignment.CenterVertically,
-    horizontalArrangement = Arrangement.spacedBy(5.dp, Alignment.CenterHorizontally),
-  ) {
-    Icon(
-      imageVector = icon,
-      contentDescription = null,
-      tint = iconTint,
-      modifier = Modifier.size(17.dp),
-    )
-    Text(
-      text = label,
-      color = tint,
-      style =
-        MaterialTheme.typography.labelLarge.copy(
-          fontWeight = if (destructive) FontWeight.SemiBold else FontWeight.Medium,
-        ),
-      maxLines = 1,
-      softWrap = false,
-    )
+  val labelStyle =
+    if (stacked) MaterialTheme.typography.labelSmall.copy(fontWeight = if (destructive) FontWeight.SemiBold else FontWeight.Medium)
+    else MaterialTheme.typography.labelLarge.copy(fontWeight = if (destructive) FontWeight.SemiBold else FontWeight.Medium)
+  val cell =
+    Modifier
+      .heightIn(min = BarHeight)
+      .widthIn(min = PenLabSpacing.touchTarget)
+      .insetPillClickable(interaction, onClick, enabled = enabled)
+      .padding(horizontal = if (stacked) 6.dp else 9.dp)
+      .semantics { this.contentDescription = contentDescription }
+      .graphicsLayer {
+        scaleX = pressScale
+        scaleY = pressScale
+      }
+
+  if (stacked) {
+    // Icon over label: a cell is as wide as its word (about 52 dp) instead of icon + gap + word
+    // (about 75 dp), so the whole bar is roughly a third shorter to reach across.
+    Column(
+      modifier = cell,
+      horizontalAlignment = Alignment.CenterHorizontally,
+      verticalArrangement = Arrangement.Center,
+    ) {
+      Icon(imageVector = icon, contentDescription = null, tint = iconTint, modifier = Modifier.size(PenLabLayout.iconMedium))
+      Text(text = label, color = tint, style = labelStyle, maxLines = 1, softWrap = false)
+    }
+  } else {
+    Row(
+      modifier = cell,
+      verticalAlignment = Alignment.CenterVertically,
+      horizontalArrangement = Arrangement.spacedBy(5.dp, Alignment.CenterHorizontally),
+    ) {
+      Icon(imageVector = icon, contentDescription = null, tint = iconTint, modifier = Modifier.size(17.dp))
+      Text(text = label, color = tint, style = labelStyle, maxLines = 1, softWrap = false)
+    }
   }
 }
 
@@ -1745,13 +1870,14 @@ private fun SelectionMoreTrigger(
   )
   val fg = if (expanded) scheme.onPrimaryContainer else scheme.onSurface
 
-  Row(
+  // Same icon-over-word cell as the other bar actions, so the row stays even.
+  Column(
     modifier =
       Modifier
         .heightIn(min = BarHeight)
         .widthIn(min = PenLabSpacing.touchTarget)
         .insetPillClickable(interaction, onClick, background = bg)
-        .padding(horizontal = 10.dp)
+        .padding(horizontal = 6.dp)
         .semantics {
           contentDescription = "More selection actions"
           if (expanded) selected = true
@@ -1760,24 +1886,24 @@ private fun SelectionMoreTrigger(
           scaleX = pressScale
           scaleY = pressScale
         },
-    verticalAlignment = Alignment.CenterVertically,
-    horizontalArrangement = Arrangement.spacedBy(PenLabSpacing.xs, Alignment.CenterHorizontally),
+    horizontalAlignment = Alignment.CenterHorizontally,
+    verticalArrangement = Arrangement.Center,
   ) {
-    Text(
-      text = "More",
-      color = fg,
-      style = MaterialTheme.typography.labelLarge,
-      maxLines = 1,
-      softWrap = false,
-    )
     Icon(
       imageVector = PenLabIcons.ChevronDown,
       contentDescription = null,
       tint = if (expanded) scheme.onPrimaryContainer else scheme.onSurfaceVariant,
       modifier =
         Modifier
-          .size(14.dp)
+          .size(PenLabLayout.iconMedium)
           .graphicsLayer { rotationZ = chevronRotation },
+    )
+    Text(
+      text = "More",
+      color = fg,
+      style = MaterialTheme.typography.labelSmall,
+      maxLines = 1,
+      softWrap = false,
     )
   }
 }

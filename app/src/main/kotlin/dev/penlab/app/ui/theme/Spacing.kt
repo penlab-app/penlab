@@ -86,6 +86,23 @@ object PenLabLayout {
   /** Round colour swatch inside its 48dp touch target (room left for the selection ring). */
   val swatchSize = 40.dp
 
+  /**
+   * Visible box of a compact number chip (zoom / angle presets, favourite sizes, ruling presets):
+   * 34 dp, two dp under the other control visuals, so a row of chips reads as lighter than a row
+   * of buttons and the tool panels stay short. At least [compactChipMinWidth] wide, so it hugs "5"
+   * or "100%" instead of filling its 48 dp touch target. [chipTouchInset] on each side plus that
+   * minimum width keeps the touch target at 48 dp wide.
+   */
+  val compactChipHeight = 34.dp
+  val compactChipMinWidth = 40.dp
+  val chipTouchInset = 4.dp
+
+  /**
+   * Gap between a segmented control's track edge and its selected highlight, and between two
+   * segments. One value on every side so the highlight looks evenly inset.
+   */
+  val segmentInset = 3.dp
+
   /** Selected-tile ring and hairline thickness. */
   val ringSelected = 2.dp
   val hairline = 1.dp

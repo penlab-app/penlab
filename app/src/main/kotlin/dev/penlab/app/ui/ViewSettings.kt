@@ -120,6 +120,8 @@ class ViewSettings(context: Context) {
   fun setAutoUpdateCheckEnabled(enabled: Boolean) {
     autoUpdateCheck = enabled
     prefs.edit().putBoolean(KEY_AUTO_UPDATE_CHECK, enabled).apply()
+    // Switching it on means "look now", not "in up to 20 hours": the next time PenLab comes to the front it checks.
+    if (enabled) lastAutoUpdateCheckMs = 0L
   }
 
   /** When the last automatic check got an answer from GitHub (epoch ms; 0 = never). */

@@ -1,9 +1,6 @@
 package dev.penlab.app.ui
 
 import androidx.compose.foundation.ExperimentalFoundationApi
-import androidx.compose.foundation.background
-import androidx.compose.foundation.clickable
-import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
@@ -13,8 +10,6 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.layout.widthIn
-import androidx.compose.foundation.layout.wrapContentSize
 import androidx.compose.foundation.selection.toggleable
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
@@ -31,10 +26,10 @@ import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.dp
+import dev.penlab.app.ui.components.PenLabCompactChip
 import dev.penlab.app.ui.components.PenLabMenuItem
 import dev.penlab.app.ui.components.PenLabPopoverSurface
 import dev.penlab.app.ui.components.PenLabSwitchRow
-import dev.penlab.app.ui.theme.PenLabComponentTokens
 import dev.penlab.app.ui.theme.PenLabLayout
 import dev.penlab.app.ui.theme.PenLabShapes
 import dev.penlab.app.ui.theme.PenLabSpacing
@@ -167,30 +162,19 @@ private fun PresetRow(
         )
       }
     }
-    FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+    // No spacing: each compact chip's 48 dp touch box already leaves a gap between the visible boxes.
+    FlowRow {
       for (preset in presets) {
-        Chip(label(preset), Modifier.combinedClickable(role = Role.Button, onClick = { onPick(preset) }, onLongClick = { onRemove(preset) }))
+        PenLabCompactChip(onClick = { onPick(preset) }, onLongClick = { onRemove(preset) }) {
+          Text(label(preset), color = scheme.onSurface, style = PenLabTextStyles.tabularLabel)
+        }
       }
-      Chip("+", Modifier.clickable(role = Role.Button, onClick = onAdd).semantics { contentDescription = addLabel })
+      PenLabCompactChip(
+        onClick = onAdd,
+        modifier = Modifier.semantics { contentDescription = addLabel },
+      ) {
+        Text("+", color = scheme.onSurface, style = PenLabTextStyles.tabularLabel)
+      }
     }
   }
-}
-
-@Composable
-private fun Chip(text: String, modifier: Modifier) {
-  val shape = PenLabShapes.small
-  Text(
-    text,
-    color = MaterialTheme.colorScheme.onSurface,
-    style = PenLabTextStyles.tabularLabel,
-    modifier =
-      Modifier.clip(shape)
-        .background(PenLabComponentTokens.chipIdleBg, shape)
-        .then(modifier)
-        .heightIn(min = PenLabSpacing.touchTarget)
-        .widthIn(min = PenLabSpacing.touchTarget)
-        // Centre the text in the 48 dp chip; a bare Text draws at the top and left a band under it.
-        .wrapContentSize(Alignment.Center)
-        .padding(horizontal = 14.dp, vertical = 10.dp),
-  )
 }

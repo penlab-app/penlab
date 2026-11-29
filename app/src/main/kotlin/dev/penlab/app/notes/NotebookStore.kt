@@ -35,7 +35,7 @@ data class NotebookInfo(
   /** Layer names, bottom first; which are hidden; which one the pen draws on. */
   val layerNames: List<String> = listOf("Layer 1"),
   /**
-   * The notebook's recordings: opaque references a media plugin gave (a URI, a path; Graphite's were paths). A stroke's
+   * The notebook's recordings: opaque references a media plugin gave (a URI, a path; older notebooks used paths). A stroke's
    * MediaMark holds an index into this list, so entries are only ever appended (see RecordingRefs). PenLab owns the list.
    */
   val recordings: List<String> = emptyList(),

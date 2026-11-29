@@ -171,7 +171,7 @@ class MediaSessions(
   /**
    * A tap on ink asked the plugin to play recording [recordingIndex] (what the seek request carried): reports for it are
    * accepted from now on even if the notebook is no longer bound. This is what makes the glow work for a recording whose
-   * reference the plugin does not recognise (a notebook migrated from Graphite): it reports the index it was sent.
+   * reference the plugin does not recognise (a notebook migrated from the older format): it reports the index it was sent.
    */
   fun noteSeek(recordingIndex: Int) {
     if (recordingIndex >= 0) seekedIndex = recordingIndex
@@ -242,7 +242,7 @@ class MediaSessions(
     /** A playback report older than this is stale: the glow goes (the player was closed or died). */
     const val PLAYBACK_STALE_MS = 15_000L
 
-    /** A tap on ink starts the audio this much BEFORE the stroke was written, so the sentence it belongs to is heard from its start (Graphite's lead). */
+    /** A tap on ink starts the audio this much BEFORE the stroke was written, so the sentence it belongs to is heard from its start (the original lead time). */
     const val SEEK_LEAD_MS = 2_000L
 
     /** Where a tap on ink with [markPositionMs] starts the audio. */

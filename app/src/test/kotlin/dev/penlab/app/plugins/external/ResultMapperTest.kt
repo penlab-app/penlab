@@ -135,7 +135,7 @@ class ResultMapperTest {
 
   @Test
   fun cannotReadMeIsNullNotACrash() {
-    assertNull(ResultMapper.toNotebook(Wire.Error("not a Samsung note"), Files(), tmp.newFolder()))
+    assertNull(ResultMapper.toNotebook(Wire.Error("not an example note"), Files(), tmp.newFolder()))
     assertNull(ResultMapper.toNotebook(Wire.None, Files(), tmp.newFolder()))
   }
 

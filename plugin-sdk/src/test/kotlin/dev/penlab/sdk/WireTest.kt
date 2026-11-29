@@ -346,10 +346,10 @@ class WireTest {
 
   @Test
   fun aSeekCarriesTheRecordingIndexNextToRefAndPosition() {
-    val json = PenLabPluginService.mediaSeekRequest("Recordings/Graphite/x.m4a", 9_000, recordingIndex = 4)
+    val json = PenLabPluginService.mediaSeekRequest("Recordings/Notes/x.m4a", 9_000, recordingIndex = 4)
     val o = org.json.JSONObject(json)
     assertEquals(4, o.getInt("recordingIndex"))
-    assertEquals("Recordings/Graphite/x.m4a", o.getString("ref"))
+    assertEquals("Recordings/Notes/x.m4a", o.getString("ref"))
     assertEquals(9_000L, o.getLong("positionMs"))
     val call = PluginCall(PenLabBridge.CAP_MEDIA_SEEK, PluginRequest.fromJson(json), android.os.Bundle())
     assertEquals(4, call.mediaSeekRecordingIndex)

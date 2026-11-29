@@ -186,7 +186,12 @@ class ExternalPluginManager(
     registry.replaceExternal(
       enabled.map { ExternalPlugin(it.manifest!!, it.packageName, transportFor(ComponentName(it.packageName, it.serviceName)), env, it.icons) }
     )
-    rows = discovered.map { PluginRows.row(it, consent.isEnabled(it.packageName, it.trusted), it.manifest?.id?.let(registry::isSwitchedOff) == true) }
+    // The registry skips a plugin whose id an earlier one already uses; say so on its row instead of
+    // leaving its switch on with nothing happening (a copied sample-plugin that kept the sample's id).
+    val duplicates = PluginRows.duplicateIdProblems(enabled)
+    rows = discovered.map {
+      PluginRows.row(it, consent.isEnabled(it.packageName, it.trusted), it.manifest?.id?.let(registry::isSwitchedOff) == true, duplicates[it.packageName])
+    }
     version++
   }
 
@@ -197,7 +202,22 @@ class ExternalPluginManager(
 
 /** Turning discovered plugins into what Settings shows. */
 object PluginRows {
-  fun row(plugin: DiscoveredPlugin, enabled: Boolean, switchedOff: Boolean): PluginRow {
+  /**
+   * For each plugin in [plugins] (in load order) whose manifest id an earlier one already uses: the
+   * problem to show on its row. The registry loads only the first of them.
+   */
+  fun duplicateIdProblems(plugins: List<DiscoveredPlugin>): Map<String, String> {
+    val firstById = HashMap<String, DiscoveredPlugin>()
+    val problems = HashMap<String, String>()
+    for (p in plugins) {
+      val id = p.manifest?.id ?: continue
+      val first = firstById.putIfAbsent(id, p) ?: continue
+      problems[p.packageName] = "uses the same id (\"$id\") as ${first.manifest?.name ?: first.packageName}; give it its own \"id\" in penlab_plugin.json"
+    }
+    return problems
+  }
+
+  fun row(plugin: DiscoveredPlugin, enabled: Boolean, switchedOff: Boolean, extraProblem: String? = null): PluginRow {
     val m = plugin.manifest
     return PluginRow(
       packageName = plugin.packageName,
@@ -207,7 +227,7 @@ object PluginRows {
       trusted = plugin.trusted,
       enabled = enabled && m != null,
       switchedOff = switchedOff && enabled,
-      problem = plugin.problem,
+      problem = plugin.problem ?: extraProblem,
     )
   }
 
@@ -217,6 +237,6 @@ object PluginRows {
       is CapabilityDecl.ImporterDecl -> "importer"
       is CapabilityDecl.ScreenDecl -> "screen"
       is CapabilityDecl.RecogniserDecl -> "recogniser (not used yet)"
-      is CapabilityDecl.MediaDecl -> "lecture recording"
+      is CapabilityDecl.MediaDecl -> "recording"
     }
 }

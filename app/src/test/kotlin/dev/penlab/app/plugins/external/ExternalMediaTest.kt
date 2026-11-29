@@ -104,10 +104,10 @@ class ExternalMediaTest {
       json = j
       TransportOutcome.Ok(none, ResultFiles.EMPTY)
     }
-    r.mediaPlugins().single().capability.seek("Recordings/Graphite/x.m4a", 4_000, recordingIndex = 3)
+    r.mediaPlugins().single().capability.seek("Recordings/Notes/x.m4a", 4_000, recordingIndex = 3)
     val o = JSONObject(json!!)
     assertEquals(3, o.getInt("recordingIndex"))
-    assertEquals("Recordings/Graphite/x.m4a", o.getString("ref"))
+    assertEquals("Recordings/Notes/x.m4a", o.getString("ref"))
     assertEquals(4_000L, o.getLong("positionMs"))
   }
 

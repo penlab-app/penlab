@@ -15,9 +15,9 @@ class ExternalManifestTest {
   fun validManifestWithEveryKind() {
     val m = ok(
       """
-      { "id": "dev.akram.penlab.samsung", "name": "Samsung Notes import", "apiVersion": 2,
+      { "id": "org.example.importer", "name": "Example import", "apiVersion": 2,
         "capabilities": [
-          { "kind": "importer", "id": "sdocx", "label": "Samsung Notes (.sdocx)", "mimeTypes": ["application/octet-stream"], "extensions": [".SDocX", "sdocx"] },
+          { "kind": "importer", "id": "ink", "label": "Example notes (.ink)", "mimeTypes": ["application/octet-stream"], "extensions": [".INK", "ink"] },
           { "kind": "pageAction", "id": "latex", "label": "To LaTeX", "icon": "@drawable/x", "selection": "required" },
           { "kind": "pageAction", "id": "clean", "label": "Clean", "selection": "none" },
           { "kind": "pageAction", "id": "any", "label": "Any" },
@@ -28,12 +28,12 @@ class ExternalManifestTest {
         "permissions": ["network", "microphone"] }
       """,
     )
-    assertEquals("dev.akram.penlab.samsung", m.id)
-    assertEquals("Samsung Notes import", m.name)
+    assertEquals("org.example.importer", m.id)
+    assertEquals("Example import", m.name)
     assertEquals(listOf("network", "microphone"), m.permissions)
     assertEquals(7, m.capabilities.size)
     val importer = m.capabilities[0] as CapabilityDecl.ImporterDecl
-    assertEquals(listOf("sdocx", "sdocx"), importer.extensions) // dot stripped, lower-cased
+    assertEquals(listOf("ink", "ink"), importer.extensions) // dot stripped, lower-cased
     assertEquals(SelectionRule.REQUIRED, (m.capabilities[1] as CapabilityDecl.PageActionDecl).selection)
     assertEquals(SelectionRule.NONE, (m.capabilities[2] as CapabilityDecl.PageActionDecl).selection)
     assertEquals(SelectionRule.ANY, (m.capabilities[3] as CapabilityDecl.PageActionDecl).selection)
@@ -126,7 +126,7 @@ class ExternalManifestTest {
   fun `screen placement topBar is read`() {
     val m = ok(
       """{"id":"a.b","name":"P","apiVersion":2,"capabilities":[
-        {"kind":"screen","id":"hub","label":"Claude AI","activity":".A","placement":"topBar"}
+        {"kind":"screen","id":"hub","label":"Assistant","activity":".A","placement":"topBar"}
       ]}""",
     )
     assertEquals(dev.penlab.app.plugins.ScreenPlacement.TOP_BAR, (m.capabilities.single() as CapabilityDecl.ScreenDecl).placement)

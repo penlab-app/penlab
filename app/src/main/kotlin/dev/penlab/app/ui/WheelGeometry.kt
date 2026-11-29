@@ -41,7 +41,7 @@ internal object WheelGeometry {
    * sides of the edge's direction: the visible arc is 270 - 2 * this = 190 degrees, so it is always
    * more than a half circle (a quarter disc would be 90).
    */
-  const val ARC_CUT_DEG = 72f // Akram 26 Nov sketch: hub closer to the corner (same distance from both edges), ~146° of ring visible
+  const val ARC_CUT_DEG = 72f // design sketch, 26 Nov: hub closer to the corner (same distance from both edges), ~146° of ring visible
 
   /** A colour dot's cell on the small inner arc (smaller than a tool cell so it fits between button and ring). */
   const val COLOR_CELL_DP = 44f
@@ -164,7 +164,7 @@ internal object WheelGeometry {
    */
   fun colorRing(tool: Ring, toolCell: Float, colorCell: Float, hubHalf: Float, hubClearance: Float, cellGap: Float): Ring {
     val innerEdge = hubHalf + hubClearance
-    // Akram 26 Nov: the light zone should be thin, so the dots hug the button.
+    // Design review 26 Nov: the light zone should be thin, so the dots hug the button.
     val radius = innerEdge + colorCell / 2f + cellGap
     val toolCut = (tool.radius * Math.sin(Math.toRadians((-tool.startDeg).toDouble()))).toFloat().coerceAtLeast(0f)
     val depth = (toolCell / 2f + toolCut - colorCell / 2f).coerceAtLeast(0f)

@@ -284,7 +284,7 @@ object StrokeMeshes {
 /**
  * A stroke's place in a recording (the "media" plugin capability, docs/plugin-bridge.md): the recording's number in
  * the notebook's list (high 32 bits) and the position in milliseconds (low 32 bits, up to 49 days) packed in one
- * Long. The packing is Graphite's AudioMark, so notebooks written by Graphite keep working. PenLab stamps it at pen-up
+ * Long. The packing is the original AudioMark format, so older notebooks keep working. PenLab stamps it at pen-up
  * while a media plugin records; with no media plugin installed the mark is only carried through loading, editing and
  * saving.
  */

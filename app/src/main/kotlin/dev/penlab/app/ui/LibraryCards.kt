@@ -170,7 +170,9 @@ internal fun NotebookCard(
             resolved.image,
             contentDescription = null,
             contentScale = ContentScale.Crop,
-            alignment = Alignment.TopCenter,
+            // An endless canvas is cropped from its top-left, where writing starts (from the centre
+            // its first words were cut off); a page keeps its top centre.
+            alignment = if (endless) Alignment.TopStart else Alignment.TopCenter,
             // Fallback for older notebooks without cover-dark.jpg yet; newly saved dark covers already match.
             colorFilter = if (resolved.invertFallback) InvertCover else null,
             modifier = Modifier.fillMaxSize()

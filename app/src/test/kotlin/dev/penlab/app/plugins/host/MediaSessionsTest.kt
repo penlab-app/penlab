@@ -222,8 +222,8 @@ class MediaSessionsTest {
 
   @Test
   fun playbackForAnIndexTheNotebookDoesNotListIsDroppedUntilASeekAsksForIt() {
-    // A notebook migrated from Graphite: the plugin cannot match the ref, so it reports the index the seek carried.
-    open(recordings = listOf("Recordings/Graphite/a.m4a", "Recordings/Graphite/b.m4a"))
+    // A notebook migrated from the older format: the plugin cannot match the ref, so it reports the index the seek carried.
+    open(recordings = listOf("Recordings/Notes/a.m4a", "Recordings/Notes/b.m4a"))
     sessions.playbackPosition("p", 5, 1_000, true)
     assertNull(sessions.playback) // 5 is not in a 2-entry list
     sessions.noteSeek(5)

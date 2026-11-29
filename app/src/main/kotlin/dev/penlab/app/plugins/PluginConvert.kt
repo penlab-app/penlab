@@ -25,7 +25,13 @@ object PluginConvert {
     val xs = FloatArray(n) { s.x(it) / unitsPerMm }
     val ys = FloatArray(n) { s.y(it) / unitsPerMm }
     val pressures = FloatArray(n) { s.points[it * InkStroke.FLOATS_PER_POINT + 2].let { p -> if (p < 0f) -1f else p } }
-    return PluginStroke(xs, ys, pressures, s.times.copyOf(), if (s.isHighlighter) Tool.HIGHLIGHTER else Tool.PEN, s.brush.colorIntArgb, s.brush.size / unitsPerMm)
+    // Pen family and layer travel too, so a plugin that hands strokes back (or copies them) keeps
+    // a fountain pen a fountain pen on the same layer (before, every stroke went out as "pressure", layer -1).
+    return PluginStroke(
+      xs, ys, pressures, s.times.copyOf(), if (s.isHighlighter) Tool.HIGHLIGHTER else Tool.PEN, s.brush.colorIntArgb, s.brush.size / unitsPerMm,
+      family = if (s.isHighlighter) "highlighter" else dev.penlab.app.ink.PenBrushes.idOf(s.brush.family),
+      layer = s.layer,
+    )
   }
 
   /**

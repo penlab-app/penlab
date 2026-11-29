@@ -212,6 +212,10 @@ fun PenLabIconButton(
 /**
  * Crisp segmented control with optional leading Phosphor Duotone icon per segment, tonal active
  * highlight (solid primary, so the chosen option reads at a glance), >=48dp touch height per option, and smooth transitions respecting [Motion.speed].
+ *
+ * The selected highlight is the whole option cell, so it sits [PenLabLayout.segmentInset] from the
+ * track edge on all four sides and the same distance from its neighbour. (It used to carry an extra
+ * 2dp of vertical padding, which left it 5dp from the top and bottom but 3dp from the left and right.)
  */
 @Composable
 fun <T> PenLabSegmentedControl(
@@ -233,14 +237,14 @@ fun <T> PenLabSegmentedControl(
             .fillMaxWidth()
             .clip(PenLabShapes.small)
             .background(PenLabComponentTokens.chipIdleBg)
-            .padding(3.dp)
+            .padding(PenLabLayout.segmentInset)
             .selectableGroup(),
-        verticalArrangement = Arrangement.spacedBy(3.dp),
+        verticalArrangement = Arrangement.spacedBy(PenLabLayout.segmentInset),
       ) {
         for (rowOptions in options.chunked(columns)) {
           Row(
             modifier = Modifier.fillMaxWidth(),
-            horizontalArrangement = Arrangement.spacedBy(3.dp),
+            horizontalArrangement = Arrangement.spacedBy(PenLabLayout.segmentInset),
             verticalAlignment = Alignment.CenterVertically,
           ) {
             for (option in rowOptions) {
@@ -267,9 +271,9 @@ fun <T> PenLabSegmentedControl(
             .fillMaxWidth()
             .clip(PenLabShapes.small)
             .background(PenLabComponentTokens.chipIdleBg)
-            .padding(3.dp)
+            .padding(PenLabLayout.segmentInset)
             .selectableGroup(),
-        horizontalArrangement = Arrangement.spacedBy(3.dp),
+        horizontalArrangement = Arrangement.spacedBy(PenLabLayout.segmentInset),
         verticalAlignment = Alignment.CenterVertically,
       ) {
         for (option in options) {
@@ -342,7 +346,6 @@ private fun <T> SegmentedOptionCell(
           role = Role.RadioButton,
           onClick = { onSelect(option) },
         )
-        .padding(vertical = 2.dp)
         .graphicsLayer {
           scaleX = pressScale
           scaleY = pressScale

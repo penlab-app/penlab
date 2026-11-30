@@ -263,7 +263,7 @@ class MainActivity : ComponentActivity() {
   private val externalPlugins by lazy { ExternalPluginManager(applicationContext, plugins, PluginConsent(PrefsConsentStore(applicationContext)), io) }
 
   /** A plugin screen that was started and has not answered yet (one at a time). */
-  private class PendingScreen(val entry: PluginRegistry.Entry<PageAction>, val screen: ExternalScreen, val notebook: OpenNotebook, val selectionEmpty: Boolean, val staged: StagedScreen)
+  private class PendingScreen(val entry: PluginRegistry.Entry<PageAction>, val screen: ExternalScreen, val notebook: OpenNotebook, val selectionEmpty: Boolean, val staged: StagedScreen, val selectionBoundsMm: RectF)
 
   private var pendingScreen: PendingScreen? = null
   private val screenResult = registerForActivityResult(ActivityResultContracts.StartActivityForResult()) { result -> onScreenResult(result.resultCode, result.data) }
@@ -1490,17 +1490,21 @@ class MainActivity : ComponentActivity() {
       return
     }
     exportMessage = "Running “$label”…"
+    // Fingers pan the page while the plugin works, even on the selection (see InkCanvasView.pluginRunning).
+    canvas.pluginRunning = true
+    val sourceBoundsMm = RectF(selection.boundsMm)
     runningPluginCancel = { (entry.capability as? ExternalPageAction)?.cancel() }
     pluginCancelAction = ::cancelRunningPlugin
     runningPluginJob =
       lifecycleScope.launch {
         try {
           val outcome = plugins.runAction(entry, selection, page)
-          handleOutcome(outcome, notebook, selection.isEmpty, label)
+          handleOutcome(outcome, notebook, selection.isEmpty, label, sourceBoundsMm)
         } catch (_: kotlinx.coroutines.CancellationException) {
           exportMessage = "Cancelled “$label”."
         } finally {
           pluginBusy = false
+          canvas.pluginRunning = false
           runningPluginJob = null
           runningPluginCancel = null
           pluginCancelAction = null
@@ -1518,7 +1522,13 @@ class MainActivity : ComponentActivity() {
   }
 
   /** What to do with the outcome of a plugin action or screen (main thread). */
-  private fun handleOutcome(outcome: PluginRegistry.ActionOutcome, notebook: OpenNotebook, selectionWasEmpty: Boolean, label: String) {
+  private fun handleOutcome(
+    outcome: PluginRegistry.ActionOutcome,
+    notebook: OpenNotebook,
+    selectionWasEmpty: Boolean,
+    label: String,
+    selectionBoundsMm: RectF? = null,
+  ) {
     when (outcome) {
       is PluginRegistry.ActionOutcome.Place -> {
         // Pictures are written to the notebook's images/ off the main thread, then everything is placed as one undo step.
@@ -1527,7 +1537,7 @@ class MainActivity : ComponentActivity() {
           val staged = PluginItemMaterialiser.stage(outcome.items, pictures)
           main.post {
             exportMessage = null // takes "Running…" down
-            if (open === notebook) notebook.canvas.placePluginItems(staged, outcome.strokes, selectionWasEmpty)
+            if (open === notebook) notebook.canvas.placePluginItems(staged, outcome.strokes, selectionWasEmpty, selectionBoundsMm)
           }
         }
       }
@@ -1578,7 +1588,7 @@ class MainActivity : ComponentActivity() {
         }
       main.post {
         pluginBusy = false
-        pendingScreen = PendingScreen(entry, screen, notebook, selection.isEmpty, staged)
+        pendingScreen = PendingScreen(entry, screen, notebook, selection.isEmpty, staged, RectF(selection.boundsMm))
         try {
           screenResult.launch(staged.intent)
         } catch (e: Exception) {
@@ -1612,7 +1622,7 @@ class MainActivity : ComponentActivity() {
         }
       pending.staged.session.delete()
       pluginBusy = false
-      handleOutcome(outcome, pending.notebook, pending.selectionEmpty, label)
+      handleOutcome(outcome, pending.notebook, pending.selectionEmpty, label, pending.selectionBoundsMm)
     }
   }
 

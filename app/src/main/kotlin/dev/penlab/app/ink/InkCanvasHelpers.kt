@@ -88,8 +88,9 @@ internal fun applySavedLayers(current: SavedLayers, state: SavedLayers): SavedLa
 
 // ---- Line-extension axis snapping --------------------------------------------------------------
 
-internal const val LINE_SNAP_COS_THRESHOLD = 0.9945219f // cos(6°)
-internal const val LINE_SNAP_PERP_SLOP_DP = 14f
+// Wide enough that pulling a line longer by hand stays on it (6° / 14 dp let it wander off).
+internal const val LINE_SNAP_COS_THRESHOLD = 0.9902681f // cos(8°)
+internal const val LINE_SNAP_PERP_SLOP_DP = 20f
 
 /**
  * Snaps a dragged line endpoint ([rawX], [rawY]) onto the forward ray from ([anchorX], [anchorY])
@@ -129,15 +130,17 @@ internal fun snapPointToLineRay(
 
 // ---- Velocity-scaled eraser --------------------------------------------------------------------
 
-internal const val ERASER_VEL_MIN_SPEED_DP_PER_SEC = 250f
-internal const val ERASER_VEL_MAX_SPEED_DP_PER_SEC = 1400f
-internal const val ERASER_VEL_MAX_FACTOR = 2.2f
-private const val ERASER_VEL_EMA_TAU_MS = 80f
+// Tuned so the growth is clearly visible on an ordinary quick scrub (user report: the first
+// version, 250..1400 dp/s up to 2.2x, was barely noticeable).
+internal const val ERASER_VEL_MIN_SPEED_DP_PER_SEC = 150f
+internal const val ERASER_VEL_MAX_SPEED_DP_PER_SEC = 900f
+internal const val ERASER_VEL_MAX_FACTOR = 3.0f
+private const val ERASER_VEL_EMA_TAU_MS = 60f
 
 /**
- * Computes the EMA-smoothed eraser radius multiplier in `[1.0f, 2.2f]`.
+ * Computes the EMA-smoothed eraser radius multiplier in `[1.0f, ERASER_VEL_MAX_FACTOR]`.
  * Returns `1.0f` immediately when [enabled] is false; target ramps linearly from `1.0f` at
- * `250 dp/s` up to `2.2f` at `1400 dp/s`.
+ * [ERASER_VEL_MIN_SPEED_DP_PER_SEC] up to [ERASER_VEL_MAX_FACTOR] at [ERASER_VEL_MAX_SPEED_DP_PER_SEC].
  */
 internal fun computeVelocityScaledFactor(
   speedDpPerSec: Float,
@@ -164,9 +167,12 @@ internal fun computeVelocityScaledFactor(
 
 // ---- Plugin diagram placement scale ------------------------------------------------------------
 
-internal const val PLUGIN_SELECTION_OVERSIZE_RATIO = 1.35f
-internal const val PLUGIN_SELECTION_TARGET_RATIO = 1.15f
-internal const val PLUGIN_MIN_FLOOR_MM = 40f
+// A result more than 10% bigger than the drawing it came from is brought down to the drawing's
+// size (user report: "the diagrams spawn way too big; generate at a similar scale to the original
+// drawing"; the first version only acted above 1.35x, shrank to 1.15x and never below 40 mm).
+internal const val PLUGIN_SELECTION_OVERSIZE_RATIO = 1.1f
+internal const val PLUGIN_SELECTION_TARGET_RATIO = 1.0f
+internal const val PLUGIN_MIN_FLOOR_MM = 20f
 internal const val PLUGIN_VIEWPORT_MAX_FRACTION = 0.65f
 
 internal data class PluginPlacementTransform(
@@ -182,9 +188,11 @@ internal data class PluginPlacementTransform(
  * in page units for plugin items/strokes whose union bounds are [incomingLeft..incomingBottom].
  *
  * - When [wasEmpty] is false and selection bounds are non-empty: if the incoming diagram's max
- *   dimension exceeds `1.35x` of the selection's max dimension, scales it down uniformly toward
- *   `1.15x` of the selection's max dimension (respecting [minFloorPage] so tiny text snippets
- *   still yield readable diagrams).
+ *   dimension exceeds `1.1x` of the selection's max dimension, scales it down uniformly to the
+ *   selection's max dimension (never below [minFloorPage], so tiny text snippets still yield
+ *   readable diagrams). A result that overlaps the drawing (a clean-up in place) is then centred
+ *   on the drawing; one placed beside it is scaled towards its corner nearest the drawing, so it
+ *   stays beside it rather than drifting away.
  * - When [wasEmpty] is true: uniformly clamps oversized diagrams to fit within `65%` of the
  *   visible viewport width/height and centers them in the visible viewport.
  */
@@ -233,14 +241,26 @@ internal fun computePluginPlacementTransform(
   if (inMax <= 1e-3f || selMax <= 1e-3f) {
     return PluginPlacementTransform(scale = 1f, anchorX = inCx, anchorY = inCy, dx = 0f, dy = 0f)
   }
-  val scale =
-    if (inMax > selMax * PLUGIN_SELECTION_OVERSIZE_RATIO) {
-      val targetMax = maxOf(selMax * PLUGIN_SELECTION_TARGET_RATIO, minFloorPage.coerceAtLeast(0f))
-      (targetMax / inMax).coerceAtMost(1f)
-    } else {
-      1f
-    }
-  return PluginPlacementTransform(scale = scale, anchorX = inCx, anchorY = inCy, dx = 0f, dy = 0f)
+  if (inMax <= selMax * PLUGIN_SELECTION_OVERSIZE_RATIO) {
+    return PluginPlacementTransform(scale = 1f, anchorX = inCx, anchorY = inCy, dx = 0f, dy = 0f)
+  }
+  val targetMax = maxOf(selMax * PLUGIN_SELECTION_TARGET_RATIO, minFloorPage.coerceAtLeast(0f))
+  val scale = (targetMax / inMax).coerceAtMost(1f)
+  val overlaps =
+    incomingLeft < selectionRight && incomingRight > selectionLeft &&
+      incomingTop < selectionBottom && incomingBottom > selectionTop
+  if (overlaps) {
+    // In place: scaled about its centre, then centred on the drawing it replaces.
+    val selCx = (selectionLeft + selectionRight) * 0.5f
+    val selCy = (selectionTop + selectionBottom) * 0.5f
+    return PluginPlacementTransform(scale = scale, anchorX = inCx, anchorY = inCy, dx = selCx - inCx, dy = selCy - inCy)
+  }
+  // Beside the drawing: shrink towards the corner nearest it so the gap stays the same.
+  val selCx = (selectionLeft + selectionRight) * 0.5f
+  val selCy = (selectionTop + selectionBottom) * 0.5f
+  val ax = if (abs(incomingLeft - selCx) <= abs(incomingRight - selCx)) incomingLeft else incomingRight
+  val ay = if (abs(incomingTop - selCy) <= abs(incomingBottom - selCy)) incomingTop else incomingBottom
+  return PluginPlacementTransform(scale = scale, anchorX = ax, anchorY = ay, dx = 0f, dy = 0f)
 }
 
 // ---- Tap-to-select hit-testing -----------------------------------------------------------------
@@ -307,3 +327,13 @@ internal fun finalizeRubberBandLinePoints(state: RubberBandLineState): List<Poin
     else Point(state.endX, state.endY)
   return listOf(Point(state.anchorX, state.anchorY), endPoint)
 }
+
+// ---- Tap-to-deselect ---------------------------------------------------------------------------
+
+/**
+ * A finger tap that hits no object lets go of the current selection with any tool (photos and
+ * diagrams can be tap-selected while the pen is out, so tapping away must work with it too).
+ * In presentation mode nothing is selectable, so there is nothing to drop.
+ */
+internal fun shouldTapClearSelection(hasSelection: Boolean, presenting: Boolean): Boolean =
+  hasSelection && !presenting

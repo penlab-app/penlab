@@ -107,18 +107,40 @@ class PdfBackground(file: File, private val onReady: () -> Unit) : Closeable {
     val have = cache.get(pdfPage)
     val shown = have ?: previews.get(pdfPage)
     if (pdfPage in pending) return shown
-    val target = bucket(wantedWidth)
+    // Capped so the pages in view always fit in the cache together (see PdfCacheBudget.kt).
+    val target = renderWidth(pdfPage, wantedWidth)
     // The sharp picture is made once the view is still; until then the preview shows. With no
     // preview yet (just opened), a sharp one is made straight away.
     if ((mayRender || shown == null) && (have == null || have.width < target * 0.8f)) render(pdfPage, target)
     return shown
   }
 
-  /** Renders a page that is about to come into view (the ones just above and below), if it has no picture. */
-  fun prefetch(pdfPage: Int, wantedWidth: Int) {
+  /**
+   * Renders a page that is about to come into view (the ones just above and below), if it has no
+   * picture, around PDF page [around] (the one in view). It only does so when the picture fits in
+   * the cache beside the ones already there: making a neighbour must never push out the page
+   * being looked at (that made the page flicker between sharp and blurry, see PdfCacheBudget.kt).
+   * Pages far from [around] are dropped first to make room.
+   */
+  fun prefetch(pdfPage: Int, wantedWidth: Int, around: Int) {
     if (pdfPage < 0 || cache.get(pdfPage) != null || pdfPage in pending) return
-    render(pdfPage, bucket(wantedWidth))
+    for (far in pdfPagesToDrop(cache.snapshot().keys, around)) cache.remove(far)
+    val width = renderWidth(pdfPage, wantedWidth)
+    val bytes = pdfBitmapBytes(width, aspectOf(pdfPage))
+    if (!pdfPrefetchFits(cache.size().toLong(), reserved.values.sum(), bytes, cache.maxSize().toLong())) return
+    reserved[pdfPage] = bytes
+    render(pdfPage, width)
   }
+
+  /** Bytes promised to neighbour pages being made ahead of time (main thread only). */
+  private val reserved = HashMap<Int, Long>()
+
+  /** Height / width of a PDF page, from its preview once there is one. */
+  private fun aspectOf(pdfPage: Int): Float =
+    previews.get(pdfPage)?.let { it.height.toFloat() / it.width } ?: PDF_DEFAULT_ASPECT
+
+  private fun renderWidth(pdfPage: Int, wantedWidth: Int): Int =
+    pdfRenderWidth(wantedWidth, aspectOf(pdfPage), cache.maxSize().toLong() / PDF_PAGES_THAT_MUST_FIT)
 
   private fun render(pdfPage: Int, width: Int) {
     pending += pdfPage
@@ -144,6 +166,7 @@ class PdfBackground(file: File, private val onReady: () -> Unit) : Closeable {
         }
       main.post {
         pending -= pdfPage
+        reserved -= pdfPage
         if (bitmap != null) {
           cache.put(pdfPage, bitmap)
           onReady()
@@ -174,9 +197,6 @@ class PdfBackground(file: File, private val onReady: () -> Unit) : Closeable {
       Log.e(TAG, "Could not draw PDF page $pdfPage", e)
       null
     }
-
-  /** Widths come in steps of 512 px (up to 4096), so small zoom changes do not re-render. */
-  private fun bucket(width: Int) = (((width + 511) / 512) * 512).coerceIn(512, 4096)
 
   override fun close() {
     closed = true

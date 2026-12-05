@@ -5055,7 +5055,6 @@ class InkCanvasView(
 
     /** Margin round a page when fitting it to the screen width (dp). */
     const val FIT_MARGIN_DP = 24f
-    /** Gap kept between the status bar and the top of the first page (dp). */
     /** How close (px) a page's top must be to the limit to count as resting on it. */
     const val REST_TOLERANCE_PX = 1.5f
 

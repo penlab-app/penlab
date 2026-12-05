@@ -28,7 +28,7 @@ class ViewMemoryTest {
 
   @Test
   fun noTopClearanceWhilePresenting() {
-    assertEquals(0f, topClearancePx(presenting = true, density = 2.125f), 0f)
-    assertEquals(TOP_CLEARANCE_DP * 2.125f, topClearancePx(presenting = false, density = 2.125f), 0f)
+    assertEquals(0f, topClearancePx(presenting = true, chromePx = 190f), 0f)
+    assertEquals(190f, topClearancePx(presenting = false, chromePx = 190f), 0f)
   }
 }

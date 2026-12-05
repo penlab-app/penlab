@@ -1036,6 +1036,10 @@ class InkCanvasView(
     items.clear()
     items.addAll(page.items)
     pageToScreen.setValues(page.view)
+    // A view saved resting at the old fixed room (before the islands were measured) moves to the real one.
+    if (pageLayout != null && !presenting && abs(notebookTopY() - TOP_CLEARANCE_DP * density) < REST_TOLERANCE_PX) {
+      pageToScreen.postTranslate(0f, topClearance() - notebookTopY())
+    }
     // No saved view (an imported or turned notebook): start fitted to the screen width.
     if (pageToScreen.isIdentity && pageLayout != null) post { fitPage() }
     // A view saved in landscape is too wide for portrait: fit the width instead.
@@ -1946,15 +1950,34 @@ class InkCanvasView(
   }
 
   /**
-   * Room above the first page: the top buttons' clearance, but never less than the visible status
-   * bar plus a small gap, so the page edge does not rest under the clock. Present mode: none.
+   * Room above the first page: the screen reports how far down the top islands reach
+   * ([setTopChromeClearance]), so the page edge never runs behind them. Present mode: none.
    */
-  private fun topClearance(): Float {
-    val base = topClearancePx(presenting, density)
-    if (presenting) return base
-    val status = androidx.core.view.ViewCompat.getRootWindowInsets(this)
-      ?.getInsets(androidx.core.view.WindowInsetsCompat.Type.statusBars())?.top ?: 0
-    return maxOf(base, status + STATUS_GAP_DP * density)
+  private fun topClearance(): Float = topClearancePx(presenting, chromeClearance)
+
+  /** Where the top islands end on screen (px); until the screen reports it, the old fixed room. */
+  private var chromeClearance = TOP_CLEARANCE_DP * resources.displayMetrics.density
+
+  /**
+   * The screen tells the canvas where the top islands end. A page resting at the old limit (its
+   * top edge was pulled down as far as it goes) follows the new one; one scrolled further up stays
+   * put (the clamp only holds the page back from below the limit).
+   */
+  fun setTopChromeClearance(px: Float) {
+    if (px == chromeClearance) return
+    val before = topClearance()
+    val resting = pageLayout != null && abs(notebookTopY() - before) < REST_TOLERANCE_PX
+    chromeClearance = px
+    if (resting && !presenting) pageToScreen.postTranslate(0f, topClearance() - before)
+    viewMoved()
+  }
+
+  /** The screen height of the highest corner of the notebook (any turn of the view). */
+  private fun notebookTopY(): Float {
+    val layout = pageLayout ?: return 0f
+    val corners = floatArrayOf(0f, 0f, layout.pageWidth, 0f, 0f, layout.totalHeight, layout.pageWidth, layout.totalHeight)
+    pageToScreen.mapPoints(corners)
+    return minOf(corners[1], corners[3], corners[5], corners[7])
   }
 
   private var leftInset = 0f
@@ -5032,8 +5055,8 @@ class InkCanvasView(
 
     /** Margin round a page when fitting it to the screen width (dp). */
     const val FIT_MARGIN_DP = 24f
-    /** Gap kept between the status bar and the top of the first page (dp). */
-    const val STATUS_GAP_DP = 16f
+    /** How close (px) a page's top must be to the limit to count as resting on it. */
+    const val REST_TOLERANCE_PX = 1.5f
 
     /** How long the pen must hold still at the end of a stroke to turn it into a shape. */
     const val HOLD_MS = 500L

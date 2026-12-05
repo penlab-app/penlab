@@ -344,4 +344,23 @@ class WheelGestureTest {
     assertEquals(0f, WheelGesture.averageOutwardSpeed(0f, 330f, 0, 2.125f), 0f)
     assertEquals(0f, WheelGesture.averageOutwardSpeed(0f, 330f, 70, 0f), 0f)
   }
+
+  // ---- press or spin
+  @Test
+  fun aRingStartsSpinningOnlyAfterMoreThanAPressDrifts() {
+    // At 2.125 px/dp: 16 dp is 34 px, past the 8 dp (17 px) touch slop.
+    assertEquals(34f, WheelGesture.spinStartPx(touchSlopPx = 17f, density = 2.125f), 0.01f)
+  }
+
+  @Test
+  fun aTouchSlopLargerThanThePressDriftStillWins() {
+    assertEquals(60f, WheelGesture.spinStartPx(touchSlopPx = 60f, density = 2.125f), 0.01f)
+  }
+
+  @Test
+  fun theSamePhysicalDriftIsAllowedOnAnyDensity() {
+    val low = WheelGesture.spinStartPx(touchSlopPx = 8f, density = 1f) / 1f
+    val high = WheelGesture.spinStartPx(touchSlopPx = 24f, density = 3f) / 3f
+    assertEquals(low, high, 0.01f)
+  }
 }

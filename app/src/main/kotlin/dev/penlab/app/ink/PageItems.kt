@@ -180,21 +180,17 @@ object TextItems {
  * notebook's `images/` folder.
  */
 class ItemPainter(private val imagesDir: File?) {
+  private companion object {
+    /** Cache key prefix for a picture's dark-page copy (file names never contain a slash). */
+    const val DARK_PREFIX = "dark/"
+  }
+
   private val bitmaps =
     object : LruCache<String, Bitmap>((Runtime.getRuntime().maxMemory() / 8).toInt()) {
       override fun sizeOf(key: String, value: Bitmap) = value.byteCount
     }
   private val bitmapPaint = Paint(Paint.FILTER_BITMAP_FLAG or Paint.ANTI_ALIAS_FLAG)
   private val placeholder = Paint().apply { color = 0x33808080 }
-  // Lightness inverted with the hue kept (RGB inverted, then hue turned 180°), like ink on the dark
-  // page: black → white, red stays red, a pale blue fill turns deep blue (a plain RGB inversion
-  // turned blue fills orange and red ink cyan).
-  private val inkInvertPaint =
-    Paint(Paint.FILTER_BITMAP_FLAG or Paint.ANTI_ALIAS_FLAG).apply {
-      colorFilter = android.graphics.ColorMatrixColorFilter(
-        floatArrayOf(0.574f, -1.430f, -0.144f, 0f, 255f, -0.426f, -0.430f, -0.144f, 0f, 255f, -0.426f, -1.430f, 0.856f, 0f, 255f, 0f, 0f, 0f, 1f, 0f)
-      )
-    }
   private val rect = RectF()
   private val boxPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = 0xFF8A8A8A.toInt() }
   private val boxText = TextPaint(Paint.ANTI_ALIAS_FLAG).apply { color = 0xFFFFFFFF.toInt(); textAlign = Paint.Align.CENTER }
@@ -207,11 +203,10 @@ class ItemPainter(private val imagesDir: File?) {
     rect.set(-item.width / 2, -item.height / 2, item.width / 2, item.height / 2)
     when (item) {
       is ImageItem -> {
-        val bitmap = bitmap(item.fileName)
-        // Ink pictures follow the ink: inverted when the page shows dark (black ink shows light).
+        // Ink pictures follow the ink: on a page shown dark they get the strokes' own colour flip (black ink shows light).
         val showsDark = textColor(0xFF000000.toInt()) != 0xFF000000.toInt()
-        val paint = if (item.isInk && showsDark) inkInvertPaint else bitmapPaint
-        if (bitmap != null) canvas.drawBitmap(bitmap, null, rect, paint) else canvas.drawRect(rect, placeholder)
+        val bitmap = if (item.isInk && showsDark) darkInk(item.fileName) else bitmap(item.fileName)
+        if (bitmap != null) canvas.drawBitmap(bitmap, null, rect, bitmapPaint) else canvas.drawRect(rect, placeholder)
       }
       is TextItem -> {
         canvas.translate(rect.left, rect.top)
@@ -236,6 +231,20 @@ class ItemPainter(private val imagesDir: File?) {
     val decoded = BitmapFactory.decodeFile(file.path) ?: return null
     bitmaps.put(name, decoded)
     return decoded
+  }
+
+  /**
+   * An ink picture as it shows on a dark page: every pixel through [InkColors.invertLightness], the rule strokes use, so a result
+   * drawn in the student's pen colour sits beside their writing in the same colour. (A colour-matrix approximation did this before;
+   * it matched black and greys but turned a mid red #D02C2C into pink #FF8A8A.) Made once per picture and cached with the others.
+   */
+  private fun darkInk(name: String): Bitmap? {
+    val key = DARK_PREFIX + name
+    bitmaps.get(key)?.let { return it }
+    val source = bitmap(name) ?: return null
+    val flipped = InkPictures.invertedCopy(source)
+    bitmaps.put(key, flipped)
+    return flipped
   }
 
   /** The picture's width / height, for placing a new photo, or null if it cannot be read. */

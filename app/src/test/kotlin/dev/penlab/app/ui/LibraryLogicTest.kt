@@ -108,32 +108,22 @@ class LibraryLogicTest {
     assertEquals(SectionHeadings(false, false, false), sectionHeadings(false, true, false, ""))
   }
 
-  // ---- title search
+  // ---- Continue shows each notebook once
   @Test
-  fun titleMatchesIgnoreCasePunctuationAndSpaces() {
-    val list = listOf(nb("a", 1, title = "Diff. Eq midterm"), nb("b", 2, title = "Circuits"))
-    assertEquals(listOf("a"), titleMatches("diffeq", list).map { it.id })
-    assertEquals(listOf("b"), titleMatches("  CIRC ", list).map { it.id })
-    assertTrue(titleMatches("", list).isEmpty())
-    assertTrue(titleMatches("???", list).isEmpty())
+  fun notebooksInContinueAreLeftOutOfTheRowsBelow() {
+    val all = (1..6).map { nb("n$it", it.toLong(), folder = if (it % 2 == 0) "Mechanics" else "") }
+    val recent = continueNotebooks(all, "")
+    assertEquals(listOf("n6", "n5", "n4", "n3"), recent.map { it.id })
+    assertEquals(listOf("n1", "n2"), withoutContinue(all, recent).map { it.id })
+    // A course's own shelf: its notebooks minus the recent ones.
+    val mechanics = all.filter { it.folder == "Mechanics" }
+    assertEquals(listOf("n2"), withoutContinue(mechanics, recent).map { it.id })
   }
 
   @Test
-  fun titlesStartingWithTheQueryComeFirstThenNewest() {
-    val list = listOf(
-      nb("old-start", 1, title = "Calculus 1"),
-      nb("new-inside", 9, title = "Notes on calculus"),
-      nb("new-start", 5, title = "Calculus 2"),
-    )
-    assertEquals(listOf("new-start", "old-start", "new-inside"), titleMatches("calc", list).map { it.id })
-  }
-
-  @Test
-  fun searchSummaryCountsTitlesAndLines() {
-    assertEquals("No matches for “x”", searchSummary("x", 0, 0, 0))
-    assertEquals("1 notebook title", searchSummary("x", 1, 0, 0))
-    assertEquals("2 notebook titles · 1 line of handwriting in 1 notebook", searchSummary("x", 2, 1, 1))
-    assertEquals("3 lines of handwriting in 2 notebooks", searchSummary("x", 0, 3, 2))
+  fun withNoContinueStripNothingIsLeftOut() {
+    val all = listOf(nb("a", 1), nb("b", 2))
+    assertEquals(all, withoutContinue(all, emptyList()))
   }
 
   // ---- dates and counts
@@ -299,12 +289,5 @@ class LibraryLogicTest {
     assertTrue(coverFillsBoxWidth(297f / 210f))
     assertTrue(coverFillsBoxWidth(COVER_BOX_ASPECT))
     assertFalse(coverFillsBoxWidth(0.5f))
-  }
-
-  @Test
-  fun titlesHeadingOnlyWhenTwoSectionsHaveResults() {
-    assertFalse(showTitlesHeading(titleHits = 1, handwritingLines = 0))
-    assertFalse(showTitlesHeading(titleHits = 0, handwritingLines = 3))
-    assertTrue(showTitlesHeading(titleHits = 2, handwritingLines = 3))
   }
 }

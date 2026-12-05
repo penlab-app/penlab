@@ -96,6 +96,16 @@ fun continueNotebooks(notebooks: List<NotebookInfo>, current: String, limit: Int
   return notebooks.sortedByDescending { it.modified }.take(limit)
 }
 
+/**
+ * [notebooks] without the ones in [recent] (the Continue strip): each notebook appears once, under
+ * Continue while it is among the latest, and in its course or the loose list otherwise.
+ */
+fun withoutContinue(notebooks: List<NotebookInfo>, recent: List<NotebookInfo>): List<NotebookInfo> {
+  if (recent.isEmpty()) return notebooks
+  val shown = recent.mapTo(HashSet()) { it.id }
+  return notebooks.filter { it.id !in shown }
+}
+
 /** Which section headings the library shows: see [sectionHeadings]. */
 data class SectionHeadings(val continueStrip: Boolean, val folders: Boolean, val notebooks: Boolean)
 
@@ -120,22 +130,6 @@ fun sectionHeadings(hasContinue: Boolean, hasFolders: Boolean, hasNotebooks: Boo
     notebooks = show(hasNotebooks, NOTEBOOKS_HEADING),
   )
 }
-
-// ---- Library search by title ---------------------------------------------------------------
-
-/**
- * Notebooks whose title contains [query], titles starting with it first, then newest first. Same
- * matching as handwriting search: letters and digits only, any case ("diffeq" finds "Diff. Eq").
- */
-fun titleMatches(query: String, notebooks: List<NotebookInfo>): List<NotebookInfo> {
-  val wanted = searchKey(query)
-  if (wanted.isEmpty()) return emptyList()
-  return notebooks
-    .filter { searchKey(it.title).contains(wanted) }
-    .sortedWith(compareByDescending<NotebookInfo> { searchKey(it.title).startsWith(wanted) }.thenByDescending { it.modified })
-}
-
-private fun searchKey(text: String): String = text.lowercase().filter { it.isLetterOrDigit() }
 
 /**
  * "Today", "Yesterday" or "3 days ago" for the last week; null beyond that, so the caller prints
@@ -318,9 +312,3 @@ const val COVER_BOX_ASPECT = 210f / 297f
  * squarer covers, letterboxed top and bottom) or its height (taller than the box, pillarboxed).
  */
 fun coverFillsBoxWidth(aspect: Float): Boolean = aspect >= COVER_BOX_ASPECT
-
-/**
- * Whether the "Notebook titles" heading is drawn in library search. With titles alone the summary
- * line already says it, so the heading would repeat it; it only tells two sections apart.
- */
-fun showTitlesHeading(titleHits: Int, handwritingLines: Int): Boolean = titleHits > 0 && handwritingLines > 0

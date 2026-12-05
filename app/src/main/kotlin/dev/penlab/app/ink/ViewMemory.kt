@@ -1,13 +1,14 @@
 package dev.penlab.app.ink
 
-/** Room left above a page's top edge for the buttons along the top of the screen (dp). */
+/** Room left above a page's top edge before the screen has measured the top islands (dp). */
 const val TOP_CLEARANCE_DP = 64f
 
 /**
- * The room above the first page, in pixels. Present mode shows nothing but the page, so there
- * are no buttons to leave room for and the page may start at the very top.
+ * The room above the first page, in pixels: [chromePx], where the top islands end. Present mode
+ * shows nothing but the page, so there are no buttons to leave room for and the page may start at
+ * the very top.
  */
-fun topClearancePx(presenting: Boolean, density: Float): Float = if (presenting) 0f else TOP_CLEARANCE_DP * density
+fun topClearancePx(presenting: Boolean, chromePx: Float): Float = if (presenting) 0f else chromePx
 
 /**
  * Whether the rotate knob must flip below the selection box: its CIRCLE would touch the top

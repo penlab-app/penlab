@@ -16,10 +16,15 @@ object HostBiometricPrompt {
     BiometricManager.Authenticators.BIOMETRIC_STRONG or
       BiometricManager.Authenticators.DEVICE_CREDENTIAL
 
-  /** True if the device has a strong biometric or screen-lock credential enrolled. */
+  /**
+   * True if the device has a strong biometric or screen-lock credential enrolled. Any failure of the
+   * system check (for example a missing USE_BIOMETRIC permission) counts as "no lock available", so
+   * the caller explains instead of crashing, and nothing is ever locked or unlocked without a prompt.
+   */
   fun isDeviceLockAvailable(context: Context): Boolean {
     val manager = context.getSystemService(BiometricManager::class.java) ?: return false
-    return manager.canAuthenticate(ALLOWED_AUTHENTICATORS) == BiometricManager.BIOMETRIC_SUCCESS
+    return runCatching { manager.canAuthenticate(ALLOWED_AUTHENTICATORS) == BiometricManager.BIOMETRIC_SUCCESS }
+      .getOrDefault(false)
   }
 
   /**

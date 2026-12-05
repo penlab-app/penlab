@@ -133,6 +133,18 @@ class ExternalManifestTest {
   }
 
   @Test
+  fun `screen placement folderMenu and folderNotebooks input are read`() {
+    val m = ok(
+      """{"id":"a.b","name":"P","apiVersion":2,"capabilities":[
+        {"kind":"screen","id":"folder","label":"Planner","activity":".A","placement":"folderMenu","inputs":["folderNotebooks","unknownInput"]}
+      ]}""",
+    )
+    val screen = m.capabilities.single() as CapabilityDecl.ScreenDecl
+    assertEquals(dev.penlab.app.plugins.ScreenPlacement.FOLDER_MENU, screen.placement)
+    assertEquals(setOf("folderNotebooks"), screen.inputs)
+  }
+
+  @Test
   fun mediaCapabilityReadsItsStartActivity() {
     val m = ok(
       """{"id":"a.b","name":"P","apiVersion":2,"capabilities":[

@@ -95,13 +95,14 @@ object PdfExporter {
     items: List<dev.penlab.app.ink.PageItem> = emptyList(),
     imagesDir: File? = null,
     dark: Boolean = false,
+    crypto: dev.penlab.app.security.NotebookCrypto? = null,
   ) {
     this.dark = dark
     slideMs = 0L
     inkMs = 0L
     buildNs = 0L
     rebuilt = 0
-    val painter = dev.penlab.app.ink.ItemPainter(imagesDir)
+    val painter = dev.penlab.app.ink.ItemPainter(imagesDir, crypto)
     currentItems = items
     currentPainter = painter
     val document = PdfDocument()

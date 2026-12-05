@@ -7,7 +7,7 @@ A capability is one thing your plugin adds to PenLab. You list capabilities in t
 | Kind | What it is | Where the user finds it | Your code receives | You return |
 |---|---|---|---|---|
 | [`pageAction`](#page-actions) | A button that works on the selection or the page | Lasso **More** menu, file menu | Selection (strokes, items, picture), page info | Items, strokes, text, a message, a rename, or nothing |
-| [`screen`](#screens) | Your own activity, opened for a result | Lasso **More** menu, toolbar **More** panel, file menu, or a button in the top bar | The same, plus optional page and notebook pictures | The same as a page action |
+| [`screen`](#screens) | Your own activity, opened for a result | Lasso **More** menu, toolbar **More** panel, file menu, top bar, or library folder menu | The same, plus optional page, notebook, item, or folder-listing inputs | The same as a page action, plus opening/creating a notebook |
 | [`importer`](#importers) | Reads a file type into a new notebook | The library's **Import** | The file | A notebook |
 | [`media`](media.md) | Records or plays media in step with writing | File menu, toolbar **More** panel or top bar | Commands from PenLab | Status |
 | [`recogniser`](#recognisers) | Reserved | Nowhere yet | | |
@@ -24,6 +24,7 @@ PenLab draws each plugin's entries in a card headed by the plugin's `name` with 
 | **File menu** | The **⋮** (File options) button at the top left of an open notebook | `pageAction` with `selection` `none` or `any`; `screen` with `placement` `fileMenu`; `media` with `placement` `fileMenu` |
 | **Toolbar More panel** | The **More** cell of the toolbar, Plugins group | `screen` with `placement` `moreMenu` (the default); `media` with `placement` `moreMenu` |
 | **Top bar** | A button of its own at the right of the top bar, beside search | `screen` with `placement` `topBar`; `media` with `placement` `topBar` |
+| **Library folder menu & header** | A folder's **⋮** menu in the library, and the header bar when inside a folder | `screen` with `placement` `folderMenu` (unlocks first if the folder is locked) |
 | **Library Import** | **Import** in the library; also folder import | `importer` |
 
 Summary by manifest value:
@@ -37,6 +38,7 @@ Summary by manifest value:
 | `screen` | `placement: "moreMenu"` (default) | Toolbar More panel |
 | `screen` | `placement: "fileMenu"` | File menu |
 | `screen` | `placement: "topBar"` | Top bar button |
+| `screen` | `placement: "folderMenu"` | Library folder **⋮** menu and folder header |
 
 !!! warning "`selection` decides where the entry is listed, not what it receives"
     PenLab builds the request from whatever is selected at the moment the user taps, and it does not check the manifest's `selection` value then. An entry listed in the file menu (`none` or `any`) can therefore receive a selection if the user still has one. Handle both cases whatever you declared, and use the `selection` field only to choose where the button shows up.
@@ -190,6 +192,7 @@ class PanelActivity : Activity() {
 | `page` | The current page as a JPEG, 1400 px wide, paper colours on white. | `pageImage` |
 | `notebook` | The written pages as JPEGs, at most 60, 900 px wide, with their 1-based numbers. | `notebookImages`, `notebookPages` |
 | `items` | The selected items as JSON plus their original pictures; lets your result use `replaces`. | `selectionItemsJson`, `selectionItemFiles` |
+| `folderNotebooks` | Read-only metadata (`id`, `title`, `folder`, `pageCount`, `modified`) of notebooks under `folderRoot` (never ink, text, or images). Settings tells the user your plugin reads notebook names. | `folderRoot`, `folderNotebooksJson` |
 
 Declare an input only on the capability that needs it. A `notebook` input renders up to 60 pages every time the screen opens.
 
@@ -229,6 +232,12 @@ if (PenLabBridge.FEATURE_RENAME in request.hostFeatures) {
 ```
 
 An older PenLab treats the result type as malformed and switches your plugin off.
+
+### Opening or creating a notebook
+
+A screen may return `PluginResult.OpenNotebook(OpenNotebookTarget(...))` to open an existing notebook (by `notebookId`, or falling back to `folder` + `title`) or create one when `createIfMissing` is true, optionally jumping to a page or appending a new page (`OpenNotebookTarget.PAGE_APPEND`). Any `items` and `strokes` you include are placed **only** on a newly created notebook or a newly appended page — never over existing writing. If the target folder is locked, PenLab unlocks it first and cancels cleanly if the user cancels.
+
+Check `PenLabBridge.FEATURE_OPEN_TARGET in request.hostFeatures` before returning it so an older PenLab does not treat it as malformed.
 
 ## Importers
 

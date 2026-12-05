@@ -179,7 +179,10 @@ object TextItems {
  * Draws page items and keeps decoded photos in a memory-limited cache. [imagesDir] is the
  * notebook's `images/` folder.
  */
-class ItemPainter(private val imagesDir: File?) {
+class ItemPainter(
+  private val imagesDir: File?,
+  private val crypto: dev.penlab.app.security.NotebookCrypto? = null,
+) {
   private companion object {
     /** Cache key prefix for a picture's dark-page copy (file names never contain a slash). */
     const val DARK_PREFIX = "dark/"
@@ -228,7 +231,17 @@ class ItemPainter(private val imagesDir: File?) {
     bitmaps.get(name)?.let { return it }
     val file = imagesDir?.let { File(it, name) } ?: return null
     if (!file.exists()) return null
-    val decoded = BitmapFactory.decodeFile(file.path) ?: return null
+    val decoded = try {
+      val c = crypto
+      if (c != null && c.isEncryptedFile(file)) {
+        val bytes = c.readBytes(file, "images/$name")
+        BitmapFactory.decodeByteArray(bytes, 0, bytes.size)
+      } else {
+        BitmapFactory.decodeFile(file.path)
+      }
+    } catch (_: Exception) {
+      null
+    } ?: return null
     bitmaps.put(name, decoded)
     return decoded
   }

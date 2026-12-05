@@ -290,7 +290,9 @@ Read everything with `PenLabScreenContract.readRequest(intent)`, which returns a
 | `pageImage` | `EXTRA_PAGE_IMAGE` | Uri of the page as a JPEG; only with the `page` input. |
 | `notebookImages`, `notebookPages` | `EXTRA_NOTEBOOK_IMAGES`, `EXTRA_NOTEBOOK_PAGES` | Uris of the written pages as JPEGs and their 1-based page numbers; only with the `notebook` input. |
 | `selectionItemsJson`, `selectionItemFiles` | `EXTRA_SELECTION_ITEMS`, `EXTRA_SELECTION_ITEM_FILES` | The selected items as JSON and their picture Uris; only with the `items` input. Decode the JSON with `PluginRequest.readSelectionItemsJson`. |
-| `hostFeatures` | `EXTRA_HOST_FEATURES` | What this PenLab does for screens: `screen-inputs`, `rename`. Empty from an older PenLab. |
+| `hostFeatures` | `EXTRA_HOST_FEATURES` | What this PenLab does for screens: `screen-inputs`, `rename`, `open-target`, `folder-menu`. Empty from an older PenLab. |
+| `folderRoot` | `EXTRA_FOLDER_ROOT` | The locked root folder containing `notebookFolder` when there is one, otherwise `notebookFolder` itself. |
+| `folderNotebooksJson` | `EXTRA_FOLDER_NOTEBOOKS` | Read-only JSON array of `{"id","title","folder","pageCount","modified"}` for notebooks under `folderRoot`; only with the `folderNotebooks` input. |
 
 Theme values (`PenLabScreenContract.theme(intent)` returns a `ScreenTheme`):
 
@@ -313,6 +315,7 @@ Rendering is not free, so the extras that need a rendering are only prepared whe
 | `page` | `PenLabBridge.INPUT_PAGE` | `EXTRA_PAGE_IMAGE` | The current page, 1400 px wide (`PAGE_IMAGE_WIDTH_PX`), JPEG quality 90, in paper colours on white paper with any PDF slide under it. On an endless canvas, what is on screen. |
 | `notebook` | `INPUT_NOTEBOOK` | `EXTRA_NOTEBOOK_IMAGES`, `EXTRA_NOTEBOOK_PAGES` | The notebook's written pages (ink, photo, text or PDF slide; blank pages are skipped), at most 60 (`MAX_NOTEBOOK_PAGES`), 900 px wide (`NOTEBOOK_PAGE_WIDTH_PX`), JPEG. Use the page numbers: because blank pages are skipped, the list position is not the page number. An endless canvas gives one picture. |
 | `items` | `INPUT_ITEMS` | `EXTRA_SELECTION_ITEMS`, `EXTRA_SELECTION_ITEM_FILES` | The selected items with their original pictures (same limits as for page actions), and `replaces` then works for those ids. |
+| `folderNotebooks` | `INPUT_FOLDER_NOTEBOOKS` | `EXTRA_FOLDER_ROOT`, `EXTRA_FOLDER_NOTEBOOKS` | Read-only metadata (`id`, `title`, `folder`, `pageCount`, `modified`) of notebooks under `folderRoot`. Never includes ink, text, or images. |
 
 Put each input on the capability that needs it: a `notebook` input costs up to 60 renderings at every open, so give it to a dedicated entry, not to a panel that is opened all the time.
 
@@ -365,5 +368,7 @@ The bridge version stays 2 while changes are additive, so a plugin built with a 
 | `PluginRequest.itemsFormat >= 1` (`canReplaceItems`) | Service calls | PenLab sends `selection.items` and honours `replaces`. |
 | `"screen-inputs" in ScreenRequest.hostFeatures` | Screens | PenLab honours `inputs`. |
 | `"rename" in ScreenRequest.hostFeatures` | Screens | PenLab understands a `Rename` result (an older one treats it as malformed and switches your plugin off). |
+| `"open-target" in ScreenRequest.hostFeatures` | Screens | PenLab understands an `OpenNotebook` (`"type": "open"`) result. |
+| `"folder-menu" in ScreenRequest.hostFeatures` | Screens | PenLab supports `folderMenu` screen placement and `folderNotebooks` input. |
 
 See [versioning](index.md#versioning) for how these relate to `API_VERSION`.

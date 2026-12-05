@@ -57,6 +57,19 @@ class PluginRegistry(candidates: List<Plugin>, private val onDisabled: (message:
     /** Rename the open notebook to [title] (already cleaned). Only a plugin screen's answer asks for it. */
     class Rename(val title: String) : ActionOutcome
 
+    /** Open (or create) a notebook/page, optionally placing template [items] and [strokes] on newly created pages. */
+    class OpenNotebook(
+      val notebookId: String?,
+      val folder: String,
+      val title: String,
+      val createIfMissing: Boolean,
+      val pageIndex: Int,
+      val pageStyle: String,
+      val landscape: Boolean,
+      val items: List<PluginItem>,
+      val strokes: List<PluginStroke>,
+    ) : ActionOutcome
+
     /** The action had nothing to show. */
     data object Nothing : ActionOutcome
 
@@ -176,9 +189,9 @@ class PluginRegistry(candidates: List<Plugin>, private val onDisabled: (message:
   /** Page actions offered now: [selectionEmpty] picks the "more" menu (true) or the lasso menu (false). */
   fun pageActions(selectionEmpty: Boolean): List<Entry<PageAction>> =
     entries<PageAction>().filter {
-      // Screens placed in the toolbar's More panel or the top bar are listed by [moreMenuActions] / [topBarActions] only.
+      // Screens placed in the toolbar's More panel, top bar, or library folder menu are listed by their own getters.
       val placement = (it.capability as? ScreenPageAction)?.placement
-      if (placement == ScreenPlacement.MORE_MENU || placement == ScreenPlacement.TOP_BAR) return@filter false
+      if (placement == ScreenPlacement.MORE_MENU || placement == ScreenPlacement.TOP_BAR || placement == ScreenPlacement.FOLDER_MENU) return@filter false
       when (it.capability.enabledWhen) {
         EnabledWhen.ALWAYS -> true
         EnabledWhen.SELECTION_EMPTY -> selectionEmpty
@@ -194,6 +207,9 @@ class PluginRegistry(candidates: List<Plugin>, private val onDisabled: (message:
 
   /** Plugin screens that ask for a button of their own in the top-right bar. */
   fun topBarActions(): List<Entry<PageAction>> = entries<PageAction>().filter { (it.capability as? ScreenPageAction)?.placement == ScreenPlacement.TOP_BAR }
+
+  /** Plugin screens that appear in a library folder's ⋯ menu and folder header bar. */
+  fun folderMenuActions(): List<Entry<PageAction>> = entries<PageAction>().filter { (it.capability as? ScreenPageAction)?.placement == ScreenPlacement.FOLDER_MENU }
 
   /**
    * Runs [block] (a call into [plugin]) and catches anything it throws: the plugin is switched
@@ -242,6 +258,18 @@ class PluginRegistry(candidates: List<Plugin>, private val onDisabled: (message:
             is PluginResult.Text -> ActionOutcome.ShowText(result.text)
             is PluginResult.Message -> ActionOutcome.ShowMessage(result.message)
             is PluginResult.Rename -> ActionOutcome.Rename(result.title)
+            is PluginResult.OpenNotebook ->
+              ActionOutcome.OpenNotebook(
+                notebookId = result.notebookId,
+                folder = result.folder,
+                title = result.title,
+                createIfMissing = result.createIfMissing,
+                pageIndex = result.pageIndex,
+                pageStyle = result.pageStyle,
+                landscape = result.landscape,
+                items = result.items,
+                strokes = result.strokes,
+              )
             PluginResult.None -> ActionOutcome.Nothing
           }
       }

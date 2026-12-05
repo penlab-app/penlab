@@ -52,11 +52,16 @@ class LoadedPage(
  * A file that cannot be read is renamed to `*.unreadable-<time>` and never overwritten, so a
  * bug can cost the newest edits at worst, never the notes already saved.
  */
-class PageStore(directory: File, fileName: String = "current-page.graphite") {
+class PageStore(
+  directory: File,
+  private val fileName: String = "current-page.graphite",
+  private val crypto: dev.penlab.app.security.NotebookCrypto? = null,
+) {
   private val file = AtomicFile(File(directory, fileName))
+  private val historyFileName = fileName.substringBeforeLast('.') + ".history"
 
   /** Undo history beside the strokes (`notebook.history`); losing it only loses undo. */
-  private val historyFile = AtomicFile(File(directory, fileName.substringBeforeLast('.') + ".history"))
+  private val historyFile = AtomicFile(File(directory, historyFileName))
   private val io = SAVE_THREAD
   private val main = Handler(Looper.getMainLooper())
 
@@ -64,17 +69,33 @@ class PageStore(directory: File, fileName: String = "current-page.graphite") {
   /** Called on the main thread when a save fails (storage full, ...); the last good save is kept. */
   var onSaveFailed: () -> Unit = {}
 
+  /** Called on the main thread when an encrypted page cannot be decrypted; the file is left untouched. */
+  var onDecryptionFailed: (dev.penlab.app.security.NotebookDecryptionException) -> Unit = {}
+
+  private fun openDecryptedStream(target: AtomicFile, relPath: String): java.io.InputStream {
+    val base = target.baseFile
+    if (!base.exists()) throw FileNotFoundException(base.path)
+    if (crypto != null) {
+      return java.io.ByteArrayInputStream(crypto.readBytes(base, relPath))
+    }
+    if (dev.penlab.app.security.EncryptedFileCodec.isEncrypted(base)) {
+      throw dev.penlab.app.security.NotebookDecryptionException("Encrypted file requires decryption key")
+    }
+    return target.openRead()
+  }
+
   /** Reads the page in the background and hands it to [onLoaded] on the main thread (null if none). */
   fun load(onLoaded: (LoadedPage?) -> Unit) {
     io.execute {
+      var decryptError: dev.penlab.app.security.NotebookDecryptionException? = null
       val page =
         try {
           val started = android.os.SystemClock.uptimeMillis()
-          val saved = file.openRead().use { PageFile.read(it) }
+          val saved = openDecryptedStream(file, fileName).use { PageFile.read(it) }
           val read = android.os.SystemClock.uptimeMillis()
           val history =
             try {
-              historyFile.openRead().use { HistoryFile.read(it) }.takeIf { it.strokeCount == saved.strokes.size }
+              openDecryptedStream(historyFile, historyFileName).use { HistoryFile.read(it) }.takeIf { it.strokeCount == saved.strokes.size }
             } catch (_: Exception) {
               null // no history yet, or unreadable: undo just starts fresh
             }
@@ -83,12 +104,19 @@ class PageStore(directory: File, fileName: String = "current-page.graphite") {
           }
         } catch (_: FileNotFoundException) {
           null // first run: nothing saved yet
+        } catch (e: dev.penlab.app.security.NotebookDecryptionException) {
+          // NEVER rename or overwrite an encrypted file we couldn't decrypt (key loss / recovery needed).
+          Log.w(TAG, "Encrypted page could not be decrypted; leaving file untouched")
+          decryptError = e
+          null
         } catch (e: Exception) {
           Log.e(TAG, "Saved page could not be read; keeping it aside", e)
           file.baseFile.renameTo(File(file.baseFile.path + ".unreadable-" + System.currentTimeMillis()))
           null
         }
-      main.post { onLoaded(page) }
+      val err = decryptError
+      if (err != null) main.post { onDecryptionFailed(err) }
+      else main.post { onLoaded(page) }
     }
   }
 
@@ -98,7 +126,7 @@ class PageStore(directory: File, fileName: String = "current-page.graphite") {
    */
   fun readStrokesNow(): List<InkStroke>? =
     try {
-      file.openRead().use { PageFile.read(it) }.toLoadedPage(null).strokes
+      openDecryptedStream(file, fileName).use { PageFile.read(it) }.toLoadedPage(null).strokes
     } catch (_: Exception) {
       null
     }
@@ -106,7 +134,7 @@ class PageStore(directory: File, fileName: String = "current-page.graphite") {
   /** Strokes and items (photos, text boxes, diagrams), read on the calling thread; null if none or unreadable. */
   fun readNow(): LoadedPage? =
     try {
-      file.openRead().use { PageFile.read(it) }.toLoadedPage(null)
+      openDecryptedStream(file, fileName).use { PageFile.read(it) }.toLoadedPage(null)
     } catch (_: Exception) {
       null
     }
@@ -117,7 +145,7 @@ class PageStore(directory: File, fileName: String = "current-page.graphite") {
    */
   fun readTextItemsNow(): List<TextItem> =
     try {
-      file.openRead().use { PageFile.read(it) }.items.map { it.toItem() }.filterIsInstance<TextItem>()
+      openDecryptedStream(file, fileName).use { PageFile.read(it) }.items.map { it.toItem() }.filterIsInstance<TextItem>()
     } catch (_: Exception) {
       emptyList()
     }
@@ -156,9 +184,14 @@ class PageStore(directory: File, fileName: String = "current-page.graphite") {
     io.execute {
       val current =
         try {
-          file.openRead().use { PageFile.read(it) }.toLoadedPage(null)
+          openDecryptedStream(file, fileName).use { PageFile.read(it) }.toLoadedPage(null)
         } catch (_: FileNotFoundException) {
           null
+        } catch (e: dev.penlab.app.security.NotebookDecryptionException) {
+          // Never overwrite an encrypted file we couldn't decrypt.
+          Log.w(TAG, "Refusing to transform undecryptable page")
+          main.post { onDecryptionFailed(e) }
+          return@execute
         } catch (e: Exception) {
           Log.e(TAG, "Saved page could not be read during transform", e)
           null
@@ -176,6 +209,22 @@ class PageStore(directory: File, fileName: String = "current-page.graphite") {
   fun saveNow(snapshot: PageSnapshot) {
     run {
       val started = android.os.SystemClock.uptimeMillis()
+      val c = crypto
+      if (c != null) {
+        try {
+          val saved = snapshot.toSavedPage()
+          val converted = android.os.SystemClock.uptimeMillis()
+          val baos = java.io.ByteArrayOutputStream()
+          PageFile.write(saved, baos)
+          c.writeBytes(file.baseFile, fileName, baos.toByteArray())
+          snapshot.history?.let { (undo, redo) -> saveHistory(SavedHistory(snapshot.strokes.size, undo.map { it.toSaved() }, redo.map { it.toSaved() })) }
+          Log.i(PERF, "save: convert ${converted - started} ms, write ${android.os.SystemClock.uptimeMillis() - converted} ms, ${snapshot.strokes.size} strokes, ${file.baseFile.length() / 1024} KB")
+        } catch (e: Exception) {
+          Log.e(TAG, "Saving failed; the previous save is kept", e)
+          main.post { onSaveFailed() }
+        }
+        return
+      }
       val stream = file.startWrite()
       try {
         val saved = snapshot.toSavedPage()
@@ -193,6 +242,17 @@ class PageStore(directory: File, fileName: String = "current-page.graphite") {
   }
 
   private fun saveHistory(history: SavedHistory) {
+    val c = crypto
+    if (c != null) {
+      try {
+        val baos = java.io.ByteArrayOutputStream()
+        HistoryFile.write(history, baos)
+        c.writeBytes(historyFile.baseFile, historyFileName, baos.toByteArray())
+      } catch (e: Exception) {
+        Log.e(TAG, "Saving undo history failed", e)
+      }
+      return
+    }
     val stream = historyFile.startWrite()
     try {
       HistoryFile.write(history, stream)
@@ -203,16 +263,21 @@ class PageStore(directory: File, fileName: String = "current-page.graphite") {
     }
   }
 
-  private companion object {
-    const val TAG = "PageStore"
-    const val PERF = "PenLabPerf"
+  companion object {
+    private const val TAG = "PageStore"
+    private const val PERF = "PenLabPerf"
     /**
      * ONE thread for every PageStore, not one each (audit BUG-14). A notebook gets a new PageStore each time it is opened;
      * with a thread per store, closing a notebook and reopening it at once could read the file before the old store had
      * finished writing it: the last strokes were missing on screen, and the next autosave made that permanent. Sharing the
      * thread keeps save-then-load in order. It also stopped a thread leaking per open (they were never shut down).
      */
-    val SAVE_THREAD = Executors.newSingleThreadExecutor { Thread(it, "penlab-save").apply { priority = Thread.MIN_PRIORITY } }
+    private val SAVE_THREAD = Executors.newSingleThreadExecutor { Thread(it, "penlab-save").apply { priority = Thread.MIN_PRIORITY } }
+
+    /** Blocks until every queued page save has flushed to disk (call from a background thread before file migration). */
+    fun awaitPendingSaves() {
+      SAVE_THREAD.submit {}.get()
+    }
   }
 }
 

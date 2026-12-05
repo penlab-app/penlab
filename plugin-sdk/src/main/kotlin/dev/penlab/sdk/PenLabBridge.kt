@@ -71,6 +71,13 @@ object PenLabBridge {
    */
   const val INPUT_ITEMS = "items"
 
+  /**
+   * `inputs` value: PenLab passes read-only notebook metadata (`id`, `title`, `folder`, `pageCount`, `modified`)
+   * for notebooks under the folder the screen was launched from ([PenLabScreenContract.EXTRA_FOLDER_NOTEBOOKS]).
+   * Metadata only: never ink, text, or images.
+   */
+  const val INPUT_FOLDER_NOTEBOOKS = "folderNotebooks"
+
   /** The most notebook pages PenLab renders for a screen. */
   const val MAX_NOTEBOOK_PAGES = 60
 
@@ -83,6 +90,12 @@ object PenLabBridge {
 
   /** [PenLabScreenContract.EXTRA_HOST_FEATURES] value: this PenLab reads a `{"type":"rename","title":...}` result (a result type an older PenLab rejects as malformed). */
   const val FEATURE_RENAME = "rename"
+
+  /** [PenLabScreenContract.EXTRA_HOST_FEATURES] value: this PenLab reads a `{"type":"open",...}` result to open or create a notebook/page. */
+  const val FEATURE_OPEN_TARGET = "open-target"
+
+  /** [PenLabScreenContract.EXTRA_HOST_FEATURES] value: this PenLab supports the `folderMenu` screen placement and `folderNotebooks` input. */
+  const val FEATURE_FOLDER_MENU = "folder-menu"
 
   /** Request file of an importer: the file the user picked. */
   const val FILE_SOURCE = "source"

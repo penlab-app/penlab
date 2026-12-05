@@ -93,6 +93,8 @@ class InkCanvasView(
   private val pdf: PdfBackground? = null,
   /** The notebook's `images/` folder, where photos on its pages are kept. */
   private val imagesDir: java.io.File? = null,
+  /** Optional per-notebook encryption codec for reading/writing encrypted `images/` files. */
+  private val crypto: dev.penlab.app.security.NotebookCrypto? = null,
 ) : FrameLayout(context) {
 
   /** Whether plain pages render dark (display-only lightness-inverted ink). PDFs always stay light. */
@@ -138,7 +140,7 @@ class InkCanvasView(
 
   /** Photos and text boxes, drawn under the ink in this order. */
   private val items = ArrayList<PageItem>()
-  private val itemPainter = ItemPainter(imagesDir)
+  private val itemPainter = ItemPainter(imagesDir, crypto)
   private val selectedItems = LinkedHashSet<String>()
   private val hiddenItems = HashSet<String>()
   private var clipboardItems: List<PageItem>
@@ -1581,7 +1583,7 @@ class InkCanvasView(
   private val thumbnailsMissingPdf = HashSet<Int>()
   /** Bumped whenever thumbnails are thrown away, so a drawing already under way is dropped. */
   private var thumbnailGeneration = 0
-  private val thumbnailItemPainter by lazy { ItemPainter(imagesDir) }
+  private val thumbnailItemPainter by lazy { ItemPainter(imagesDir, crypto) }
   private val thumbnailBackground by lazy {
     PageBackground(PAPER_UNITS_PER_DP, darkPage).apply {
       pageWidth = pageLayout?.pageWidth ?: 0f
@@ -1719,7 +1721,7 @@ class InkCanvasView(
         strokes.any { RectF.intersects(it.bounds, rect) }
     }.take(max)
     val pdfNow = pdf
-    val painter = ItemPainter(imagesDir)
+    val painter = ItemPainter(imagesDir, crypto)
     val draw: () -> Sequence<Bitmap> = {
       val renderer = CanvasStrokeRenderer.create()
       pages.asSequence().map { page ->

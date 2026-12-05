@@ -58,7 +58,7 @@ class PdfPlugin : Plugin {
     override suspend fun export(source: ExportSource, out: OutputStream) {
       // The PDF writer needs the app's own strokes (exact brushes), not the plain copies.
       val app = source as? AppExportSource ?: throw IllegalArgumentException("PDF export needs the app's own notebook source")
-      PdfExporter.export(app.info, app.inkStrokes, app.pageStyle, app.pdfFile, out, app.pageItems, app.imagesDir, app.dark)
+      PdfExporter.export(app.info, app.inkStrokes, app.pageStyle, app.pdfFile, out, app.pageItems, app.imagesDir, app.dark, app.crypto)
     }
   }
 

@@ -37,6 +37,10 @@ class ScreenData(
   /** 1-based numbers of the written pages and a way to draw them in that order (null when the screen did not ask for `notebook`). */
   val notebookPages: List<Int> = emptyList(),
   val notebookDraw: (() -> Sequence<Bitmap>)? = null,
+  /** Governing locked root containing [folder] when there is one, otherwise [folder] itself. */
+  val folderRoot: String = folder,
+  /** Read-only JSON array of notebook metadata under [folderRoot], populated only when the screen declared `folderNotebooks`. */
+  val folderNotebooksJson: String? = null,
 )
 
 /** Building the Intent that opens a plugin's screen, and reading the answer. Calls that touch files belong on a worker thread. */
@@ -45,7 +49,38 @@ object ScreenLaunch {
   private const val JPEG_QUALITY = 90
 
   /** What this PenLab can do for screens, sent as [PenLabScreenContract.EXTRA_HOST_FEATURES]. */
-  val HOST_FEATURES = arrayOf(PenLabBridge.FEATURE_SCREEN_INPUTS, PenLabBridge.FEATURE_RENAME)
+  val HOST_FEATURES = arrayOf(
+    PenLabBridge.FEATURE_SCREEN_INPUTS,
+    PenLabBridge.FEATURE_RENAME,
+    PenLabBridge.FEATURE_OPEN_TARGET,
+    PenLabBridge.FEATURE_FOLDER_MENU,
+  )
+
+  /**
+   * Builds the read-only `folderNotebooks` JSON array (`id`, `title`, `folder`, `pageCount`,
+   * `modified`) for notebooks under [folderRoot] (or all notebooks when [folderRoot] is empty).
+   * Metadata only: never ink, text, or images.
+   */
+  fun buildFolderNotebooksJson(notebooks: List<dev.penlab.app.notes.NotebookInfo>, folderRoot: String): String {
+    val cleanRoot = dev.penlab.app.notes.cleanFolder(folderRoot)
+    val matching = if (cleanRoot.isEmpty()) {
+      notebooks
+    } else {
+      notebooks.filter { it.folder == cleanRoot || it.folder.startsWith("$cleanRoot/") }
+    }
+    val arr = org.json.JSONArray()
+    for (nb in matching) {
+      arr.put(
+        org.json.JSONObject()
+          .put("id", nb.id)
+          .put("title", nb.title)
+          .put("folder", nb.folder)
+          .put("pageCount", nb.pageCount)
+          .put("modified", nb.modified)
+      )
+    }
+    return arr.toString()
+  }
 
   /**
    * The intent for [screen]: explicit component, the page's facts as extras, and (with a selection)
@@ -67,7 +102,11 @@ object ScreenLaunch {
           .putExtra(PenLabScreenContract.EXTRA_DARK_PAGE, darkPage)
           .putExtra(PenLabScreenContract.EXTRA_NOTEBOOK_TITLE, data.title)
           .putExtra(PenLabScreenContract.EXTRA_NOTEBOOK_FOLDER, data.folder)
+          .putExtra(PenLabScreenContract.EXTRA_FOLDER_ROOT, data.folderRoot)
           .putExtra(PenLabScreenContract.EXTRA_HOST_FEATURES, HOST_FEATURES)
+      if (PenLabBridge.INPUT_FOLDER_NOTEBOOKS in screen.inputs && data.folderNotebooksJson != null) {
+        intent.putExtra(PenLabScreenContract.EXTRA_FOLDER_NOTEBOOKS, data.folderNotebooksJson)
+      }
       PenLabScreenContract.putTheme(intent, theme)
       info?.let { intent.putExtra(PenLabScreenContract.EXTRA_SELECTION_BOUNDS_MM, it.boundsMm) }
       var clip: ClipData? = null

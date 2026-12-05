@@ -48,6 +48,8 @@ class PluginRow(
   val switchedOff: Boolean,
   /** Why it cannot be used (another bridge version, a broken manifest), or null. */
   val problem: String?,
+  /** True if any declared screen asks for `folderNotebooks` (reads notebook names in the folder it opens from). */
+  val readsFolderNotebooks: Boolean = false,
 ) {
   /** What the switch shows: on only if the user wants it AND it is not crashed right now. */
   val switchOn: Boolean get() = enabled && !switchedOff
@@ -219,6 +221,9 @@ object PluginRows {
 
   fun row(plugin: DiscoveredPlugin, enabled: Boolean, switchedOff: Boolean, extraProblem: String? = null): PluginRow {
     val m = plugin.manifest
+    val readsFolderNames = m?.capabilities.orEmpty().any {
+      it is CapabilityDecl.ScreenDecl && PenLabBridge.INPUT_FOLDER_NOTEBOOKS in it.inputs
+    }
     return PluginRow(
       packageName = plugin.packageName,
       name = m?.name ?: plugin.packageName,
@@ -228,6 +233,7 @@ object PluginRows {
       enabled = enabled && m != null,
       switchedOff = switchedOff && enabled,
       problem = plugin.problem ?: extraProblem,
+      readsFolderNotebooks = readsFolderNames,
     )
   }
 

@@ -108,4 +108,20 @@ sealed interface Result {
 
   /** Rename the open notebook to [title] (a screen's answer, see the bridge docs; the host cleans the title before using it). */
   class Rename(val title: String) : Result
+
+  /**
+   * Open (or create) a target notebook and optionally jump to or append a page with initial [items]
+   * and [strokes] (only placed when creating a new notebook or appending a new page).
+   */
+  class OpenNotebook(
+    val notebookId: String? = null,
+    val folder: String = "",
+    val title: String = "",
+    val createIfMissing: Boolean = true,
+    val pageIndex: Int = -1,
+    val pageStyle: String = "DOTTED",
+    val landscape: Boolean = false,
+    val items: List<PluginItem> = emptyList(),
+    val strokes: List<PluginStroke> = emptyList(),
+  ) : Result
 }

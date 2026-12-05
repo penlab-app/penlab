@@ -124,8 +124,8 @@ An activity of yours that PenLab opens for a result. See [screens](capabilities.
 | Field | Type | Required | Default | Rules |
 |---|---|---|---|---|
 | `activity` | string | yes | | The activity class. `".PanelActivity"` and `"PanelActivity"` are relative to the plugin's **package name** (its `applicationId`), a name with a dot inside (`"com.example.PanelActivity"`) is used as given. Missing or blank drops the capability. |
-| `placement` | string | no | `"moreMenu"` | `"selectionMenu"`, `"moreMenu"`, `"fileMenu"` or `"topBar"`. Any other value drops the capability. |
-| `inputs` | array of strings | no | none | Extra data PenLab prepares: `"page"`, `"notebook"`, `"items"`. Unknown names are dropped, the screen stays. |
+| `placement` | string | no | `"moreMenu"` | `"selectionMenu"`, `"moreMenu"`, `"fileMenu"`, `"topBar"` or `"folderMenu"`. Any other value drops the capability. |
+| `inputs` | array of strings | no | none | Extra data PenLab prepares: `"page"`, `"notebook"`, `"items"`, `"folderNotebooks"`. Unknown names are dropped, the screen stays. |
 
 !!! warning "Relative activity names use the applicationId"
     A relative name is joined to the installed package name, not to the Kotlin `namespace`. If you set `applicationId` and `namespace` to different values, write the activity as a full class name.

@@ -38,6 +38,7 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.navigationBars
 import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
@@ -242,7 +243,17 @@ import kotlinx.coroutines.launch
 class MainActivity : ComponentActivity() {
   /** Where the library lives (Documents/PenLab with "All files access", else private); the one source of truth. */
   private val location by lazy { LibraryLocation.forApp(this) }
-  private val notebooks by lazy { NotebookStore(location) }
+  private val folderKeyRing by lazy {
+    dev.penlab.app.security.FolderKeyRing(
+      privateKeysDir = File(filesDir, "folder-keys"),
+      sharedKeysDirProvider = { File(location.root, ".keys") },
+      masterKey = dev.penlab.app.security.AndroidKeystoreMasterKey(),
+    )
+  }
+  private val libraryCrypto by lazy {
+    dev.penlab.app.security.LibraryCrypto(folderKeyRing) { folderGuards }
+  }
+  private val notebooks by lazy { NotebookStore(location, libraryCrypto) }
 
   /** The library is still in private storage (no "All files access"): the library shows a banner, unless dismissed. */
   private var needsStorageAccess by mutableStateOf(false)
@@ -263,8 +274,8 @@ class MainActivity : ComponentActivity() {
    */
   private val externalPlugins by lazy { ExternalPluginManager(applicationContext, plugins, PluginConsent(PrefsConsentStore(applicationContext)), io) }
 
-  /** A plugin screen that was started and has not answered yet (one at a time). */
-  private class PendingScreen(val entry: PluginRegistry.Entry<PageAction>, val screen: ExternalScreen, val notebook: OpenNotebook, val selectionEmpty: Boolean, val staged: StagedScreen, val selectionBoundsMm: RectF)
+  /** A plugin screen that was started and has not answered yet (one at a time). [notebook] is null for a library `folderMenu` launch. */
+  private class PendingScreen(val entry: PluginRegistry.Entry<PageAction>, val screen: ExternalScreen, val notebook: OpenNotebook?, val selectionEmpty: Boolean, val staged: StagedScreen, val selectionBoundsMm: RectF)
 
   /**
    * The plugin screen that is open, if any. While one is open, fingers pan the page even on the selection
@@ -273,14 +284,14 @@ class MainActivity : ComponentActivity() {
    */
   private var pendingScreen: PendingScreen? = null
     set(value) {
-      field?.let { it.notebook.canvas.pluginRunning = false }
+      field?.notebook?.canvas?.pluginRunning = false
       field = value
-      value?.let { it.notebook.canvas.pluginRunning = true }
+      value?.notebook?.canvas?.pluginRunning = true
     }
   private val screenResult = registerForActivityResult(ActivityResultContracts.StartActivityForResult()) { result -> onScreenResult(result.resultCode, result.data) }
 
   /** The plugin's recording start activity ([startMedia]): started for a result only so it can check the caller; nothing to read back. */
-  private val mediaStartResult = registerForActivityResult(ActivityResultContracts.StartActivityForResult()) { }
+  private val mediaStartResult = registerForActivityResult(ActivityResultContracts.StartActivityForResult()) { awaitingOwnResult = false }
 
   /** Rescans for plugin apps when one is installed, updated or removed while PenLab is on screen (a manifest receiver is blocked since Android 8). */
   private val packageReceiver =
@@ -346,6 +357,41 @@ class MainActivity : ComponentActivity() {
   /** The folder the library shows; kept here so closing a notebook returns to its folder. */
   private var libraryFolder by mutableStateOf("")
 
+  // ---- Locked folders (security/FolderGuards.kt, FolderGuardSession.kt) ----
+  private val folderGuardStore by lazy {
+    dev.penlab.app.security.FolderGuardStore(File(filesDir, "folder-guards.json")) {
+      File(File(location.root, ".keys"), "locks.json")
+    }
+  }
+  private var folderGuards by mutableStateOf(dev.penlab.app.security.FolderGuards())
+  private val folderGuardSession = dev.penlab.app.security.FolderGuardSession { android.os.SystemClock.elapsedRealtime() }
+  private val idleLockCheck = Runnable { enforceIdleLocks() }
+  /** True while PenLab is waiting on one of its own system pickers/choosers so `onStop` doesn't lock & close an open notebook. */
+  private var awaitingOwnResult = false
+  /** Bumped whenever lock/unlock state changes so library visibility recomposes immediately. */
+  private var guardRevision by mutableIntStateOf(0)
+  /** True when the user tries to lock or unlock a folder on a device without a PIN/biometric screen lock. */
+  private var noDeviceLockDialog by mutableStateOf(false)
+  private var activeBiometricSignal: android.os.CancellationSignal? = null
+  /** Encrypted folders discovered in `.keys/` that need a recovery code on this device. */
+  private var pendingRecoveries by mutableStateOf<List<dev.penlab.app.security.PendingRecovery>>(emptyList())
+  /** Folder awaiting user confirmation before creating an encryption key. */
+  private var confirmEncryptFolder by mutableStateOf<String?>(null)
+  /** Newly created encryption key + one-time recovery code that MUST be confirmed before any file is encrypted. */
+  private class PendingEncryptionSetup(
+    val folder: String,
+    val created: dev.penlab.app.security.CreatedFolderKey,
+  )
+  private var pendingEncryptionSetup by mutableStateOf<PendingEncryptionSetup?>(null)
+  /** Locked folder roots currently running an encryption/decryption migration (blocks opening/mutating them). */
+  private var migratingRoots by mutableStateOf<Set<String>>(emptySet())
+  /** Individual notebook IDs currently migrating across an encryption boundary. */
+  private var migratingNotebookIds by mutableStateOf<Set<String>>(emptySet())
+  /** Folder for which the user is currently entering a recovery code. */
+  private var enterRecoveryFor by mutableStateOf<dev.penlab.app.security.PendingRecovery?>(null)
+  private var recoveryBusy by mutableStateOf(false)
+  private var recoveryError by mutableStateOf<String?>(null)
+
   /** The notebook on screen, or null for the library. Setting it also (un)binds the notebook to the media host (lecture recording). */
   private var openState by mutableStateOf<OpenNotebook?>(null)
   private var open: OpenNotebook?
@@ -377,7 +423,9 @@ class MainActivity : ComponentActivity() {
 
   private fun searchLibrary() {
     val q = libraryQuery
-    librarySearch.search(q, library, folders) { results ->
+    val searchableBooks = dev.penlab.app.security.FolderGuardRules.searchableNotebooks(library, folderGuards, folderGuardSession)
+    val searchableFolders = dev.penlab.app.security.FolderGuardRules.searchableFolders(folders, folderGuards, folderGuardSession)
+    librarySearch.search(q, searchableBooks, searchableFolders) { results ->
       if (libraryQuery == q) {
         libraryResultsQuery = q
         libraryResults = results
@@ -497,6 +545,7 @@ class MainActivity : ComponentActivity() {
 
   /** "Install a plugin from a file": the picked .apk is copied to cache/apks and handed to Android's installer. */
   private val pluginApkPicker = registerForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
+    awaitingOwnResult = false
     if (uri == null) return@registerForActivityResult
     io.execute {
       val apk = java.io.File(dev.penlab.app.update.Updates.apkDir(this), "plugin.apk")
@@ -556,6 +605,16 @@ class MainActivity : ComponentActivity() {
     return super.dispatchGenericMotionEvent(ev)
   }
 
+  override fun onUserInteraction() {
+    super.onUserInteraction()
+    val activeRoot = open?.info?.folder?.let(folderGuards::guardRootOf)
+      ?: folderGuards.guardRootOf(libraryFolder)
+    if (activeRoot != null && folderGuardSession.isUnlocked(activeRoot)) {
+      folderGuardSession.touch(activeRoot)
+      scheduleIdleCheck()
+    }
+  }
+
   override fun onCreate(savedInstanceState: Bundle?) {
     super.onCreate(savedInstanceState)
     MediaHost.install(mediaHosted)
@@ -573,6 +632,7 @@ class MainActivity : ComponentActivity() {
     toolDock = ToolDock(this)
     Motion.load(this)
     firstLaunchDone = getSharedPreferences(LOOK_PREFS, MODE_PRIVATE).getBoolean(FIRST_LAUNCH_DONE_KEY, false)
+    folderGuards = folderGuardStore.load()
     tabs = tabPrefs.getString("ids", null)?.split(",")?.filter { it.isNotEmpty() }.orEmpty()
     val toolSettings = ToolSettings(this)
     setContent {
@@ -590,6 +650,7 @@ class MainActivity : ComponentActivity() {
           onDispose {}
         }
         val savePdf = rememberLauncherForActivityResult(ActivityResultContracts.CreateDocument("application/pdf")) { uri ->
+          awaitingOwnResult = false
           Log.i("Export", "picker returned $uri")
           val info = exporting
           val file = exportFile
@@ -601,16 +662,20 @@ class MainActivity : ComponentActivity() {
           saveRequest?.let {
             Log.i("Export", "opening save picker for $it")
             saveRequest = null
-            savePdf.launch(it)
+            launchForOwnResult { savePdf.launch(it) }
           }
         }
         var askExportLook by remember { mutableStateOf<Pair<NotebookInfo, Boolean>?>(null) }
         val startExport: (NotebookInfo, Boolean) -> Unit = { info, share ->
-          save()
           val target = open?.info?.takeIf { it.id == info.id } ?: info
-          // PDF notebooks are light on screen and export light; a dark note asks which look to keep.
-          if (target.pdfPages.isNotEmpty() || !Accent.isDarkPage) buildExport(target, false, share)
-          else askExportLook = target to share
+          if (!dev.penlab.app.security.FolderGuardRules.canShareOrExport(target.folder, folderGuards, folderGuardSession)) {
+            exportMessage = "Unlock this folder first."
+          } else {
+            save()
+            // PDF notebooks are light on screen and export light; a dark note asks which look to keep.
+            if (target.pdfPages.isNotEmpty() || !Accent.isDarkPage) buildExport(target, false, share)
+            else askExportLook = target to share
+          }
         }
         askExportLook?.let { (info, share) ->
           dev.penlab.app.ui.ExportLookDialog(
@@ -621,6 +686,163 @@ class MainActivity : ComponentActivity() {
             },
             onDismiss = { askExportLook = null },
           )
+        }
+        if (noDeviceLockDialog) {
+          PenLabDialog(
+            title = "Screen lock required",
+            onDismiss = { noDeviceLockDialog = false },
+            primaryLabel = "Open Settings",
+            onPrimaryClick = {
+              noDeviceLockDialog = false
+              runCatching { startActivity(Intent(Settings.ACTION_SECURITY_SETTINGS)) }
+            },
+            secondaryLabel = "Cancel",
+            onSecondaryClick = { noDeviceLockDialog = false },
+          ) {
+            androidx.compose.material3.Text(
+              text = "Set up a fingerprint or device PIN in Android Settings before locking or unlocking a folder.",
+              color = androidx.compose.material3.MaterialTheme.colorScheme.onSurface,
+              style = androidx.compose.material3.MaterialTheme.typography.bodyMedium,
+            )
+          }
+        }
+        confirmEncryptFolder?.let { folder ->
+          val name = folder.substringAfterLast('/')
+          PenLabDialog(
+            title = "Encrypt “$name”?",
+            onDismiss = { confirmEncryptFolder = null },
+            primaryLabel = "Continue",
+            onPrimaryClick = {
+              confirmEncryptFolder = null
+              prepareFolderEncryption(folder)
+            },
+            secondaryLabel = "Cancel",
+            onSecondaryClick = { confirmEncryptFolder = null },
+          ) {
+            androidx.compose.material3.Text(
+              text = "All notebooks, search indexes, and images in “$name” will be encrypted on disk (AES-256-GCM) so a USB copy of Documents/PenLab cannot be read.\n\nNext, you will get a 24-character recovery code. You must save and confirm it before any files are encrypted.",
+              color = androidx.compose.material3.MaterialTheme.colorScheme.onSurface,
+              style = androidx.compose.material3.MaterialTheme.typography.bodyMedium,
+            )
+          }
+        }
+        pendingEncryptionSetup?.let { setup ->
+          val name = setup.folder.substringAfterLast('/')
+          val code = setup.created.recoveryCode
+          val expectedLastGroup = code.substringAfterLast('-')
+          val clipboard = getSystemService(android.content.ClipboardManager::class.java)
+          var savedChecked by remember(setup.created.guardId) { mutableStateOf(false) }
+          var lastGroupInput by remember(setup.created.guardId) { mutableStateOf("") }
+          val confirmed = savedChecked && lastGroupInput.trim().equals(expectedLastGroup, ignoreCase = true)
+          val cancelSetup: () -> Unit = {
+            pendingEncryptionSetup = null
+            updateSecureFlag()
+            io.execute { folderKeyRing.removeKeyIfUnused(setup.created.guardId, location.root) }
+          }
+          PenLabDialog(
+            title = "Save recovery code",
+            onDismiss = cancelSetup,
+            primaryLabel = "Encrypt folder",
+            primaryEnabled = confirmed,
+            onPrimaryClick = {
+              pendingEncryptionSetup = null
+              updateSecureFlag()
+              runFolderEncryptionMigration(setup.folder, setup.created)
+            },
+            secondaryLabel = "Cancel",
+            onSecondaryClick = cancelSetup,
+          ) {
+            androidx.compose.foundation.layout.Column {
+              androidx.compose.material3.Text(
+                text = "Save this code before encrypting “$name” — it will not be shown again, and no files have been encrypted yet:",
+                color = androidx.compose.material3.MaterialTheme.colorScheme.onSurface,
+                style = androidx.compose.material3.MaterialTheme.typography.bodyMedium,
+              )
+              androidx.compose.foundation.layout.Spacer(androidx.compose.ui.Modifier.height(10.dp))
+              androidx.compose.material3.Surface(
+                color = androidx.compose.material3.MaterialTheme.colorScheme.surfaceVariant,
+                shape = androidx.compose.foundation.shape.RoundedCornerShape(10.dp),
+              ) {
+                androidx.compose.material3.Text(
+                  text = code,
+                  color = androidx.compose.material3.MaterialTheme.colorScheme.onSurface,
+                  style = androidx.compose.material3.MaterialTheme.typography.titleMedium.copy(fontFamily = androidx.compose.ui.text.font.FontFamily.Monospace),
+                  modifier = androidx.compose.ui.Modifier.padding(12.dp),
+                )
+              }
+              androidx.compose.foundation.layout.Spacer(androidx.compose.ui.Modifier.height(8.dp))
+              androidx.compose.material3.OutlinedButton(
+                onClick = {
+                  clipboard?.setPrimaryClip(android.content.ClipData.newPlainText("PenLab recovery code", code))
+                  exportMessage = "Recovery code copied to clipboard"
+                },
+              ) {
+                androidx.compose.material3.Text("Copy code")
+              }
+              androidx.compose.foundation.layout.Spacer(androidx.compose.ui.Modifier.height(8.dp))
+              androidx.compose.foundation.layout.Row(
+                verticalAlignment = androidx.compose.ui.Alignment.CenterVertically,
+              ) {
+                androidx.compose.material3.Checkbox(
+                  checked = savedChecked,
+                  onCheckedChange = { savedChecked = it },
+                )
+                androidx.compose.material3.Text(
+                  text = "I have saved this recovery code safely",
+                  color = androidx.compose.material3.MaterialTheme.colorScheme.onSurface,
+                  style = androidx.compose.material3.MaterialTheme.typography.bodyMedium,
+                )
+              }
+              androidx.compose.foundation.layout.Spacer(androidx.compose.ui.Modifier.height(6.dp))
+              androidx.compose.material3.OutlinedTextField(
+                value = lastGroupInput,
+                onValueChange = { lastGroupInput = it },
+                singleLine = true,
+                label = { androidx.compose.material3.Text("Type the last 4 characters to confirm") },
+                placeholder = { androidx.compose.material3.Text("XXXX") },
+                modifier = androidx.compose.ui.Modifier.fillMaxWidth(),
+              )
+            }
+          }
+        }
+        enterRecoveryFor?.let { pending ->
+          val name = pending.folder.substringAfterLast('/')
+          var codeInput by remember(pending.guardId) { mutableStateOf("") }
+          PenLabDialog(
+            title = "Recover “$name”",
+            onDismiss = { if (!recoveryBusy) { enterRecoveryFor = null; recoveryError = null } },
+            primaryLabel = if (recoveryBusy) "Verifying…" else "Recover",
+            onPrimaryClick = {
+              if (!recoveryBusy && codeInput.isNotBlank()) submitRecoveryCode(pending, codeInput)
+            },
+            secondaryLabel = "Cancel",
+            onSecondaryClick = { if (!recoveryBusy) { enterRecoveryFor = null; recoveryError = null } },
+          ) {
+            androidx.compose.foundation.layout.Column {
+              androidx.compose.material3.Text(
+                text = "Enter the 24-character recovery code for “$name”. Hyphens and spaces are optional.",
+                color = androidx.compose.material3.MaterialTheme.colorScheme.onSurface,
+                style = androidx.compose.material3.MaterialTheme.typography.bodyMedium,
+              )
+              androidx.compose.foundation.layout.Spacer(androidx.compose.ui.Modifier.height(10.dp))
+              androidx.compose.material3.OutlinedTextField(
+                value = codeInput,
+                onValueChange = { codeInput = it; recoveryError = null },
+                enabled = !recoveryBusy,
+                singleLine = true,
+                placeholder = { androidx.compose.material3.Text("XXXX-XXXX-XXXX-XXXX-XXXX-XXXX") },
+                modifier = androidx.compose.ui.Modifier.fillMaxWidth(),
+              )
+              recoveryError?.let { err ->
+                androidx.compose.foundation.layout.Spacer(androidx.compose.ui.Modifier.height(8.dp))
+                androidx.compose.material3.Text(
+                  text = err,
+                  color = androidx.compose.material3.MaterialTheme.colorScheme.error,
+                  style = androidx.compose.material3.MaterialTheme.typography.bodySmall,
+                )
+              }
+            }
+          }
         }
         pluginText?.let { text ->
           PenLabDialog(
@@ -665,7 +887,7 @@ class MainActivity : ComponentActivity() {
             onPluginEnabled = externalPlugins::setEnabled,
             onPluginConsent = externalPlugins::accept,
             onPluginRetry = externalPlugins::retry,
-            onInstallPlugin = { pluginApkPicker.launch(arrayOf("application/vnd.android.package-archive", "application/octet-stream")) },
+            onInstallPlugin = { launchForOwnResult { pluginApkPicker.launch(arrayOf("application/vnd.android.package-archive", "application/octet-stream")) } },
             // A plugin is its own app: Android asks to confirm; the list rescans in onResume.
             onUninstallPlugin = { pkg -> runCatching { startActivity(android.content.Intent(android.content.Intent.ACTION_DELETE, android.net.Uri.parse("package:$pkg"))) } },
             appVersion = appVersionName,
@@ -695,10 +917,12 @@ class MainActivity : ComponentActivity() {
           )
         }
         val pickImage = rememberLauncherForActivityResult(ActivityResultContracts.PickVisualMedia()) { uri ->
+          awaitingOwnResult = false
           val notebook = open
           if (uri != null && notebook != null) importImage(uri, notebook)
         }
         val pickPdfFromCanvas = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
+          awaitingOwnResult = false
           val notebook = open
           if (uri != null && notebook != null) pdfCropRequest = notebook to uri
         }
@@ -710,18 +934,21 @@ class MainActivity : ComponentActivity() {
           LaunchedEffect(exportMessage) { showExportMessage(exportMessage, messages) { exportMessage = null } }
           UpdateNoticeEffect(updateNotice, messages, onInstall = ::installUpdate, onShown = { updateNotice = null })
           val pickPdfs = rememberLauncherForActivityResult(ActivityResultContracts.OpenMultipleDocuments()) { uris ->
+            awaitingOwnResult = false
             importPdfs(uris, libraryFolder) { failures ->
               if (failures.isNotEmpty()) scope.launch { messages.showSnackbar(importFailureMessage(failures)) }
             }
           }
-          // While the library is on screen, read any notebook whose handwriting isn't read yet.
-          LaunchedEffect(library) {
-            librarySearch.catchUp(library) { done, total ->
+          // While the library is on screen, read any unlocked notebook whose handwriting isn't read yet.
+          LaunchedEffect(library, folderGuards, guardRevision) {
+            val searchable = dev.penlab.app.security.FolderGuardRules.searchableNotebooks(library, folderGuards, folderGuardSession)
+            librarySearch.catchUp(searchable) { done, total ->
               libraryReading = if (total == 0) null else done to total
               if (libraryQuery.isNotBlank()) searchLibrary() // newly read notebooks may match
             }
           }
           val pickFolder = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocumentTree()) { tree ->
+            awaitingOwnResult = false
             if (tree != null) {
               scope.launch { messages.showSnackbar("Importing the folder… notebooks appear as they are read.") }
               importFolder(tree, libraryFolder) { imported, skipped, failed ->
@@ -744,11 +971,21 @@ class MainActivity : ComponentActivity() {
           )
           // A returning user (notebooks, flag never set) is recorded once so deleting everything later shows no welcome.
           LaunchedEffect(welcomeAction) { if (welcomeAction == FirstLaunchAction.MARK_DONE) markFirstLaunchDone() }
+          val visibleNotebooks = remember(library, folderGuards, guardRevision) {
+            dev.penlab.app.security.FolderGuardRules.visibleNotebooks(library, folderGuards, folderGuardSession)
+          }
+          val visibleFolders = remember(folders, folderGuards, guardRevision) {
+            dev.penlab.app.security.FolderGuardRules.visibleFolders(folders, folderGuards, folderGuardSession)
+          }
+          val unlockedRoots = remember(folderGuards, guardRevision) { folderGuardSession.unlockedRoots() }
+          val lockedRoots = remember(folderGuards, unlockedRoots) { folderGuards.lockedRoots - unlockedRoots }
+          val recoveryRootSet = remember(pendingRecoveries) { pendingRecoveries.mapTo(HashSet()) { it.folder } }
+          val folderMenuEntries = remember(externalPlugins.version) { plugins.folderMenuActions() }
           LibraryScreen(
             storageBanner = needsStorageAccess && !storageBannerDismissed,
             onAllowStorage = ::requestStorageAccess,
             onDismissStorageBanner = { storageBannerDismissed = true },
-            onImportFolder = { pickFolder.launch(null) },
+            onImportFolder = { launchForOwnResult { pickFolder.launch(null) } },
             searchQuery = libraryQuery,
             onSearchQuery = {
               libraryQuery = it
@@ -761,42 +998,68 @@ class MainActivity : ComponentActivity() {
               val spot = match.line.spot
               openNotebook(match.notebook, jumpTo = RectF(spot.left, spot.top, spot.right, spot.bottom))
             },
-            notebooks = library,
-            folders = folders,
+            notebooks = visibleNotebooks,
+            folders = visibleFolders,
             current = libraryFolder,
-            onFolderChange = { libraryFolder = it },
+            onFolderChange = { target -> navigateLibraryFolder(target) },
             darkPage = Accent.isDarkPage,
             messages = messages,
             onOpen = ::openNotebook,
-            onCreate = { title, folder, kind, style, landscape -> createNotebook(title, folder, kind, style, landscape) },
-            onCreateFolder = { path -> inBackground { notebooks.createFolder(path) } },
-            onImportPdf = { pickPdfs.launch(arrayOf(*plugins.importMimeTypes().toTypedArray(), "*/*")) },
+            onCreate = { title, folder, kind, style, landscape ->
+              requireUnlocked(folder) { createNotebook(title, folder, kind, style, landscape) }
+            },
+            onCreateFolder = { path ->
+              requireUnlocked(path) { inBackground { notebooks.createFolder(path) } }
+            },
+            onImportPdf = { launchForOwnResult { pickPdfs.launch(arrayOf(*plugins.importMimeTypes().toTypedArray(), "*/*")) } },
             importFormats = plugins.importers().map { it.capability.label },
-            onRenameFolder = { from, to -> inBackground { notebooks.renameFolder(from, to) } },
+            onRenameFolder = { from, to -> renameFolderGuarded(from, to) },
             folderColors = folderColors,
-            onFolderColor = { path, color -> inBackground { notebooks.setFolderColor(path, color) } },
+            onFolderColor = { path, color ->
+              requireUnlocked(path) { inBackground { notebooks.setFolderColor(path, color) } }
+            },
             onDeleteFolder = { path ->
-              // The folder's own colour (not an inherited one), read now: it is dropped with the folder.
-              val ownColor = folderColors[path]
-              val name = path.substringAfterLast("/")
-              inBackground {
-                if (notebooks.deleteFolder(path)) {
-                  main.post {
-                    scope.launch {
-                      messages.currentSnackbarData?.dismiss()
-                      val result = messages.showSnackbar("Deleted folder “$name”", actionLabel = "Undo", duration = SnackbarDuration.Long)
-                      if (result == SnackbarResult.ActionPerformed) inBackground { notebooks.restoreFolder(path, ownColor) }
+              requireUnlocked(path) {
+                // The folder's own colour (not an inherited one), read now: it is dropped with the folder.
+                val ownColor = folderColors[path]
+                val name = path.substringAfterLast("/")
+                inBackground {
+                  if (notebooks.deleteFolder(path)) {
+                    if (folderGuards.isGuardRoot(path)) {
+                      val removedGuardId = folderGuards.encryptionGuardIdFor(path)
+                      val next = folderGuards.withRemoved(path)
+                      folderGuardStore.save(next)
+                      folderGuardSession.lock(path)
+                      if (removedGuardId != null) {
+                        folderKeyRing.removeKeyIfUnused(removedGuardId, location.root)
+                      }
+                      main.post {
+                        folderGuards = next
+                        guardRevision++
+                        updateSecureFlag()
+                      }
                     }
-                  }
-                } else {
-                  main.post {
-                    scope.launch { messages.showSnackbar("“$name” isn't empty. Move or delete what's inside first.") }
+                    main.post {
+                      scope.launch {
+                        messages.currentSnackbarData?.dismiss()
+                        val result = messages.showSnackbar("Deleted folder “$name”", actionLabel = "Undo", duration = SnackbarDuration.Long)
+                        if (result == SnackbarResult.ActionPerformed) inBackground { notebooks.restoreFolder(path, ownColor) }
+                      }
+                    }
+                  } else {
+                    main.post {
+                      scope.launch { messages.showSnackbar("“$name” isn't empty. Move or delete what's inside first.") }
+                    }
                   }
                 }
               }
             },
-            onRename = { info, title -> updateInfo(info.copy(title = title.trim().ifEmpty { info.title })) },
-            onMove = { info, folder -> updateInfo(info.copy(folder = cleanFolder(folder))) },
+            onRename = { info, title ->
+              requireUnlocked(info.folder) { updateInfo(info.copy(title = title.trim().ifEmpty { info.title })) }
+            },
+            onMove = { info, folder ->
+              moveNotebookGuarded(info, folder, reopenIfClosed = false)
+            },
             onExport = { startExport(it, false) },
             onShare = { startExport(it, true) },
             onTurn = ::turnNotebook,
@@ -813,13 +1076,28 @@ class MainActivity : ComponentActivity() {
               markFirstLaunchDone()
             },
             onDelete = { info ->
-              deleteNotebook(info)
-              scope.launch {
-                messages.currentSnackbarData?.dismiss()
-                val result = messages.showSnackbar("Deleted “${info.title}”", actionLabel = "Undo", duration = SnackbarDuration.Long)
-                if (result == SnackbarResult.ActionPerformed) restoreNotebook(info)
+              requireUnlocked(info.folder) {
+                deleteNotebook(info)
+                scope.launch {
+                  messages.currentSnackbarData?.dismiss()
+                  val result = messages.showSnackbar("Deleted “${info.title}”", actionLabel = "Undo", duration = SnackbarDuration.Long)
+                  if (result == SnackbarResult.ActionPerformed) restoreNotebook(info)
+                }
               }
             },
+            lockedRoots = lockedRoots,
+            unlockedRoots = unlockedRoots,
+            guardedRoots = folderGuards.lockedRoots + recoveryRootSet,
+            encryptedRoots = folderGuards.encryptedGuardIds.keys,
+            recoveryRoots = recoveryRootSet,
+            canLockFolder = { folderGuards.canLock(it) && it !in recoveryRootSet },
+            onLockFolder = ::lockFolder,
+            onRemoveFolderLock = ::removeFolderLock,
+            onLockNow = { root -> lockFolderNow(root) },
+            onToggleEncryption = ::toggleFolderEncryption,
+            onEnterRecoveryCode = ::promptRecoveryForFolder,
+            folderMenuPlugins = folderMenuEntries,
+            onRunFolderPlugin = ::launchFolderScreen,
           )
         } else {
           BackHandler { closeNotebook() }
@@ -829,14 +1107,15 @@ class MainActivity : ComponentActivity() {
           }
           key(current.info.id) {
             val recentNotebooks =
-              remember(current.info, tabs, library) {
+              remember(current.info, tabs, library, folderGuards) {
+                val safeLibrary = dev.penlab.app.security.FolderGuardRules.continueAndRecentCandidates(library, folderGuards)
                 buildList {
                   add(current.info)
                   val seen = hashSetOf(current.info.id)
                   for (id in tabs) {
-                    if (seen.add(id)) library.firstOrNull { it.id == id }?.let(::add)
+                    if (seen.add(id)) safeLibrary.firstOrNull { it.id == id }?.let(::add)
                   }
-                  for (info in library) {
+                  for (info in safeLibrary) {
                     if (size >= MAX_RECENT_FILES) break
                     if (seen.add(info.id)) add(info)
                   }
@@ -863,8 +1142,8 @@ class MainActivity : ComponentActivity() {
               onShare = { startExport(current.info, true) },
               onOpenSettings = { settingsOpen = true },
               onReport = { where -> reportingFrom = where },
-              onInsertImage = { pickImage.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly)) },
-              onAddFromPdf = { pickPdfFromCanvas.launch(arrayOf("application/pdf")) },
+              onInsertImage = { launchForOwnResult { pickImage.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly)) } },
+              onAddFromPdf = { launchForOwnResult { pickPdfFromCanvas.launch(arrayOf("application/pdf")) } },
               // Reading externalPlugins.version here makes the menus redraw after a rescan swaps plugins.
               pluginActions = { selectionEmpty -> externalPlugins.version.let { plugins.pageActions(selectionEmpty) } },
               moreMenuActions = { externalPlugins.version.let { plugins.moreMenuActions() } },
@@ -917,12 +1196,14 @@ class MainActivity : ComponentActivity() {
     MediaHost.sessions.endLocally()
     MediaHost.sessions.clearPlayback()
     main.removeCallbacks(mediaPlaybackStale)
+    cancelIdleCheck()
     cancelRunningPlugin()
     super.onDestroy()
   }
 
   /** A notebook opened or closed: recordings that start now belong to the new one, and its ink is stamped. */
   private fun onOpenChanged(old: OpenNotebook?, new: OpenNotebook?) {
+    updateSecureFlag()
     old?.let { MediaHost.sessions.unbindNotebook(it.info.id) }
     if (new == null) return
     val sessions = MediaHost.sessions
@@ -1002,7 +1283,9 @@ class MainActivity : ComponentActivity() {
         val intent = ScreenLaunch.mediaStart(ComponentName(entry.capability.packageName, route.className), entry.capability.decl.id, page!!, dev.penlab.sdk.ScreenTheme(Accent.isDark, Accent.theme.accent.toArgb(), page.darkPage))
         try {
           // For a result (the plugin checks who called it), with no animation: the activity is transparent and closes at once. The answer is not used.
-          mediaStartResult.launch(intent, androidx.core.app.ActivityOptionsCompat.makeCustomAnimation(this, 0, 0))
+          launchForOwnResult {
+            mediaStartResult.launch(intent, androidx.core.app.ActivityOptionsCompat.makeCustomAnimation(this, 0, 0))
+          }
         } catch (e: Exception) {
           Log.w("Plugins", "Could not open ${route.className}; starting over the binder", e)
           mediaCall(entry) { it.command(dev.penlab.sdk.PenLabBridge.MEDIA_START, page) }
@@ -1056,7 +1339,11 @@ class MainActivity : ComponentActivity() {
 
   override fun onResume() {
     super.onResume()
+    awaitingOwnResult = false
     Motion.refreshSystem(this)
+    enforceIdleLocks()
+    scheduleIdleCheck()
+    updateSecureFlag()
     checkStorage()
     externalPlugins.rescan()
     checkForUpdatesQuietly()
@@ -1075,7 +1362,7 @@ class MainActivity : ComponentActivity() {
    */
   private fun checkStorage() {
     if (open != null) return
-    if (location.refresh()) io.execute { refreshLibrary() }
+    if (location.refresh()) io.execute { refreshLibrary(reloadGuards = true) }
     needsStorageAccess = !location.isShared
     if (!location.isShared || migrating) return
     migrating = true
@@ -1085,7 +1372,7 @@ class MainActivity : ComponentActivity() {
         return@execute
       }
       val result = LibraryMigration.run(location.privateLibrary, location.root)
-      refreshLibrary()
+      refreshLibrary(reloadGuards = true)
       main.post {
         // After a failure `migrating` stays true: no nagging, the next launch tries again.
         migrating = result.error != null
@@ -1119,11 +1406,20 @@ class MainActivity : ComponentActivity() {
     }
   }
 
-  private fun refreshLibrary() {
+  private fun refreshLibrary(reloadGuards: Boolean = false) {
+    val reloadedGuards = if (reloadGuards) folderGuardStore.load() else null
+    val recoveries = folderKeyRing.discoverPendingRecoveries()
     val list = notebooks.list()
-    val folderList = notebooks.folders()
+    val folderList = (notebooks.folders() + recoveries.map { it.folder }).distinct().sorted()
     val colors = notebooks.folderColors()
     main.post {
+      if (reloadedGuards != null && reloadedGuards != folderGuards) {
+        folderGuards = reloadedGuards
+        guardRevision++
+        updateSecureFlag()
+        enforceIdleLocks()
+      }
+      pendingRecoveries = recoveries
       library = list
       libraryLoaded = true
       folders = folderList
@@ -1350,7 +1646,7 @@ class MainActivity : ComponentActivity() {
     trashItems = null // "Reading the trash…" until the list arrives
     trashOpen = true
     io.execute {
-      val items = notebooks.trashed()
+      val items = dev.penlab.app.security.FolderGuardRules.visibleTrashed(notebooks.trashed(), folderGuards, folderGuardSession)
       main.post { trashItems = items }
     }
   }
@@ -1417,6 +1713,10 @@ class MainActivity : ComponentActivity() {
    * Step 2 (afterwards) is the "save as" picker, or the share sheet when [share] is true.
    */
   private fun buildExport(info: NotebookInfo, dark: Boolean, share: Boolean) {
+    if (!dev.penlab.app.security.FolderGuardRules.canShareOrExport(info.folder, folderGuards, folderGuardSession)) {
+      exportMessage = "Unlock this folder first."
+      return
+    }
     Log.i("Export", "build: ${info.title} share=$share dark=$dark")
     exportMessage = "Preparing “${info.title}” as PDF… stay in PenLab until it's ready"
     val dir = File(cacheDir, "exports").apply { mkdirs() }
@@ -1448,11 +1748,18 @@ class MainActivity : ComponentActivity() {
           try {
             val exporter = plugins.exporter("application/pdf")
             val unitsPerMm = if (info.kind == NotebookKind.A4) PageLayout.UNITS_PER_MM else resources.displayMetrics.xdpi / 25.4f
-            val source = AppExportSource(info, strokes, items, style, notebooks.pdfFile(info), notebooks.imagesDir(info), dark, unitsPerMm)
-            val written =
-              exporter != null &&
-                file.outputStream().use { out -> plugins.guardedBlocking(exporter.plugin) { exporter.capability.export(source, out) } } is PluginRegistry.Call.Ok
-            written && file.length() > 0
+            val nbCrypto = notebooks.cryptoFor(info)
+            val rawPdf = notebooks.pdfFile(info)
+            val (readablePdf, tempPdf) = if (rawPdf.exists()) libraryCrypto.prepareReadablePdf(info.id, rawPdf, File(cacheDir, "dec-pdf")) else (rawPdf to false)
+            try {
+              val source = AppExportSource(info, strokes, items, style, readablePdf, notebooks.imagesDir(info), dark, unitsPerMm, nbCrypto)
+              val written =
+                exporter != null &&
+                  file.outputStream().use { out -> plugins.guardedBlocking(exporter.plugin) { exporter.capability.export(source, out) } } is PluginRegistry.Call.Ok
+              written && file.length() > 0
+            } finally {
+              if (tempPdf) readablePdf.delete()
+            }
           } catch (e: Throwable) {
             Log.e("Export", "PDF export failed", e)
             false
@@ -1534,17 +1841,22 @@ class MainActivity : ComponentActivity() {
   /** What to do with the outcome of a plugin action or screen (main thread). */
   private fun handleOutcome(
     outcome: PluginRegistry.ActionOutcome,
-    notebook: OpenNotebook,
+    notebook: OpenNotebook?,
     selectionWasEmpty: Boolean,
     label: String,
     selectionBoundsMm: RectF? = null,
   ) {
     when (outcome) {
       is PluginRegistry.ActionOutcome.Place -> {
+        if (notebook == null) {
+          exportMessage = null
+          return
+        }
         // Pictures are written to the notebook's images/ off the main thread, then everything is placed as one undo step.
         val pictures = notebook.canvas.picturesDir
+        val nbCrypto = notebooks.cryptoFor(notebook.info)
         io.execute {
-          val staged = PluginItemMaterialiser.stage(outcome.items, pictures)
+          val staged = PluginItemMaterialiser.stage(outcome.items, pictures, nbCrypto)
           main.post {
             exportMessage = null // takes "Running…" down
             if (open === notebook) notebook.canvas.placePluginItems(staged, outcome.strokes, selectionWasEmpty, selectionBoundsMm)
@@ -1555,7 +1867,11 @@ class MainActivity : ComponentActivity() {
       is PluginRegistry.ActionOutcome.ShowMessage -> exportMessage = outcome.message
       is PluginRegistry.ActionOutcome.Rename -> {
         exportMessage = null
-        if (open === notebook) renameOpenNotebook(outcome.title)
+        if (notebook != null && open === notebook) renameOpenNotebook(outcome.title)
+      }
+      is PluginRegistry.ActionOutcome.OpenNotebook -> {
+        exportMessage = null
+        handleOpenNotebookOutcome(outcome)
       }
       PluginRegistry.ActionOutcome.Nothing -> exportMessage = null
       // A crash already told the user (the plugin is switched off); a device failure did not.
@@ -1576,6 +1892,12 @@ class MainActivity : ComponentActivity() {
     val canvas = notebook.canvas
     val wantNotebook = dev.penlab.sdk.PenLabBridge.INPUT_NOTEBOOK in screen.inputs
     val written = if (wantNotebook) canvas.pagesForBackground(dev.penlab.sdk.PenLabBridge.MAX_NOTEBOOK_PAGES, dev.penlab.sdk.PenLabBridge.NOTEBOOK_PAGE_WIDTH_PX) else null
+    val folderRoot = folderGuards.folderRootFor(notebook.info.folder)
+    val folderNotebooksJson =
+      if (dev.penlab.sdk.PenLabBridge.INPUT_FOLDER_NOTEBOOKS in screen.inputs) {
+        val scoped = dev.penlab.app.security.FolderGuardRules.notebooksForFolderInput(library, folderGuards, folderGuardSession, folderRoot)
+        ScreenLaunch.buildFolderNotebooksJson(scoped, folderRoot)
+      } else null
     val data =
       dev.penlab.app.plugins.external.ScreenData(
         title = notebook.info.title,
@@ -1583,6 +1905,8 @@ class MainActivity : ComponentActivity() {
         pageImage = if (dev.penlab.sdk.PenLabBridge.INPUT_PAGE in screen.inputs) canvas.pagePicture(widthPx = dev.penlab.sdk.PenLabBridge.PAGE_IMAGE_WIDTH_PX) else null,
         notebookPages = written?.first.orEmpty(),
         notebookDraw = written?.second,
+        folderRoot = folderRoot,
+        folderNotebooksJson = folderNotebooksJson,
       )
     io.execute {
       val staged =
@@ -1606,6 +1930,58 @@ class MainActivity : ComponentActivity() {
           pendingScreen = null
           staged.session.delete()
           plugins.disable(entry.plugin, e)
+        }
+      }
+    }
+  }
+
+  /**
+   * Launches a `folderMenu` plugin screen from the library for [folder].
+   * If [folder] is locked, unlocks it first; on cancel, nothing launches.
+   */
+  private fun launchFolderScreen(folder: String, entry: PluginRegistry.Entry<PageAction>) {
+    val screen = entry.capability as? ExternalScreen ?: return
+    if (pluginBusy || pendingScreen != null) return
+    requireUnlocked(folder) {
+      if (pluginBusy || pendingScreen != null) return@requireUnlocked
+      pluginBusy = true
+      val cleanTarget = cleanFolder(folder)
+      val folderRoot = folderGuards.folderRootFor(cleanTarget)
+      val theme = dev.penlab.sdk.ScreenTheme(Accent.isDark, Accent.theme.accent.toArgb(), Accent.isDarkPage)
+      val folderNotebooksJson =
+        if (dev.penlab.sdk.PenLabBridge.INPUT_FOLDER_NOTEBOOKS in screen.inputs) {
+          val scoped = dev.penlab.app.security.FolderGuardRules.notebooksForFolderInput(library, folderGuards, folderGuardSession, folderRoot)
+          ScreenLaunch.buildFolderNotebooksJson(scoped, folderRoot)
+        } else null
+      val page = PageRef("", -1, 0f, 0f)
+      val data = dev.penlab.app.plugins.external.ScreenData(
+        title = "",
+        folder = cleanTarget,
+        folderRoot = folderRoot,
+        folderNotebooksJson = folderNotebooksJson,
+      )
+      io.execute {
+        val staged =
+          try {
+            ScreenLaunch.stage(applicationContext, screen, page, Accent.isDarkPage, dev.penlab.plugin.Selection.empty(), externalPlugins.ioRoot, theme, data)
+          } catch (e: Exception) {
+            Log.e("Plugins", "Could not prepare ${screen.label}", e)
+            main.post {
+              pluginBusy = false
+              exportMessage = "“${screen.label}” could not be opened."
+            }
+            return@execute
+          }
+        main.post {
+          pluginBusy = false
+          pendingScreen = PendingScreen(entry, screen, null, true, staged, RectF())
+          try {
+            screenResult.launch(allowTouchesOutside(staged.intent))
+          } catch (e: Exception) {
+            pendingScreen = null
+            staged.session.delete()
+            plugins.disable(entry.plugin, e)
+          }
         }
       }
     }
@@ -1680,6 +2056,11 @@ class MainActivity : ComponentActivity() {
 
   /** Opens Android's share sheet for the finished PDF (WhatsApp, Drive, mail, ...). */
   private fun sharePdf(info: NotebookInfo, file: File) {
+    if (!dev.penlab.app.security.FolderGuardRules.canShareOrExport(info.folder, folderGuards, folderGuardSession)) {
+      file.delete()
+      exportMessage = "Unlock this folder first."
+      return
+    }
     val uri = androidx.core.content.FileProvider.getUriForFile(this, "$packageName.files", file)
     val send =
       Intent(Intent.ACTION_SEND).apply {
@@ -1689,7 +2070,9 @@ class MainActivity : ComponentActivity() {
         clipData = android.content.ClipData.newRawUri(info.title, uri)
         addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
       }
-    startActivity(Intent.createChooser(send, "Share “${info.title}” as PDF"))
+    launchForOwnResult {
+      startActivity(Intent.createChooser(send, "Share “${info.title}” as PDF"))
+    }
   }
 
   /**
@@ -1709,7 +2092,14 @@ class MainActivity : ComponentActivity() {
             BitmapFactory.decodeStream(it, null, BitmapFactory.Options().apply { inSampleSize = sample })
           } ?: return@execute
           val file = File(dir, "${java.util.UUID.randomUUID()}.jpg")
-          file.outputStream().use { bitmap.compress(Bitmap.CompressFormat.JPEG, 90, it) }
+          val nbCrypto = notebooks.cryptoFor(notebook.info)
+          if (nbCrypto != null) {
+            val baos = java.io.ByteArrayOutputStream()
+            bitmap.compress(Bitmap.CompressFormat.JPEG, 90, baos)
+            nbCrypto.writeBytes(file, "images/${file.name}", baos.toByteArray())
+          } else {
+            file.outputStream().use { bitmap.compress(Bitmap.CompressFormat.JPEG, 90, it) }
+          }
           file.name
         } catch (e: Exception) {
           Log.e("Photo", "Could not add the photo", e)
@@ -1765,7 +2155,19 @@ class MainActivity : ComponentActivity() {
   }
 
   /** Opens [info] in a new canvas and loads its strokes in the background. */
-  private fun openNotebook(info: NotebookInfo, jumpTo: RectF? = null) {
+  private fun openNotebook(info: NotebookInfo, jumpTo: RectF? = null, targetPage: Int? = null) {
+    if (isMigratingFolder(info.folder) || info.id in migratingNotebookIds) {
+      exportMessage = "Encryption update in progress. Please wait a moment."
+      return
+    }
+    if (folderGuardSession.isLocked(info.folder, folderGuards)) {
+      requireUnlocked(info.folder) { openNotebook(info, jumpTo, targetPage) }
+      return
+    }
+    folderGuards.guardRootOf(info.folder)?.let {
+      folderGuardSession.touch(it)
+      scheduleIdleCheck()
+    }
     if (info.id in turningIds) {
       pendingOpenAfterTurnId = info.id
       return
@@ -1783,18 +2185,52 @@ class MainActivity : ComponentActivity() {
       open = null
     }
     val openedAt = android.os.SystemClock.uptimeMillis()
-    tabs = (listOf(info.id) + tabs.filter { it != info.id }).take(MAX_TABS)
-    tabPrefs.edit().putString("ids", tabs.joinToString(",")).apply()
+    if (!folderGuards.isGuarded(info.folder)) {
+      tabs = (listOf(info.id) + tabs.filter { it != info.id }).take(MAX_TABS)
+      tabPrefs.edit().putString("ids", tabs.joinToString(",")).apply()
+    }
     librarySearch.stopCatchingUp() // the open notebook reads its own handwriting
     val layout =
       if (info.kind == NotebookKind.A4) PageLayout.paged(info.pageWidthMm, info.pageHeightMm, info.pageCount, info.bookmarks, info.pdfPages)
       else null
     val pdfFile = notebooks.pdfFile(info)
+    if (layout != null && info.pdfPages.isNotEmpty() && pdfFile.exists() && dev.penlab.app.security.EncryptedFileCodec.isEncrypted(pdfFile)) {
+      val gen = openGeneration
+      io.execute {
+        val prepared = try {
+          libraryCrypto.prepareReadablePdf(info.id, pdfFile, File(cacheDir, "dec-pdf"))
+        } catch (e: dev.penlab.app.security.NotebookDecryptionException) {
+          main.post { exportMessage = "This notebook is encrypted and needs its recovery code." }
+          return@execute
+        }
+        main.post {
+          if (openGeneration != gen) {
+            if (prepared.second) prepared.first.delete()
+            return@post
+          }
+          finishOpenNotebook(info, layout, prepared.first, prepared.second, openedAt, jumpTo, targetPage)
+        }
+      }
+      return
+    }
+    finishOpenNotebook(info, layout, pdfFile, false, openedAt, jumpTo, targetPage)
+  }
+
+  private fun finishOpenNotebook(
+    info: NotebookInfo,
+    layout: PageLayout?,
+    readablePdf: File,
+    deletePdfOnClose: Boolean,
+    openedAt: Long,
+    jumpTo: RectF?,
+    targetPage: Int?,
+  ) {
+    val nbCrypto = notebooks.cryptoFor(info)
     var canvasRef: InkCanvasView? = null
-    val pdf = if (layout != null && info.pdfPages.isNotEmpty() && pdfFile.exists()) PdfBackground(pdfFile) { canvasRef?.pdfPageReady() } else null
+    val pdf = if (layout != null && info.pdfPages.isNotEmpty() && readablePdf.exists()) PdfBackground(readablePdf, deleteOnClose = deletePdfOnClose) { canvasRef?.pdfPageReady() } else null
     // A notebook made from a PDF is shown light (white pages, ink in its true colours, added
     // blank pages white too), like other note apps; plain notebooks follow the chosen page mode.
-    val canvas = InkCanvasView(this, darkPage = resolveCanvasDarkPage(Accent.pageThemeMode, isPdfNotebook = pdf != null), pageLayout = layout, pdf = pdf, imagesDir = notebooks.imagesDir(info))
+    val canvas = InkCanvasView(this, darkPage = resolveCanvasDarkPage(Accent.pageThemeMode, isPdfNotebook = pdf != null), pageLayout = layout, pdf = pdf, imagesDir = notebooks.imagesDir(info), crypto = nbCrypto)
     canvasRef = canvas
     canvas.zoomLocked = viewSettings.zoomLocked
     canvas.rotationLocked = viewSettings.rotationLocked
@@ -1805,7 +2241,7 @@ class MainActivity : ComponentActivity() {
     canvas.pageStyle = info.pageStyle
     canvas.rulingMm = info.rulingMm
     canvas.loadLayers(InkCanvasView.Layers(info.layerNames, info.hiddenLayers.toSet(), info.currentLayer))
-    val notebook = OpenNotebook(info, canvas, notebooks.pageStore(info), pdf, HandwritingIndex(notebooks.searchFile(info)))
+    val notebook = OpenNotebook(info, canvas, notebooks.pageStore(info), pdf, HandwritingIndex(notebooks.searchFile(info), nbCrypto))
     canvas.onPagesChanged = {
       layout?.let {
         notebook.info = notebook.info.copy(pageCount = it.count, bookmarks = it.bookmarks.sorted(), pdfPages = it.backgrounds)
@@ -1815,6 +2251,16 @@ class MainActivity : ComponentActivity() {
     notebook.pages?.onSaveFailed = {
       // Never fail silently: the notes on screen are not on disk.
       exportMessage = "Couldn't save “${notebook.info.title}”. Is the tablet's storage full? Your last save is safe."
+    }
+    notebook.pages?.onDecryptionFailed = { err ->
+      if (open === notebook) {
+        notebook.pdf?.close()
+        notebook.search?.close()
+        open = null
+        val pending = err.guardId?.let { id -> pendingRecoveries.firstOrNull { it.guardId == id } }
+        if (pending != null) enterRecoveryFor = pending
+        else exportMessage = "This notebook is encrypted with a key not available on this device. The file was left untouched."
+      }
     }
     // The pen waits for the saved page (see InkCanvasView.awaitingLoad); a notebook with no page store has nothing to wait for.
     canvas.awaitingLoad = notebook.pages != null
@@ -1837,6 +2283,7 @@ class MainActivity : ComponentActivity() {
       canvas.post { canvas.post { if (open === notebook && !notebook.dirty) notebook.savedView = canvas.snapshot().view } }
       // From a library search result: go to the line once the page has its size.
       if (jumpTo != null) canvas.doOnLayout { canvas.post { canvas.showSearchHit(jumpTo) } }
+      else if (targetPage != null && targetPage >= 0) canvas.doOnLayout { canvas.post { canvas.scrollToPage(targetPage) } }
       reindex(notebook) // reads anything written since the last index (or everything, the first time)
     }
   }
@@ -1852,19 +2299,12 @@ class MainActivity : ComponentActivity() {
     updateInfo(updated)
   }
 
-  /** Moves the open notebook to [targetFolder] immediately in chrome and persists to [NotebookStore]. */
+  /** Moves the open notebook to [targetFolder], migrating encryption if crossing an encryption boundary. */
   private fun moveOpenNotebook(targetFolder: String) {
     val current = open ?: return
     val clean = cleanFolder(targetFolder)
     if (clean == current.info.folder) return
-    val updated = current.info.copy(folder = clean, modified = System.currentTimeMillis())
-    current.info = updated
-    libraryFolder = clean
-    io.execute {
-      if (clean.isNotEmpty()) notebooks.createFolder(clean)
-      notebooks.write(updated)
-      refreshLibrary()
-    }
+    moveNotebookGuarded(current.info, clean, reopenIfClosed = true)
   }
 
   /**
@@ -1995,6 +2435,7 @@ class MainActivity : ComponentActivity() {
    * (a few ms at this size), written on [io].
    */
   private fun saveCover(notebook: OpenNotebook) {
+    if (!dev.penlab.app.security.FolderGuardRules.shouldWriteCover(notebook.info.folder, folderGuards)) return
     val isPlain = notebook.info.pdfPages.isEmpty()
     val lightFile = coverFileFor(notebook.info, dark = false)
     val darkFile = coverFileFor(notebook.info, dark = true)
@@ -2021,6 +2462,7 @@ class MainActivity : ComponentActivity() {
    * [dev.penlab.app.notes.CoverMaker]).
    */
   private fun writeCover(info: NotebookInfo): Boolean {
+    if (!dev.penlab.app.security.FolderGuardRules.shouldWriteCover(info.folder, folderGuards)) return false
     val store = notebooks.pageStore(info)
     val pdf = notebooks.pdfFile(info)
     val imagesDir = notebooks.imagesDir(info)
@@ -2041,7 +2483,8 @@ class MainActivity : ComponentActivity() {
   private fun backfillCovers() {
     if (coversRunning) return
     val todo = library.filter {
-      "${it.id}@${it.modified}" !in coversTried &&
+      dev.penlab.app.security.FolderGuardRules.shouldWriteCover(it.folder, folderGuards) &&
+        "${it.id}@${it.modified}" !in coversTried &&
         (!coverFileFor(it, dark = false).exists() || (it.pdfPages.isEmpty() && !coverFileFor(it, dark = true).exists()))
     }.sortedByDescending { it.modified }
     if (todo.isEmpty()) return
@@ -2117,13 +2560,728 @@ class MainActivity : ComponentActivity() {
     notebook.search?.update(canvas.searchableStrokes(), canvas.pageLayout, canvas.unitsPerMm)
   }
 
-  /** Leaving the app (home, another app, screen off) saves straight away. */
+  /** Leaving the app (home, another app, screen off) saves straight away and locks guarded folders. */
   override fun onStop() {
     save()
+    cancelIdleCheck()
+    activeBiometricSignal?.cancel()
+    activeBiometricSignal = null
+    if (folderGuardSession.onAppBackgrounded(awaitingChildScreen = pendingScreen != null || awaitingOwnResult)) {
+      teardownLockedState()
+    }
     dev.penlab.app.ui.theme.LauncherIcon.apply(this) // icon follows the look; see LauncherIcon
     projector.stop()
     runCatching { unregisterReceiver(packageReceiver) }
     super.onStop()
+  }
+
+  // ---- Locked folder controls & PluginResult.OpenNotebook handling ----
+
+  private inline fun launchForOwnResult(block: () -> Unit) {
+    awaitingOwnResult = true
+    try {
+      block()
+    } catch (t: Throwable) {
+      awaitingOwnResult = false
+      throw t
+    }
+  }
+
+  private fun scheduleIdleCheck() {
+    main.removeCallbacks(idleLockCheck)
+    if (folderGuardSession.unlockedRoots().isNotEmpty()) {
+      main.postDelayed(idleLockCheck, dev.penlab.app.security.FolderGuardSession.DEFAULT_IDLE_MS + 1_000L)
+    }
+  }
+
+  private fun cancelIdleCheck() {
+    main.removeCallbacks(idleLockCheck)
+  }
+
+  private fun isMigratingFolder(folder: String): Boolean {
+    val clean = cleanFolder(folder)
+    if (clean.isEmpty()) return false
+    return migratingRoots.any { root -> clean == root || clean.startsWith("$root/") }
+  }
+
+  private fun closeOpenNotebookForMigration() {
+    val current = open ?: return
+    pendingOpenAfterTurnId = null
+    openGeneration++
+    pdfCropRequest = null
+    cancelRunningPlugin()
+    save()
+    current.pdf?.close()
+    current.search?.close()
+    open = null
+  }
+
+  private fun updateSecureFlag() {
+    val secure = pendingEncryptionSetup != null ||
+      dev.penlab.app.security.FolderGuardRules.shouldFlagSecure(open?.info?.folder, libraryFolder, folderGuards)
+    if (secure) window.addFlags(android.view.WindowManager.LayoutParams.FLAG_SECURE)
+    else window.clearFlags(android.view.WindowManager.LayoutParams.FLAG_SECURE)
+  }
+
+  private fun requireUnlocked(folder: String, title: String? = null, onUnlocked: () -> Unit) {
+    if (isMigratingFolder(folder)) {
+      exportMessage = "Encryption update in progress. Please wait a moment."
+      return
+    }
+    val root = folderGuards.guardRootOf(folder)
+    if (root == null) {
+      onUnlocked()
+      return
+    }
+    if (folderGuardSession.isUnlocked(root)) {
+      folderGuardSession.touch(root)
+      scheduleIdleCheck()
+      onUnlocked()
+      return
+    }
+    activeBiometricSignal?.cancel()
+    val name = root.substringAfterLast('/')
+    activeBiometricSignal = dev.penlab.app.security.HostBiometricPrompt.authenticate(
+      activity = this,
+      title = title ?: "Unlock $name",
+      subtitle = "Use your fingerprint or device PIN",
+      onSuccess = {
+        activeBiometricSignal = null
+        folderGuardSession.unlock(root)
+        scheduleIdleCheck()
+        guardRevision++
+        updateSecureFlag()
+        onUnlocked()
+      },
+      onCancel = { activeBiometricSignal = null },
+      onNoDeviceLock = {
+        activeBiometricSignal = null
+        noDeviceLockDialog = true
+      },
+    )
+  }
+
+  private fun navigateLibraryFolder(target: String) {
+    val clean = cleanFolder(target)
+    if (clean.isEmpty()) {
+      libraryFolder = ""
+      updateSecureFlag()
+      return
+    }
+    requireUnlocked(clean) {
+      libraryFolder = clean
+      updateSecureFlag()
+    }
+  }
+
+  /**
+   * Moves [info] to [targetFolder], encrypting all notebook files when moving into an encrypted
+   * folder and decrypting all files **before** updating metadata when moving out.
+   */
+  private fun moveNotebookGuarded(info: NotebookInfo, targetFolder: String, reopenIfClosed: Boolean) {
+    val targetClean = cleanFolder(targetFolder)
+    if (targetClean == info.folder) return
+    if (info.id in migratingNotebookIds || isMigratingFolder(info.folder) || isMigratingFolder(targetClean)) {
+      exportMessage = "Encryption update in progress. Please wait a moment."
+      return
+    }
+    requireUnlocked(info.folder) {
+      requireUnlocked(targetClean) {
+        val sourceGuardId = folderGuards.encryptionGuardIdFor(info.folder)
+        val targetGuardId = folderGuards.encryptionGuardIdFor(targetClean)
+        val isOpen = open?.info?.id == info.id
+
+        // Same encryption boundary: fast metadata move.
+        if (sourceGuardId == targetGuardId) {
+          val updated = info.copy(folder = targetClean, modified = System.currentTimeMillis())
+          if (isOpen) {
+            open?.info = updated
+            libraryFolder = targetClean
+            updateSecureFlag()
+          }
+          io.execute {
+            if (targetClean.isNotEmpty()) notebooks.createFolder(targetClean)
+            notebooks.write(updated)
+            if (!dev.penlab.app.security.FolderGuardRules.shouldWriteCover(targetClean, folderGuards)) {
+              deleteNotebookCoversSync(updated)
+            }
+            refreshLibrary()
+          }
+          return@requireUnlocked
+        }
+
+        // Cross-boundary move: close open notebook (prevents autosave race) and migrate files on io.
+        if (isOpen) closeOpenNotebookForMigration()
+        migratingNotebookIds = migratingNotebookIds + info.id
+        exportMessage = if (targetGuardId != null) "Encrypting “${info.title}”…" else "Decrypting “${info.title}”…"
+        io.execute {
+          PageStore.awaitPendingSaves()
+          val dir = notebooks.notebookDir(info)
+          val targetKey = targetGuardId?.let(folderKeyRing::keyFor)
+          if (targetGuardId != null && targetKey == null) {
+            main.post {
+              migratingNotebookIds = migratingNotebookIds - info.id
+              exportMessage = "Recover the destination encrypted folder before moving notebooks into it."
+              if (isOpen && reopenIfClosed) openNotebook(info)
+            }
+            return@execute
+          }
+
+          // 1. If leaving an encrypted folder, decrypt ALL files BEFORE changing notebook.properties.
+          if (sourceGuardId != null) {
+            val dec = dev.penlab.app.security.FolderEncryptionMigration.decryptNotebooks(listOf(dir), folderKeyRing::keyFor)
+            if (!dec.ok) {
+              main.post {
+                migratingNotebookIds = migratingNotebookIds - info.id
+                exportMessage = "Couldn’t decrypt “${info.title}” (${dec.error}). Notebook was not moved."
+                if (isOpen && reopenIfClosed) openNotebook(info)
+              }
+              return@execute
+            }
+          }
+
+          val updated = info.copy(folder = targetClean, modified = System.currentTimeMillis())
+          if (targetClean.isNotEmpty()) notebooks.createFolder(targetClean)
+          notebooks.write(updated)
+          if (!dev.penlab.app.security.FolderGuardRules.shouldWriteCover(targetClean, folderGuards)) {
+            deleteNotebookCoversSync(updated)
+          }
+
+          // 2. If entering an encrypted folder, encrypt all remaining files under targetGuardId.
+          if (targetGuardId != null && targetKey != null) {
+            val enc = dev.penlab.app.security.FolderEncryptionMigration.encryptNotebooks(listOf(dir), targetGuardId, targetKey)
+            if (!enc.ok) {
+              // Roll back to original folder so no half-encrypted notebook sits in an encrypted folder.
+              dev.penlab.app.security.FolderEncryptionMigration.decryptNotebooks(listOf(dir), folderKeyRing::keyFor)
+              if (sourceGuardId != null) {
+                folderKeyRing.keyFor(sourceGuardId)?.let { srcKey ->
+                  dev.penlab.app.security.FolderEncryptionMigration.encryptNotebooks(listOf(dir), sourceGuardId, srcKey)
+                }
+              }
+              notebooks.write(info)
+              refreshLibrary()
+              main.post {
+                migratingNotebookIds = migratingNotebookIds - info.id
+                exportMessage = "Couldn’t encrypt “${info.title}” (${enc.error}). Notebook was kept in its original folder."
+                if (isOpen && reopenIfClosed) openNotebook(info)
+              }
+              return@execute
+            }
+          }
+
+          refreshLibrary()
+          main.post {
+            migratingNotebookIds = migratingNotebookIds - info.id
+            exportMessage = null
+            if (isOpen && reopenIfClosed) {
+              libraryFolder = targetClean
+              updateSecureFlag()
+              openNotebook(updated)
+            }
+          }
+        }
+      }
+    }
+  }
+
+  private fun renameFolderGuarded(from: String, to: String) {
+    requireUnlocked(from) {
+      requireUnlocked(to) {
+        val cleanFrom = cleanFolder(from)
+        val cleanTo = cleanFolder(to)
+        val prevGuards = folderGuards
+        val nextGuards = prevGuards.renamed(cleanFrom, cleanTo)
+        val oldGuardId = prevGuards.encryptionGuardIdFor(cleanFrom)
+        val newGuardId = nextGuards.encryptionGuardIdFor(cleanTo)
+
+        // Moving a subfolder into or out of an encrypted tree crosses an encryption boundary.
+        if (oldGuardId != newGuardId) {
+          val openFolder = open?.info?.folder
+          if (openFolder != null && (openFolder == cleanFrom || openFolder.startsWith("$cleanFrom/"))) {
+            closeOpenNotebookForMigration()
+          }
+          migratingRoots = migratingRoots + cleanFrom + cleanTo
+          exportMessage = "Updating folder encryption…"
+          io.execute {
+            PageStore.awaitPendingSaves()
+            val dirs = notebooks.list()
+              .filter { it.folder == cleanFrom || it.folder.startsWith("$cleanFrom/") }
+              .map(notebooks::notebookDir)
+            val newKey = newGuardId?.let(folderKeyRing::keyFor)
+            if (newGuardId != null && newKey == null) {
+              main.post {
+                migratingRoots = migratingRoots - cleanFrom - cleanTo
+                exportMessage = "Recover the destination encrypted folder first."
+              }
+              return@execute
+            }
+            if (oldGuardId != null) {
+              val dec = dev.penlab.app.security.FolderEncryptionMigration.decryptNotebooks(dirs, folderKeyRing::keyFor)
+              if (!dec.ok) {
+                main.post {
+                  migratingRoots = migratingRoots - cleanFrom - cleanTo
+                  exportMessage = "Couldn’t move folder (${dec.error}). Folder was not renamed."
+                }
+                return@execute
+              }
+            }
+            notebooks.renameFolder(cleanFrom, cleanTo)
+            if (newGuardId != null && newKey != null) {
+              val enc = dev.penlab.app.security.FolderEncryptionMigration.encryptNotebooks(dirs, newGuardId, newKey)
+              if (!enc.ok) {
+                dev.penlab.app.security.FolderEncryptionMigration.decryptNotebooks(dirs, folderKeyRing::keyFor)
+                notebooks.renameFolder(cleanTo, cleanFrom)
+                if (oldGuardId != null) {
+                  folderKeyRing.keyFor(oldGuardId)?.let { oldKey ->
+                    dev.penlab.app.security.FolderEncryptionMigration.encryptNotebooks(dirs, oldGuardId, oldKey)
+                  }
+                }
+                refreshLibrary()
+                main.post {
+                  migratingRoots = migratingRoots - cleanFrom - cleanTo
+                  exportMessage = "Couldn’t encrypt moved folder (${enc.error}). Folder was kept at its original location."
+                }
+                return@execute
+              }
+            }
+            refreshLibrary()
+            main.post {
+              migratingRoots = migratingRoots - cleanFrom - cleanTo
+              exportMessage = null
+            }
+          }
+          return@requireUnlocked
+        }
+
+        inBackground {
+          notebooks.renameFolder(cleanFrom, cleanTo)
+          if (nextGuards != prevGuards) {
+            folderGuardStore.save(nextGuards)
+            folderGuardSession.renamed(cleanFrom, cleanTo)
+            for ((newRoot, guardId) in nextGuards.encryptedGuardIds) {
+              if (prevGuards.encryptedGuardIds[newRoot] != guardId) {
+                folderKeyRing.updateFolderPath(guardId, newRoot)
+              }
+            }
+            main.post {
+              folderGuards = nextGuards
+              guardRevision++
+              updateSecureFlag()
+            }
+          }
+        }
+      }
+    }
+  }
+
+  private fun lockFolder(folder: String) {
+    val clean = cleanFolder(folder)
+    if (!folderGuards.canLock(clean)) return
+    if (!dev.penlab.app.security.HostBiometricPrompt.isDeviceLockAvailable(this)) {
+      noDeviceLockDialog = true
+      return
+    }
+    val name = clean.substringAfterLast('/')
+    activeBiometricSignal?.cancel()
+    activeBiometricSignal = dev.penlab.app.security.HostBiometricPrompt.authenticate(
+      activity = this,
+      title = "Lock $name",
+      subtitle = "Confirm with your fingerprint or device PIN",
+      onSuccess = {
+        activeBiometricSignal = null
+        val nextGuards = folderGuards.withLocked(clean)
+        folderGuards = nextGuards
+        folderGuardSession.lock(clean)
+        val affected = library.filter { it.folder == clean || it.folder.startsWith("$clean/") }
+        val affectedIds = affected.mapTo(HashSet()) { it.id }
+        tabs = tabs.filter { it !in affectedIds }
+        tabPrefs.edit().putString("ids", tabs.joinToString(",")).apply()
+        io.execute {
+          folderGuardStore.save(nextGuards)
+          for (nb in affected) deleteNotebookCoversSync(nb)
+        }
+        teardownLockedState()
+        exportMessage = "Locked “$name”"
+      },
+      onCancel = { activeBiometricSignal = null },
+      onNoDeviceLock = {
+        activeBiometricSignal = null
+        noDeviceLockDialog = true
+      },
+    )
+  }
+
+  private fun removeFolderLock(folder: String) {
+    val clean = cleanFolder(folder)
+    if (!folderGuards.isGuardRoot(clean)) return
+    if (folderGuards.isEncrypted(clean)) {
+      exportMessage = "Disable encryption on “${clean.substringAfterLast('/')}” first before removing its lock."
+      return
+    }
+    val name = clean.substringAfterLast('/')
+    activeBiometricSignal?.cancel()
+    activeBiometricSignal = dev.penlab.app.security.HostBiometricPrompt.authenticate(
+      activity = this,
+      title = "Remove lock from $name",
+      subtitle = "Unlock to remove folder protection",
+      onSuccess = {
+        activeBiometricSignal = null
+        val nextGuards = folderGuards.withRemoved(clean)
+        folderGuards = nextGuards
+        folderGuardSession.lock(clean)
+        io.execute { folderGuardStore.save(nextGuards) }
+        guardRevision++
+        updateSecureFlag()
+        backfillCovers()
+        exportMessage = "Removed lock from “$name”"
+      },
+      onCancel = { activeBiometricSignal = null },
+      onNoDeviceLock = {
+        activeBiometricSignal = null
+        noDeviceLockDialog = true
+      },
+    )
+  }
+
+  private fun lockFolderNow(root: String?) {
+    if (root == null) folderGuardSession.lockAll() else folderGuardSession.lock(root)
+    teardownLockedState()
+  }
+
+  private fun enforceIdleLocks() {
+    val expired = folderGuardSession.pruneExpired()
+    val openLocked = open?.let { folderGuardSession.isLocked(it.info.folder, folderGuards) } == true
+    val libLocked = folderGuardSession.isLocked(libraryFolder, folderGuards)
+    if (expired || openLocked || libLocked) {
+      teardownLockedState()
+    }
+  }
+
+  /** Closes any open locked notebook, leaves locked folders, and purges cached covers/search/exports. */
+  private fun teardownLockedState() {
+    val current = open
+    if (current != null && folderGuardSession.isLocked(current.info.folder, folderGuards)) {
+      pendingOpenAfterTurnId = null
+      openGeneration++
+      pdfCropRequest = null
+      cancelRunningPlugin()
+      save()
+      current.pdf?.close()
+      current.search?.close()
+      open = null
+    }
+    if (folderGuardSession.isLocked(libraryFolder, folderGuards)) {
+      libraryFolder = ""
+    }
+    val guardedIds = dev.penlab.app.security.FolderGuardRules.guardedNotebookIds(library, folderGuards)
+    if (guardedIds.isNotEmpty()) {
+      librarySearch.forget(guardedIds)
+      guardedIds.forEach(dev.penlab.app.ui.Covers::forget)
+      if (libraryQuery.isNotBlank()) {
+        libraryQuery = ""
+        libraryResults = SearchGroups.NONE
+        libraryResultsQuery = ""
+      }
+    }
+    io.execute {
+      File(cacheDir, "exports").listFiles()?.forEach { it.delete() }
+      File(cacheDir, "dec-pdf").listFiles()?.forEach { it.delete() }
+    }
+    guardRevision++
+    updateSecureFlag()
+    scheduleIdleCheck()
+  }
+
+  private fun toggleFolderEncryption(folder: String) {
+    val clean = cleanFolder(folder)
+    if (!folderGuards.isGuardRoot(clean)) return
+    val name = clean.substringAfterLast('/')
+    if (folderGuards.isEncrypted(clean)) {
+      activeBiometricSignal?.cancel()
+      activeBiometricSignal = dev.penlab.app.security.HostBiometricPrompt.authenticate(
+        activity = this,
+        title = "Disable encryption for $name",
+        subtitle = "Unlock to decrypt notebooks back to plain files",
+        onSuccess = {
+          activeBiometricSignal = null
+          disableFolderEncryption(clean)
+        },
+        onCancel = { activeBiometricSignal = null },
+        onNoDeviceLock = {
+          activeBiometricSignal = null
+          noDeviceLockDialog = true
+        },
+      )
+    } else {
+      requireUnlocked(clean, title = "Encrypt $name") {
+        confirmEncryptFolder = clean
+      }
+    }
+  }
+
+  /**
+   * Step 1 of enabling encryption: generate the folder key and show its one-time recovery code
+   * BEFORE touching any notebook files. Files are encrypted only after the user confirms saving
+   * the code ([runFolderEncryptionMigration]).
+   */
+  private fun prepareFolderEncryption(folder: String) {
+    val clean = cleanFolder(folder)
+    if (isMigratingFolder(clean)) {
+      exportMessage = "Encryption update in progress. Please wait a moment."
+      return
+    }
+    val name = clean.substringAfterLast('/')
+    exportMessage = "Preparing recovery code for “$name”…"
+    io.execute {
+      val created = try {
+        folderKeyRing.createKeyForFolder(clean)
+      } catch (e: Exception) {
+        Log.e("FolderCrypto", "Could not create folder key", e)
+        main.post { exportMessage = "Could not create encryption key for “$name”." }
+        return@execute
+      }
+      main.post {
+        exportMessage = null
+        pendingEncryptionSetup = PendingEncryptionSetup(clean, created)
+        updateSecureFlag()
+      }
+    }
+  }
+
+  /**
+   * Step 2 of enabling encryption (runs ONLY after the user confirmed saving the recovery code):
+   * saves & closes any open notebook in [folder], waits for pending PageStore saves, encrypts all
+   * notebooks in [folder], and rolls back cleanly on partial failure.
+   */
+  private fun runFolderEncryptionMigration(folder: String, created: dev.penlab.app.security.CreatedFolderKey) {
+    val clean = cleanFolder(folder)
+    val name = clean.substringAfterLast('/')
+    val openFolder = open?.info?.folder
+    if (openFolder != null && (openFolder == clean || openFolder.startsWith("$clean/"))) {
+      closeOpenNotebookForMigration()
+    }
+    migratingRoots = migratingRoots + clean
+    exportMessage = "Encrypting “$name”…"
+    io.execute {
+      PageStore.awaitPendingSaves()
+      val dirs = notebooks.list()
+        .filter { it.folder == clean || it.folder.startsWith("$clean/") }
+        .map(notebooks::notebookDir)
+      val migration = dev.penlab.app.security.FolderEncryptionMigration.encryptNotebooks(dirs, created.guardId, created.dataKey)
+      if (!migration.ok) {
+        // Roll back any files swapped before the error so the folder returns cleanly to plaintext.
+        val rollback = dev.penlab.app.security.FolderEncryptionMigration.decryptNotebooks(dirs, folderKeyRing::keyFor)
+        val keyRemoved = folderKeyRing.removeKeyIfUnused(created.guardId, location.root)
+        if (rollback.ok && keyRemoved) {
+          refreshLibrary()
+          main.post {
+            migratingRoots = migratingRoots - clean
+            exportMessage = "Encryption stopped cleanly (${migration.error}). All files were restored to plaintext."
+          }
+        } else {
+          // Some PLEN files remain and the user already confirmed saving the recovery code: keep the key active.
+          val nextGuards = folderGuards.withEncrypted(clean, created.guardId)
+          folderGuardStore.save(nextGuards)
+          refreshLibrary()
+          main.post {
+            folderGuards = nextGuards
+            migratingRoots = migratingRoots - clean
+            guardRevision++
+            updateSecureFlag()
+            exportMessage = "Encryption stopped part-way (${migration.error}). Your recovery code is active and no notes were lost."
+          }
+        }
+        return@execute
+      }
+      val nextGuards = folderGuards.withEncrypted(clean, created.guardId)
+      folderGuardStore.save(nextGuards)
+      main.post {
+        folderGuards = nextGuards
+        migratingRoots = migratingRoots - clean
+        guardRevision++
+        exportMessage = "Encrypted “$name”"
+        updateSecureFlag()
+      }
+      refreshLibrary()
+    }
+  }
+
+  private fun disableFolderEncryption(folder: String) {
+    val clean = cleanFolder(folder)
+    if (isMigratingFolder(clean)) {
+      exportMessage = "Encryption update in progress. Please wait a moment."
+      return
+    }
+    val guardId = folderGuards.encryptionGuardIdFor(clean) ?: return
+    val name = clean.substringAfterLast('/')
+    val openFolder = open?.info?.folder
+    if (openFolder != null && (openFolder == clean || openFolder.startsWith("$clean/"))) {
+      closeOpenNotebookForMigration()
+    }
+    migratingRoots = migratingRoots + clean
+    exportMessage = "Decrypting “$name”…"
+    io.execute {
+      PageStore.awaitPendingSaves()
+      val dirs = notebooks.list()
+        .filter { it.folder == clean || it.folder.startsWith("$clean/") }
+        .map(notebooks::notebookDir)
+      val migration = dev.penlab.app.security.FolderEncryptionMigration.decryptNotebooks(dirs, folderKeyRing::keyFor)
+      if (!migration.ok) {
+        main.post {
+          migratingRoots = migratingRoots - clean
+          exportMessage = "Decryption stopped cleanly: ${migration.error}. Existing files are untouched."
+        }
+        return@execute
+      }
+      val nextGuards = folderGuards.withoutEncryption(clean)
+      folderGuardStore.save(nextGuards)
+      val keyRemoved = folderKeyRing.removeKeyIfUnused(guardId, location.root)
+      main.post {
+        folderGuards = nextGuards
+        migratingRoots = migratingRoots - clean
+        guardRevision++
+        exportMessage =
+          if (keyRemoved) "Disabled encryption for “$name”"
+          else "Decrypted “$name”. Its key was kept because trashed or moved files still use it."
+        updateSecureFlag()
+      }
+      refreshLibrary()
+    }
+  }
+
+  private fun promptRecoveryForFolder(folder: String) {
+    val clean = cleanFolder(folder)
+    val pending = pendingRecoveries.firstOrNull { it.folder == clean } ?: return
+    recoveryError = null
+    enterRecoveryFor = pending
+  }
+
+  private fun submitRecoveryCode(pending: dev.penlab.app.security.PendingRecovery, code: String) {
+    recoveryBusy = true
+    recoveryError = null
+    io.execute {
+      try {
+        folderKeyRing.recoverWithCode(pending.guardId, code)
+        val nextGuards = folderGuards.withEncrypted(pending.folder, pending.guardId)
+        folderGuardStore.save(nextGuards)
+        folderGuardSession.unlock(pending.folder)
+        main.post {
+          recoveryBusy = false
+          enterRecoveryFor = null
+          folderGuards = nextGuards
+          scheduleIdleCheck()
+          guardRevision++
+          updateSecureFlag()
+          exportMessage = "Recovered “${pending.folder.substringAfterLast('/')}”"
+        }
+        refreshLibrary()
+      } catch (_: dev.penlab.app.security.NotebookDecryptionException) {
+        main.post {
+          recoveryBusy = false
+          recoveryError = "Incorrect recovery code. No files were changed."
+        }
+      } catch (e: Exception) {
+        main.post {
+          recoveryBusy = false
+          recoveryError = "Could not verify recovery code."
+        }
+      }
+    }
+  }
+
+  private fun deleteNotebookCovers(info: NotebookInfo) {
+    io.execute { deleteNotebookCoversSync(info) }
+  }
+
+  private fun deleteNotebookCoversSync(info: NotebookInfo) {
+    coverFileFor(info, dark = false).delete()
+    coverFileFor(info, dark = true).delete()
+    dev.penlab.app.ui.Covers.forget(info.id)
+  }
+
+  /**
+   * Executes a `PluginResult.OpenNotebook` (`FEATURE_OPEN_TARGET`):
+   * - Lookup by `notebookId` first, then `folder` + `title`.
+   * - Unlocks if target is inside a locked folder (cancel creates/opens nothing).
+   * - Template `items`/`strokes` apply ONLY when creating a new notebook or appending a new page.
+   */
+  private fun handleOpenNotebookOutcome(outcome: PluginRegistry.ActionOutcome.OpenNotebook) {
+    val existing = outcome.notebookId?.let { id -> library.firstOrNull { it.id == id } }
+      ?: library.firstOrNull { it.folder == outcome.folder && it.title.equals(outcome.title, ignoreCase = true) }
+    val targetFolder = existing?.folder ?: outcome.folder
+    requireUnlocked(targetFolder) {
+      if (existing != null) {
+        if (outcome.pageIndex == dev.penlab.sdk.OpenNotebookTarget.PAGE_APPEND) {
+          if (open?.info?.id == existing.id) {
+            save()
+            open?.pdf?.close()
+            open?.search?.close()
+            open = null
+          }
+          io.execute {
+            val newPageIdx = existing.pageCount
+            val updated = existing.copy(pageCount = existing.pageCount + 1, modified = System.currentTimeMillis())
+            val layout = PageLayout.paged(updated.pageWidthMm, updated.pageHeightMm, updated.pageCount, updated.bookmarks, updated.pdfPages)
+            val yTop = layout.top(newPageIdx)
+            val imagesDir = notebooks.imagesDir(updated)
+            val nbCrypto = notebooks.cryptoFor(updated)
+            val newItems = PluginItemMaterialiser.stage(outcome.items, imagesDir, nbCrypto).map {
+              PluginItemMaterialiser.toPageItem(it, PageLayout.UNITS_PER_MM, 0f, yTop)
+            }
+            val layerCount = updated.layerNames.size.coerceAtLeast(1)
+            val newStrokes = dev.penlab.app.plugins.PluginStrokes.inDrawOrder(
+              outcome.strokes.mapNotNull { dev.penlab.app.plugins.PluginStrokes.toInk(it, PageLayout.UNITS_PER_MM, 0f, yTop, updated.currentLayer, layerCount) }
+            )
+            notebooks.write(updated)
+            val store = notebooks.pageStore(updated)
+            store.transformAndSave(
+              transform = { loaded ->
+                val baseStrokes = loaded?.strokes.orEmpty()
+                val baseItems = loaded?.items.orEmpty()
+                val view = loaded?.view ?: FloatArray(9).also { android.graphics.Matrix().getValues(it) }
+                PageSnapshot(baseStrokes + newStrokes, loaded?.pageStyle ?: updated.pageStyle, view, baseItems + newItems)
+              },
+              onComplete = {
+                io.execute {
+                  refreshLibrary()
+                  main.post { openNotebook(updated, targetPage = newPageIdx) }
+                }
+              },
+            )
+          }
+        } else {
+          val jumpPage = outcome.pageIndex.takeIf { it >= 0 }?.coerceAtMost((existing.pageCount - 1).coerceAtLeast(0))
+          openNotebook(existing, targetPage = jumpPage)
+        }
+      } else {
+        if (!outcome.createIfMissing) {
+          exportMessage = "Entry not found."
+          return@requireUnlocked
+        }
+        val style = PageStyle.entries.firstOrNull { it.name.equals(outcome.pageStyle, ignoreCase = true) } ?: PageStyle.DOTTED
+        io.execute {
+          if (outcome.folder.isNotEmpty()) notebooks.createFolder(outcome.folder)
+          val made = notebooks.create(outcome.title, outcome.folder, NotebookKind.A4, style)
+          val info = if (outcome.landscape) made.copy(pageWidthMm = 297f, pageHeightMm = 210f) else made
+          if (info != made) notebooks.write(info)
+          if (outcome.items.isNotEmpty() || outcome.strokes.isNotEmpty()) {
+            val layout = PageLayout.paged(info.pageWidthMm, info.pageHeightMm, info.pageCount, info.bookmarks, info.pdfPages)
+            val imagesDir = notebooks.imagesDir(info)
+            val nbCrypto = notebooks.cryptoFor(info)
+            val items = PluginItemMaterialiser.stage(outcome.items, imagesDir, nbCrypto).map {
+              PluginItemMaterialiser.toPageItem(it, PageLayout.UNITS_PER_MM, 0f, layout.top(0))
+            }
+            val strokes = dev.penlab.app.plugins.PluginStrokes.inDrawOrder(
+              outcome.strokes.mapNotNull { dev.penlab.app.plugins.PluginStrokes.toInk(it, PageLayout.UNITS_PER_MM, 0f, layout.top(0), 0, 1) }
+            )
+            val identity = FloatArray(9).also { android.graphics.Matrix().getValues(it) }
+            notebooks.pageStore(info).saveNow(PageSnapshot(strokes, style, identity, items))
+          }
+          refreshLibrary()
+          main.post { openNotebook(info, targetPage = 0) }
+        }
+      }
+    }
   }
 
   /**

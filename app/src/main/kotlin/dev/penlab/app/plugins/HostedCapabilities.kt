@@ -16,6 +16,9 @@ enum class ScreenPlacement {
 
   /** A button of its own in the top-right bar, beside search (the plugin's icon). */
   TOP_BAR,
+
+  /** A folder's ⋯ menu in the library, and that folder's header when browsing inside it. */
+  FOLDER_MENU,
 }
 
 /**

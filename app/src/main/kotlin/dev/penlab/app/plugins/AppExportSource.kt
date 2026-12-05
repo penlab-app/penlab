@@ -23,6 +23,7 @@ class AppExportSource(
   val imagesDir: File?,
   override val dark: Boolean,
   private val unitsPerMm: Float,
+  val crypto: dev.penlab.app.security.NotebookCrypto? = null,
 ) : ExportSource {
   override val notebookId get() = info.id
   override val title get() = info.title

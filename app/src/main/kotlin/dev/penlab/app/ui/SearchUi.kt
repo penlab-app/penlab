@@ -335,7 +335,7 @@ fun PenLabSearchField(
           modifier = Modifier.padding(end = PenLabSpacing.sm).size(PenLabLayout.iconMedium),
         )
         androidx.compose.foundation.layout.Box(Modifier.weight(1f)) {
-          if (query.isEmpty()) Text("Search notebooks, folders and notes", color = MaterialTheme.colorScheme.onSurfaceVariant, style = MaterialTheme.typography.bodyMedium, maxLines = 1, overflow = TextOverflow.Ellipsis)
+          if (query.isEmpty()) Text("Search everything", color = MaterialTheme.colorScheme.onSurfaceVariant, style = MaterialTheme.typography.bodyMedium, maxLines = 1, overflow = TextOverflow.Ellipsis)
           field()
         }
         if (reading != null) {
@@ -397,10 +397,12 @@ fun LibrarySearchResults(
     modifier = Modifier.fillMaxWidth().imePadding().padding(horizontal = PenLabLayout.libraryGutter),
     contentPadding = PaddingValues(bottom = PenLabSpacing.xxl),
   ) {
-    if ((groups.isEmpty && settled) || reading != null) {
+    if (groups.isEmpty || reading != null) {
       item(key = "status") {
         Column(Modifier.padding(vertical = PenLabSpacing.sm)) {
           if (groups.isEmpty && settled) Text("No matches for “$query”", color = PenLabColors.icon, style = MaterialTheme.typography.titleSmall)
+          // Nothing to show yet: the first search after launch reads every notebook once and can take a few seconds.
+          if (groups.isEmpty && !settled) Text("Searching…", color = PenLabColors.iconDisabled, style = MaterialTheme.typography.titleSmall)
           if (reading != null) {
             Text(
               "Still reading handwriting: notebook ${reading.first + 1} of ${reading.second}. More matches may appear.",

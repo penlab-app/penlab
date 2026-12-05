@@ -35,8 +35,18 @@ class ScreenRequest(
   /** The selected items as `selection.items` JSON ([PenLabBridge.INPUT_ITEMS]) and their request files (name to Uri). */
   val selectionItemsJson: String? = null,
   val selectionItemFiles: Map<String, Uri> = emptyMap(),
-  /** What this PenLab can do for screens ([PenLabBridge.FEATURE_SCREEN_INPUTS], [PenLabBridge.FEATURE_RENAME]); empty from an older PenLab. */
+  /** What this PenLab can do for screens ([PenLabBridge.FEATURE_SCREEN_INPUTS], [PenLabBridge.FEATURE_RENAME], [PenLabBridge.FEATURE_OPEN_TARGET], [PenLabBridge.FEATURE_FOLDER_MENU]); empty from an older PenLab. */
   val hostFeatures: Set<String> = emptySet(),
+  /**
+   * The root folder scope for this launch: the locked folder root containing [notebookFolder] when
+   * there is one, otherwise the same as [notebookFolder]. Empty from an older PenLab.
+   */
+  val folderRoot: String = "",
+  /**
+   * Read-only JSON array of `{"id","title","folder","pageCount","modified"}` for notebooks under
+   * [folderRoot], when the screen declared [PenLabBridge.INPUT_FOLDER_NOTEBOOKS]. Metadata only.
+   */
+  val folderNotebooksJson: String? = null,
 ) {
   /** Opens the selection PNG (the caller closes it), or returns null. */
   fun openSelectionImage(context: Context): InputStream? = selectionImage?.let { context.contentResolver.openInputStream(it) }
@@ -119,8 +129,14 @@ object PenLabScreenContract {
   /** Bundle: request file name (`item-0`, ...) to Uri, for the pictures listed in [EXTRA_SELECTION_ITEMS]. */
   const val EXTRA_SELECTION_ITEM_FILES = "dev.penlab.extra.SELECTION_ITEM_FILES"
 
-  /** String[]: what this PenLab can do for screens ([PenLabBridge.FEATURE_SCREEN_INPUTS], [PenLabBridge.FEATURE_RENAME]). Absent in an older PenLab. */
+  /** String[]: what this PenLab can do for screens ([PenLabBridge.FEATURE_SCREEN_INPUTS], [PenLabBridge.FEATURE_RENAME], [PenLabBridge.FEATURE_OPEN_TARGET], [PenLabBridge.FEATURE_FOLDER_MENU]). Absent in an older PenLab. */
   const val EXTRA_HOST_FEATURES = "dev.penlab.extra.HOST_FEATURES"
+
+  /** String: the locked root folder containing [EXTRA_NOTEBOOK_FOLDER] when there is one, else [EXTRA_NOTEBOOK_FOLDER]. */
+  const val EXTRA_FOLDER_ROOT = "dev.penlab.extra.FOLDER_ROOT"
+
+  /** String: JSON array of read-only notebook metadata under [EXTRA_FOLDER_ROOT] (`folderNotebooks` input). */
+  const val EXTRA_FOLDER_NOTEBOOKS = "dev.penlab.extra.FOLDER_NOTEBOOKS"
 
   /** Result extra: the [ResultCodec] JSON. */
   const val EXTRA_RESULT_JSON = "dev.penlab.extra.RESULT_JSON"
@@ -167,6 +183,8 @@ object PenLabScreenContract {
       selectionItemsJson = intent.getStringExtra(EXTRA_SELECTION_ITEMS),
       selectionItemFiles = intent.getBundleExtra(EXTRA_SELECTION_ITEM_FILES)?.let { b -> b.keySet().mapNotNull { k -> (b.get(k) as? Uri)?.let { k to it } }.toMap() }.orEmpty(),
       hostFeatures = intent.getStringArrayExtra(EXTRA_HOST_FEATURES)?.toSet().orEmpty(),
+      folderRoot = intent.getStringExtra(EXTRA_FOLDER_ROOT).orEmpty(),
+      folderNotebooksJson = intent.getStringExtra(EXTRA_FOLDER_NOTEBOOKS),
     )
 
   /**

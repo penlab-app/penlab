@@ -302,6 +302,35 @@ class NotebookResult(
   val strokesName: String? = null,
 )
 
+/**
+ * A screen's request to open (or create, when [createIfMissing] is true) a notebook and optionally
+ * jump to or append a page ([PenLabBridge.FEATURE_OPEN_TARGET]).
+ *
+ * Lookup prefers [notebookId] when non-null, falling back to [folder] + [title]. Initial [items]
+ * and [strokes] (page-local millimetres) are placed ONLY on a newly created notebook or a newly
+ * appended page ([PAGE_APPEND]), never over existing writing.
+ */
+class OpenNotebookTarget(
+  val notebookId: String? = null,
+  val folder: String = "",
+  val title: String = "",
+  val createIfMissing: Boolean = true,
+  val pageIndex: Int = PAGE_DEFAULT,
+  val pageStyle: String = "DOTTED",
+  val landscape: Boolean = false,
+  val items: List<ResultItem> = emptyList(),
+  val strokes: List<SdkStroke> = emptyList(),
+  val strokesName: String? = null,
+) {
+  companion object {
+    /** Keep the notebook's existing view/page (or page 0 for a newly created notebook). */
+    const val PAGE_DEFAULT = -1
+
+    /** Append a new blank page at the end of the notebook and jump to it. */
+    const val PAGE_APPEND = -2
+  }
+}
+
 /** What a capability hands back. */
 sealed interface PluginResult {
   /**
@@ -342,6 +371,12 @@ sealed interface PluginResult {
    * feature exists: an older PenLab does not know the type and treats the answer as malformed).
    */
   class Rename(val title: String) : PluginResult
+
+  /**
+   * Open (or create) a target notebook/page ([PenLabBridge.FEATURE_OPEN_TARGET]; only send when the screen was told the
+   * feature exists in [ScreenRequest.hostFeatures]).
+   */
+  class OpenNotebook(val target: OpenNotebookTarget) : PluginResult
 }
 
 /** A file in a result: bytes in memory, or a file on disk. */
@@ -373,6 +408,22 @@ object ResultCodec {
       PluginResult.None -> o.put("type", "none")
       is PluginResult.Error -> o.put("type", "error").put("message", result.message)
       is PluginResult.Rename -> o.put("type", "rename").put("title", result.title)
+      is PluginResult.OpenNotebook -> {
+        val t = result.target
+        o.put("type", "open")
+          .put("folder", t.folder)
+          .put("title", t.title)
+          .put("createIfMissing", t.createIfMissing)
+          .put("pageIndex", t.pageIndex)
+          .put("pageStyle", t.pageStyle)
+          .put("landscape", t.landscape)
+          .put("items", itemsJson(t.items, "item-", files))
+        t.notebookId?.takeIf { it.isNotBlank() }?.let { o.put("notebookId", it) }
+        if (t.strokes.isNotEmpty()) {
+          files[PenLabBridge.FILE_RESULT_STROKES] = ResultFile.Bytes(StrokesBinary.encode(t.strokes))
+          o.put("strokesFile", PenLabBridge.FILE_RESULT_STROKES)
+        }
+      }
       is PluginResult.Notebook -> {
         val n = result.notebook
         o.put("type", "notebook").put("title", n.title).put("pageWidthMm", n.pageWidthMm.toDouble()).put("pageHeightMm", n.pageHeightMm.toDouble())
@@ -410,6 +461,19 @@ object ResultCodec {
         "none" -> PluginResult.None
         "error" -> PluginResult.Error(o.optString("message", "failed"))
         "rename" -> PluginResult.Rename(o.getString("title"))
+        "open" -> PluginResult.OpenNotebook(
+          OpenNotebookTarget(
+            notebookId = o.optString("notebookId").ifBlank { null },
+            folder = o.optString("folder", ""),
+            title = o.optString("title", ""),
+            createIfMissing = o.optBoolean("createIfMissing", true),
+            pageIndex = o.optInt("pageIndex", OpenNotebookTarget.PAGE_DEFAULT),
+            pageStyle = o.optString("pageStyle", "DOTTED"),
+            landscape = o.optBoolean("landscape", false),
+            items = readItems(o.optJSONArray("items") ?: JSONArray()),
+            strokesName = o.optString("strokesFile").ifEmpty { null },
+          )
+        )
         "notebook" -> {
           val pages = o.getJSONArray("pages")
           PluginResult.Notebook(

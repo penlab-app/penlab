@@ -340,6 +340,16 @@ internal fun NotebookListRow(
   }
 }
 
+/** Lock action state offered in a folder's three-dot menu. */
+internal enum class FolderLockMenuState { NONE, CAN_LOCK, LOCKED, UNLOCKED, NEEDS_RECOVERY }
+
+/** One plugin screen offered in a folder's three-dot menu (`placement: "folderMenu"`). */
+internal data class FolderPluginAction(
+  val label: String,
+  val icon: androidx.compose.ui.graphics.ImageBitmap?,
+  val onClick: () -> Unit,
+)
+
 /** A folder as one row of the list view: its icon in its colour, name, notebook count and menu. */
 @OptIn(ExperimentalFoundationApi::class)
 @Composable
@@ -352,33 +362,55 @@ internal fun FolderListRow(
   onMove: () -> Unit,
   onColor: () -> Unit,
   onDelete: () -> Unit,
+  locked: Boolean = false,
+  unlockedGuard: Boolean = false,
+  encrypted: Boolean = false,
+  needsRecovery: Boolean = false,
+  lockState: FolderLockMenuState = FolderLockMenuState.NONE,
+  onLockFolder: (() -> Unit)? = null,
+  onRemoveLock: (() -> Unit)? = null,
+  onLockNow: (() -> Unit)? = null,
+  onToggleEncryption: (() -> Unit)? = null,
+  onEnterRecoveryCode: (() -> Unit)? = null,
+  folderPlugins: List<FolderPluginAction> = emptyList(),
 ) {
   var menu by remember { mutableStateOf(false) }
   val scheme = MaterialTheme.colorScheme
   val accent = color?.let { Color(it) }
+  val subtitleText = when {
+    needsRecovery -> "Recovery needed"
+    locked && encrypted -> "Locked · Encrypted"
+    locked -> "Locked"
+    else -> notebooksLabel(count)
+  }
   Row(
     Modifier
       .fillMaxWidth()
       .heightIn(min = 56.dp)
       .clip(PenLabShapes.small)
       .combinedClickable(role = Role.Button, onClick = onOpen, onLongClick = { menu = true })
-      .semantics { contentDescription = "Folder $name, ${notebooksLabel(count)}. Long press or use the menu for options." }
+      .semantics { contentDescription = "Folder $name, $subtitleText. Long press or use the menu for options." }
       .padding(horizontal = PenLabSpacing.sm),
     verticalAlignment = Alignment.CenterVertically,
   ) {
     Box(Modifier.size(width = 38.dp, height = 38.dp), contentAlignment = Alignment.Center) {
-      Icon(PenLabIcons.Folder, contentDescription = null, tint = accent ?: scheme.onSurfaceVariant, modifier = Modifier.size(PenLabLayout.iconLarge))
+      val icon = when {
+        locked -> PenLabIcons.Lock
+        unlockedGuard -> PenLabIcons.LockOpen
+        else -> PenLabIcons.Folder
+      }
+      Icon(icon, contentDescription = null, tint = accent ?: scheme.onSurfaceVariant, modifier = Modifier.size(PenLabLayout.iconLarge))
     }
     Spacer(Modifier.width(PenLabSpacing.md))
     Text(name, color = scheme.onSurface, style = MaterialTheme.typography.titleSmall, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f))
-    Text(notebooksLabel(count), color = scheme.onSurfaceVariant, style = PenLabTextStyles.tabularMedium, maxLines = 1)
+    Text(subtitleText, color = scheme.onSurfaceVariant, style = PenLabTextStyles.tabularMedium, maxLines = 1)
     CardMenuButton("Options for folder $name", menu, onOpen = { menu = true }, onDismiss = { menu = false }) {
-      FolderMenuItems({ menu = false }, null, onRename, onColor, onMove, onDelete)
+      FolderMenuItems({ menu = false }, null, onRename, onColor, onMove, onDelete, lockState, encrypted, onLockFolder, onRemoveLock, onLockNow, onToggleEncryption, onEnterRecoveryCode, folderPlugins)
     }
   }
 }
 
-/** The folder menu entries, shared by [FolderCard] and [CourseShelf]. */
+/** The folder menu entries, shared by [FolderCard], [FolderListRow] and [CourseShelf]. */
 @Composable
 private fun FolderMenuItems(
   onDismiss: () -> Unit,
@@ -387,8 +419,45 @@ private fun FolderMenuItems(
   onColor: () -> Unit,
   onMove: () -> Unit,
   onDelete: () -> Unit,
+  lockState: FolderLockMenuState = FolderLockMenuState.NONE,
+  encrypted: Boolean = false,
+  onLockFolder: (() -> Unit)? = null,
+  onRemoveLock: (() -> Unit)? = null,
+  onLockNow: (() -> Unit)? = null,
+  onToggleEncryption: (() -> Unit)? = null,
+  onEnterRecoveryCode: (() -> Unit)? = null,
+  folderPlugins: List<FolderPluginAction> = emptyList(),
 ) {
   if (onOpen != null) PenLabMenuItem("Open folder", { onDismiss(); onOpen() }, icon = PenLabIcons.Folder, iconWell = true)
+  for (plugin in folderPlugins) {
+    PenLabMenuItem(
+      label = plugin.label,
+      onClick = { onDismiss(); plugin.onClick() },
+      icon = PenLabIcons.Plugin,
+      iconWell = true,
+    )
+  }
+  when (lockState) {
+    FolderLockMenuState.CAN_LOCK ->
+      if (onLockFolder != null) PenLabMenuItem("Lock folder", { onDismiss(); onLockFolder() }, icon = PenLabIcons.Lock, iconWell = true)
+    FolderLockMenuState.LOCKED -> {
+      if (onToggleEncryption != null) {
+        PenLabMenuItem(if (encrypted) "Disable encryption…" else "Encrypt folder…", { onDismiss(); onToggleEncryption() }, icon = PenLabIcons.Lock, iconWell = true)
+      }
+      if (onRemoveLock != null) PenLabMenuItem("Remove lock", { onDismiss(); onRemoveLock() }, icon = PenLabIcons.LockOpen, iconWell = true)
+    }
+    FolderLockMenuState.UNLOCKED -> {
+      if (onLockNow != null) PenLabMenuItem("Lock now", { onDismiss(); onLockNow() }, icon = PenLabIcons.Lock, iconWell = true)
+      if (onToggleEncryption != null) {
+        PenLabMenuItem(if (encrypted) "Disable encryption…" else "Encrypt folder…", { onDismiss(); onToggleEncryption() }, icon = PenLabIcons.Lock, iconWell = true)
+      }
+      if (onRemoveLock != null) PenLabMenuItem("Remove lock", { onDismiss(); onRemoveLock() }, icon = PenLabIcons.LockOpen, iconWell = true)
+    }
+    FolderLockMenuState.NEEDS_RECOVERY -> {
+      if (onEnterRecoveryCode != null) PenLabMenuItem("Enter recovery code", { onDismiss(); onEnterRecoveryCode() }, icon = PenLabIcons.LockOpen, iconWell = true)
+    }
+    FolderLockMenuState.NONE -> Unit
+  }
   PenLabMenuItem("Rename", { onDismiss(); onRename() }, icon = PenLabIcons.Rename, iconWell = true)
   PenLabMenuItem("Colour", { onDismiss(); onColor() }, icon = PenLabIcons.Palette, iconWell = true)
   PenLabMenuItem("Move to folder", { onDismiss(); onMove() }, icon = PenLabIcons.Move, iconWell = true)
@@ -408,31 +477,53 @@ internal fun FolderCard(
   onColor: () -> Unit,
   onDelete: () -> Unit,
   modifier: Modifier = Modifier,
+  locked: Boolean = false,
+  unlockedGuard: Boolean = false,
+  encrypted: Boolean = false,
+  needsRecovery: Boolean = false,
+  lockState: FolderLockMenuState = FolderLockMenuState.NONE,
+  onLockFolder: (() -> Unit)? = null,
+  onRemoveLock: (() -> Unit)? = null,
+  onLockNow: (() -> Unit)? = null,
+  onToggleEncryption: (() -> Unit)? = null,
+  onEnterRecoveryCode: (() -> Unit)? = null,
+  folderPlugins: List<FolderPluginAction> = emptyList(),
 ) {
   var menu by remember { mutableStateOf(false) }
   val scheme = MaterialTheme.colorScheme
   val accent = color?.let { Color(it) }
   val body = accent?.let { lerp(PenLabComponentTokens.cardBg, it, 0.14f) } ?: PenLabComponentTokens.cardBg
   val edge = accent?.copy(alpha = 0.5f) ?: PenLabComponentTokens.cardBorder
+  val subtitleText = when {
+    needsRecovery -> "Recovery needed"
+    locked && encrypted -> "Locked · Encrypted"
+    locked -> "Locked"
+    else -> notebooksLabel(count)
+  }
   Column(
     modifier
       .clip(PenLabShapes.mediumTop)
       .combinedClickable(role = Role.Button, onClick = onOpen, onLongClick = { menu = true })
-      .semantics { contentDescription = "Folder $name, ${notebooksLabel(count)}. Long press or use the menu for options." }
+      .semantics { contentDescription = "Folder $name, $subtitleText. Long press or use the menu for options." }
   ) {
     Box(
       Modifier.fillMaxWidth().aspectRatio(PenLabLayout.canvasAspect).flatCardSurface(PenLabShapes.medium, body, edge),
       contentAlignment = Alignment.Center,
     ) {
-      Icon(PenLabIcons.Folder, contentDescription = null, tint = accent ?: scheme.onSurfaceVariant, modifier = Modifier.size(PenLabLayout.iconFolder))
+      val icon = when {
+        locked || needsRecovery -> PenLabIcons.Lock
+        unlockedGuard -> PenLabIcons.LockOpen
+        else -> PenLabIcons.Folder
+      }
+      Icon(icon, contentDescription = null, tint = accent ?: scheme.onSurfaceVariant, modifier = Modifier.size(PenLabLayout.iconFolder))
     }
     Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.Top) {
       Column(Modifier.weight(1f).padding(top = PenLabSpacing.sm), verticalArrangement = Arrangement.spacedBy(PenLabSpacing.xs)) {
         Text(name, color = scheme.onSurface, style = MaterialTheme.typography.titleSmall, maxLines = 2, overflow = TextOverflow.Ellipsis)
-        Text(notebooksLabel(count), color = scheme.onSurfaceVariant, style = PenLabTextStyles.tabularMedium, maxLines = 1)
+        Text(subtitleText, color = scheme.onSurfaceVariant, style = PenLabTextStyles.tabularMedium, maxLines = 1)
       }
       CardMenuButton("Options for folder $name", menu, onOpen = { menu = true }, onDismiss = { menu = false }) {
-        FolderMenuItems({ menu = false }, null, onRename, onColor, onMove, onDelete)
+        FolderMenuItems({ menu = false }, null, onRename, onColor, onMove, onDelete, lockState, encrypted, onLockFolder, onRemoveLock, onLockNow, onToggleEncryption, onEnterRecoveryCode, folderPlugins)
       }
     }
   }
@@ -452,10 +543,27 @@ internal fun CourseShelf(
   onDelete: () -> Unit,
   /** Every notebook of the course is in the Continue strip above, so none is repeated on the shelf. */
   allUnderContinue: Boolean = false,
+  locked: Boolean = false,
+  unlockedGuard: Boolean = false,
+  encrypted: Boolean = false,
+  needsRecovery: Boolean = false,
+  lockState: FolderLockMenuState = FolderLockMenuState.NONE,
+  onLockFolder: (() -> Unit)? = null,
+  onRemoveLock: (() -> Unit)? = null,
+  onLockNow: (() -> Unit)? = null,
+  onToggleEncryption: (() -> Unit)? = null,
+  onEnterRecoveryCode: (() -> Unit)? = null,
+  folderPlugins: List<FolderPluginAction> = emptyList(),
   books: @Composable () -> Unit,
 ) {
   var menu by remember { mutableStateOf(false) }
   val scheme = MaterialTheme.colorScheme
+  val statusLabel = when {
+    needsRecovery -> "Recovery needed"
+    locked && encrypted -> "Locked · Encrypted"
+    locked -> "Locked"
+    else -> notebooksLabel(count)
+  }
   Column(Modifier.fillMaxWidth().padding(top = PenLabSpacing.sm), verticalArrangement = Arrangement.spacedBy(PenLabSpacing.sm)) {
     Row(verticalAlignment = Alignment.CenterVertically) {
       Row(
@@ -463,7 +571,16 @@ internal fun CourseShelf(
           .clickable(role = Role.Button, onClick = onOpenFolder).padding(horizontal = PenLabSpacing.xs),
         verticalAlignment = Alignment.CenterVertically,
       ) {
-        Box(Modifier.size(PenLabLayout.dotLarge).background(color?.let { Color(it) } ?: scheme.onSurfaceVariant, CircleShape))
+        if (locked || unlockedGuard || needsRecovery) {
+          Icon(
+            if (locked || needsRecovery) PenLabIcons.Lock else PenLabIcons.LockOpen,
+            contentDescription = if (locked || needsRecovery) "Locked folder" else "Unlocked folder",
+            tint = color?.let { Color(it) } ?: scheme.primary,
+            modifier = Modifier.size(PenLabLayout.iconMedium),
+          )
+        } else {
+          Box(Modifier.size(PenLabLayout.dotLarge).background(color?.let { Color(it) } ?: scheme.onSurfaceVariant, CircleShape))
+        }
         Spacer(Modifier.width(PenLabSpacing.md))
         Text(name, color = scheme.onSurface, style = MaterialTheme.typography.titleMedium, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f, fill = false))
         if (parent.isNotBlank()) {
@@ -471,17 +588,45 @@ internal fun CourseShelf(
           Text(parent, color = scheme.onSurfaceVariant, style = MaterialTheme.typography.labelMedium, maxLines = 1, overflow = TextOverflow.Ellipsis)
         }
         Spacer(Modifier.width(PenLabSpacing.md))
-        Text(notebooksLabel(count), color = scheme.onSurfaceVariant, style = PenLabTextStyles.tabularMedium, maxLines = 1)
+        Text(
+          statusLabel,
+          color = scheme.onSurfaceVariant,
+          style = PenLabTextStyles.tabularMedium,
+          maxLines = 1,
+        )
       }
       TextButton(onClick = onOpenFolder, modifier = Modifier.heightIn(min = PenLabSpacing.touchTarget)) {
-        Text("Open", color = scheme.primary, style = MaterialTheme.typography.labelLarge, maxLines = 1)
+        Text(
+          when {
+            needsRecovery -> "Recover"
+            locked -> "Unlock"
+            else -> "Open"
+          },
+          color = scheme.primary,
+          style = MaterialTheme.typography.labelLarge,
+          maxLines = 1,
+        )
         Icon(PenLabIcons.ChevronRight, contentDescription = null, tint = scheme.primary, modifier = Modifier.size(PenLabLayout.iconSmall))
       }
       CardMenuButton("Options for folder $name", menu, onOpen = { menu = true }, onDismiss = { menu = false }) {
-        FolderMenuItems({ menu = false }, onOpenFolder, onRename, onColor, onMove, onDelete)
+        FolderMenuItems({ menu = false }, onOpenFolder, onRename, onColor, onMove, onDelete, lockState, encrypted, onLockFolder, onRemoveLock, onLockNow, onToggleEncryption, onEnterRecoveryCode, folderPlugins)
       }
     }
-    if (count == 0 || allUnderContinue) {
+    if (needsRecovery) {
+      Text(
+        "Enter recovery code to access encrypted notebooks",
+        color = scheme.onSurfaceVariant,
+        style = MaterialTheme.typography.bodySmall,
+        modifier = Modifier.padding(start = PenLabSpacing.xs),
+      )
+    } else if (locked) {
+      Text(
+        "Unlock to view notebooks",
+        color = scheme.onSurfaceVariant,
+        style = MaterialTheme.typography.bodySmall,
+        modifier = Modifier.padding(start = PenLabSpacing.xs),
+      )
+    } else if (count == 0 || allUnderContinue) {
       Text(
         if (count == 0) "Empty" else "All shown under $CONTINUE_HEADING",
         color = scheme.onSurfaceVariant,

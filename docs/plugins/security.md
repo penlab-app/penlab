@@ -49,6 +49,7 @@ Keep them consistent. PenLab will not stop your app from using a permission you 
 | The notebook title and folder, the selection bounds, PenLab's theme | Screens |
 | A picture of the current page | A screen that declared `page` |
 | Pictures of up to 60 written pages of the notebook | A screen that declared `notebook` |
+| Read-only notebook metadata (`id`, `title`, `folder`, `pageCount`, `modified`) under the current folder or locked root | A screen that declared `folderNotebooks` (only after the user unlocks the folder, if locked; never ink, text, or images) |
 | The file the user chose | An importer |
 | Recording commands | A media plugin |
 

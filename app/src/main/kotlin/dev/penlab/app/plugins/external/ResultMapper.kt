@@ -57,6 +57,26 @@ object ResultMapper {
       WireResult.None -> PluginResult.None
       is WireResult.Error -> PluginResult.Message("“$pluginName”: ${wire.message}")
       is WireResult.Rename -> cleanTitle(wire.title)?.let { PluginResult.Rename(it) } ?: PluginResult.Message("“$pluginName” suggested an empty name.")
+      is WireResult.OpenNotebook -> {
+        val t = wire.target
+        val cleanedTitle = cleanTitle(t.title).orEmpty()
+        if (t.notebookId.isNullOrBlank() && cleanedTitle.isEmpty()) {
+          throw WireFormatException("open result needs a notebookId or non-empty title")
+        }
+        val items = t.items.map { item(it, files) }
+        val strokes = strokeSections(t.strokesName, files).flatten()
+        PluginResult.OpenNotebook(
+          notebookId = t.notebookId?.trim()?.ifEmpty { null },
+          folder = dev.penlab.app.notes.cleanFolder(t.folder),
+          title = cleanedTitle,
+          createIfMissing = t.createIfMissing,
+          pageIndex = t.pageIndex,
+          pageStyle = t.pageStyle.trim(),
+          landscape = t.landscape,
+          items = items,
+          strokes = strokes,
+        )
+      }
       is WireResult.Notebook -> throw WireFormatException("a page action answered with a notebook")
     }
 

@@ -52,13 +52,25 @@ data class NotebookInfo(
  *
  * All methods do file work; call them off the main thread except where noted.
  */
-class NotebookStore(private val location: LibraryLocation) {
+class NotebookStore(
+  private val location: LibraryLocation,
+  private val crypto: dev.penlab.app.security.LibraryCrypto? = null,
+) {
   // Read from the location each time: it moves to Documents/PenLab when "All files access" is granted.
   private val library: File get() = location.root
   private val trash: File get() = File(library, ".trash")
+  /** Where recovery-wrapped folder keys live (`Documents/PenLab/.keys/`). Dot-prefixed so it stays out of the library and search. */
+  val keysDir: File get() = File(library, ".keys")
   private val oldSinglePage get() = File(location.privateDir, "current-page.graphite")
   private val folderList: File get() = File(library, "folders.txt")
   private val folderColorList: File get() = File(library, "folder-colors.txt")
+
+  /** Returns the notebook's directory on disk. */
+  fun notebookDir(info: NotebookInfo): File = File(library, info.id)
+
+  /** Returns the per-notebook encryption helper, or null when encryption is not wired. */
+  fun cryptoFor(info: NotebookInfo): dev.penlab.app.security.NotebookCrypto? =
+    crypto?.forNotebook(info.id, info.folder)
 
   /**
    * Every folder, as paths like "Mechanics" and "Mechanics/Lectures". Kept in `folders.txt` so
@@ -195,7 +207,19 @@ class NotebookStore(private val location: LibraryLocation) {
       setProperty("hiddenLayers", info.hiddenLayers.joinToString(","))
       setProperty("currentLayer", info.currentLayer.toString())
     }
-    val file = AtomicFile(File(File(library, info.id), META))
+    val targetFile = File(File(library, info.id), META)
+    val nbCrypto = cryptoFor(info)
+    if (nbCrypto != null) {
+      try {
+        val baos = java.io.ByteArrayOutputStream()
+        props.store(baos, "PenLab notebook")
+        nbCrypto.writeBytes(targetFile, META, baos.toByteArray())
+      } catch (e: Exception) {
+        Log.e(TAG, "Could not save notebook details", e)
+      }
+      return
+    }
+    val file = AtomicFile(targetFile)
     val out = file.startWrite()
     try {
       props.store(out, "PenLab notebook")
@@ -298,10 +322,16 @@ class NotebookStore(private val location: LibraryLocation) {
     val dir = File(library, id).apply { mkdirs() }
     val pdf = imported.backgroundPdf
     val hasPdfBackground = importedHasPdfBackground(imported)
+    val nbCrypto = crypto?.forNotebook(id, cleanFolder(folder))
     try {
       if (hasPdfBackground && pdf != null) {
         val target = File(dir, PDF)
-        if (!pdf.renameTo(target)) pdf.copyTo(target, overwrite = true)
+        if (nbCrypto != null) {
+          nbCrypto.writeBytes(target, PDF, pdf.readBytes())
+          pdf.delete()
+        } else if (!pdf.renameTo(target)) {
+          pdf.copyTo(target, overwrite = true)
+        }
       }
     } catch (e: java.io.IOException) {
       dir.deleteRecursively() // no half-made notebook
@@ -323,7 +353,7 @@ class NotebookStore(private val location: LibraryLocation) {
       // Pictures are saved into the notebook's images/ and text becomes real text boxes (not grey plugin boxes).
       val images = imagesDir(info)
       val items = imported.pages.flatMapIndexed { index, page ->
-        dev.penlab.app.plugins.PluginItemMaterialiser.stage(page.items, images).map {
+        dev.penlab.app.plugins.PluginItemMaterialiser.stage(page.items, images, nbCrypto).map {
           dev.penlab.app.plugins.PluginItemMaterialiser.toPageItem(it, dev.penlab.app.ink.PageLayout.UNITS_PER_MM, 0f, layout.top(index))
         }
       }
@@ -340,7 +370,7 @@ class NotebookStore(private val location: LibraryLocation) {
   }
 
   /** Where this notebook's strokes are saved. Safe to call on the main thread. */
-  fun pageStore(info: NotebookInfo) = PageStore(File(library, info.id), STROKES)
+  fun pageStore(info: NotebookInfo) = PageStore(File(library, info.id), STROKES, cryptoFor(info))
 
   /**
    * The app saved one page before notebooks existed. On first launch with notebooks, that page
@@ -355,7 +385,17 @@ class NotebookStore(private val location: LibraryLocation) {
 
   private fun readInfo(dir: File): NotebookInfo? =
     try {
-      val props = Properties().apply { File(dir, META).inputStream().use(::load) }
+      val metaFile = File(dir, META)
+      val props = Properties().apply {
+        val c = crypto
+        if (c != null) {
+          java.io.ByteArrayInputStream(c.readMetadata(dir.name, metaFile)).use(::load)
+        } else if (dev.penlab.app.security.EncryptedFileCodec.isEncrypted(metaFile)) {
+          throw dev.penlab.app.security.NotebookDecryptionException("Encrypted notebook requires decryption key")
+        } else {
+          metaFile.inputStream().use(::load)
+        }
+      }
       NotebookInfo(
         id = dir.name,
         title = props.getProperty("title", "Untitled"),
@@ -375,6 +415,9 @@ class NotebookStore(private val location: LibraryLocation) {
         hiddenLayers = props.getProperty("hiddenLayers", "").split(",").mapNotNull { it.trim().toIntOrNull() },
         currentLayer = props.getProperty("currentLayer")?.toIntOrNull() ?: 0,
       )
+    } catch (_: dev.penlab.app.security.NotebookDecryptionException) {
+      // Encrypted with a key not yet recovered on this device: skip cleanly without touching the folder.
+      null
     } catch (e: Exception) {
       Log.e(TAG, "Unreadable notebook details in ${dir.name}", e)
       null

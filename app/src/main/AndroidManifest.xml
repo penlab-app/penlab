@@ -8,6 +8,8 @@
     <uses-permission android:name="android.permission.REQUEST_INSTALL_PACKAGES" />
     <!-- Settings › Plugins › Uninstall: opens Android's own uninstall prompt for a plugin app. -->
     <uses-permission android:name="android.permission.REQUEST_DELETE_PACKAGES" />
+    <!-- Locked folders: the system fingerprint/face/PIN prompt (a normal permission, granted at install). -->
+    <uses-permission android:name="android.permission.USE_BIOMETRIC" />
 
     <!--
       "All files access": notebooks are kept in Documents/PenLab with plain java.io.File, so they
@@ -32,6 +34,8 @@
 
     <application
         android:allowBackup="true"
+        android:dataExtractionRules="@xml/data_extraction_rules"
+        android:fullBackupContent="@xml/backup_rules"
         android:icon="@mipmap/ic_launcher"
         android:label="@string/app_name"
         android:roundIcon="@mipmap/ic_launcher_round"

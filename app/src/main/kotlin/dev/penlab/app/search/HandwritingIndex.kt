@@ -41,7 +41,10 @@ import java.util.concurrent.atomic.AtomicInteger
  * [search] then matches the words against every line ML Kit's top guesses (it keeps 3 per
  * line, so a word it misread as its second guess is still found).
  */
-class HandwritingIndex(private val file: File) {
+class HandwritingIndex(
+  private val file: File,
+  private val crypto: dev.penlab.app.security.NotebookCrypto? = null,
+) {
 
   /** One line of writing: where it is and what ML Kit read there (best guess first). */
   data class Line(val signature: Long, val page: Int, val rect: RectF, val guesses: List<String>) {
@@ -77,7 +80,7 @@ class HandwritingIndex(private val file: File) {
     private set
 
   init {
-    worker.execute { lines = readLines(file) }
+    worker.execute { lines = readLines(file, crypto) }
   }
 
   /**
@@ -109,7 +112,7 @@ class HandwritingIndex(private val file: File) {
    */
   fun indexNow(strokes: List<InkStroke>, pageOf: (Float) -> Int, unitsPerMm: Float) {
     val run = generation.incrementAndGet()
-    lines = readLines(file)
+    lines = readLines(file, crypto)
     index(run, strokes, pageOf, unitsPerMm)
   }
 
@@ -224,7 +227,7 @@ class HandwritingIndex(private val file: File) {
   // A small text file: a header, then one line per line of writing:
   //   signature <tab> page <tab> left <tab> top <tab> right <tab> bottom <tab> guess1 <US> guess2 ...
 
-  private fun writeFile(list: List<Line>) = writeLines(file, list)
+  private fun writeFile(list: List<Line>) = writeLines(file, list, crypto)
 
   companion object {
     private const val TAG = "HandwritingIndex"
@@ -249,42 +252,59 @@ class HandwritingIndex(private val file: File) {
     }
 
     /** A saved index (empty if there is none, it is unreadable, or from another version). */
-    fun readLines(file: File): List<Line> =
+    fun readLines(file: File, crypto: dev.penlab.app.security.NotebookCrypto? = null): List<Line> =
       try {
         if (!file.exists()) emptyList()
-        else AtomicFile(file).openRead().bufferedReader().useLines { rows ->
-          val list = ArrayList<Line>()
-          var first = true
-          for (row in rows) {
-            if (first) {
-              first = false
-              if (row != HEADER) return@useLines emptyList() // another version: read everything again
-              continue
-            }
-            val f = row.split('\t')
-            if (f.size < 7) continue
-            list += Line(f[0].toLong(), f[1].toInt(), RectF(f[2].toFloat(), f[3].toFloat(), f[4].toFloat(), f[5].toFloat()), f[6].split(SEP).filter { it.isNotEmpty() })
+        else {
+          val stream = when {
+            crypto != null -> java.io.ByteArrayInputStream(crypto.readBytes(file, file.name))
+            dev.penlab.app.security.EncryptedFileCodec.isEncrypted(file) -> return emptyList()
+            else -> AtomicFile(file).openRead()
           }
-          list
+          stream.bufferedReader().useLines { rows ->
+            val list = ArrayList<Line>()
+            var first = true
+            for (row in rows) {
+              if (first) {
+                first = false
+                if (row != HEADER) return@useLines emptyList() // another version: read everything again
+                continue
+              }
+              val f = row.split('\t')
+              if (f.size < 7) continue
+              list += Line(f[0].toLong(), f[1].toInt(), RectF(f[2].toFloat(), f[3].toFloat(), f[4].toFloat(), f[5].toFloat()), f[6].split(SEP).filter { it.isNotEmpty() })
+            }
+            list
+          }
         }
+      } catch (_: dev.penlab.app.security.NotebookDecryptionException) {
+        emptyList()
       } catch (e: Exception) {
         Log.w(TAG, "Search index unreadable; reading the notebook again", e)
         emptyList()
       }
 
-    private fun writeLines(file: File, list: List<Line>) {
-      val atomic = AtomicFile(file)
-      val out = try { atomic.startWrite() } catch (e: Exception) { return }
-      try {
-        val writer = out.bufferedWriter()
-        writer.write(HEADER)
-        writer.write("\n")
+    private fun writeLines(file: File, list: List<Line>, crypto: dev.penlab.app.security.NotebookCrypto? = null) {
+      val body = buildString {
+        append(HEADER).append('\n')
         for (line in list) {
           val r = line.rect
           val text = line.guesses.joinToString(SEP.toString()) { it.replace('\t', ' ').replace('\n', ' ').replace(SEP, ' ') }
-          writer.write("${line.signature}\t${line.page}\t${r.left}\t${r.top}\t${r.right}\t${r.bottom}\t$text\n")
+          append("${line.signature}\t${line.page}\t${r.left}\t${r.top}\t${r.right}\t${r.bottom}\t$text\n")
         }
-        writer.flush()
+      }
+      if (crypto != null) {
+        try {
+          crypto.writeBytes(file, file.name, body.toByteArray(Charsets.UTF_8))
+        } catch (_: Exception) {
+          // Leave existing index untouched on write error.
+        }
+        return
+      }
+      val atomic = AtomicFile(file)
+      val out = try { atomic.startWrite() } catch (e: Exception) { return }
+      try {
+        out.write(body.toByteArray(Charsets.UTF_8))
         atomic.finishWrite(out)
       } catch (e: Exception) {
         atomic.failWrite(out)

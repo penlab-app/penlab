@@ -362,6 +362,7 @@ What you return is a `PluginResult`. Its JSON, in the `result` entry of the Bund
 | `PluginResult.None` | `none` | | Nothing. |
 | `PluginResult.Error(message)` | `error` | `message` | Shows the message as "Name: message". The plugin stays on. |
 | `PluginResult.Rename(title)` | `rename` | `title` | Renames the open notebook (see below). |
+| `PluginResult.OpenNotebook(target)` | `open` | `notebookId`, `folder`, `title`, `createIfMissing`, `pageIndex`, `pageStyle`, `landscape`, `items`, optional `strokesFile` | Opens (or creates) a notebook and optionally jumps to or appends a page (`FEATURE_OPEN_TARGET`). |
 | `PluginResult.Notebook(notebook)` | `notebook` | See below | Importers only. |
 
 An unknown `type` is a malformed answer and switches the plugin off.

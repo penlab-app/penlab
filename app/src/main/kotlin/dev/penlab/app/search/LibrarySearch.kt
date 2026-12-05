@@ -72,7 +72,7 @@ class LibrarySearch(private val store: NotebookStore, private val endlessUnitsPe
     val file = store.searchFile(notebook)
     val date = file.lastModified()
     synchronized(cache) { cache[notebook.id]?.let { (at, lines) -> if (at == date) return lines } }
-    val lines = HandwritingIndex.readLines(file).map { line ->
+    val lines = HandwritingIndex.readLines(file, store.cryptoFor(notebook)).map { line ->
       val r = line.rect
       NoteLine(notebook.id, line.page, Spot(r.left, r.top, r.right, r.bottom), line.text, handwritten = true, alternatives = line.guesses.drop(1))
     }
@@ -127,7 +127,7 @@ class LibrarySearch(private val store: NotebookStore, private val endlessUnitsPe
     val searchable = strokes.filter { !it.isHighlighter && it.layer !in hidden }
     val paged = notebook.kind == NotebookKind.A4
     val layout = if (paged) PageLayout.paged(notebook.pageWidthMm, notebook.pageHeightMm, notebook.pageCount, notebook.bookmarks, notebook.pdfPages) else null
-    val index = HandwritingIndex(store.searchFile(notebook))
+    val index = HandwritingIndex(store.searchFile(notebook), store.cryptoFor(notebook))
     reading = index
     try {
       index.indexNow(searchable, HandwritingIndex.pageFinder(layout), if (paged) PageLayout.UNITS_PER_MM else endlessUnitsPerMm)
@@ -141,6 +141,16 @@ class LibrarySearch(private val store: NotebookStore, private val endlessUnitsPe
   fun stopCatchingUp() {
     catchUps.incrementAndGet()
     reading?.cancel()
+  }
+
+  /** Purges cached handwriting and typed-text lines for [notebookIds] (called when a locked folder re-locks). */
+  fun forget(notebookIds: Set<String>) {
+    if (notebookIds.isEmpty()) return
+    searches.incrementAndGet()
+    waiting?.let(main::removeCallbacks)
+    waiting = null
+    synchronized(cache) { notebookIds.forEach(cache::remove) }
+    synchronized(typedCache) { notebookIds.forEach(typedCache::remove) }
   }
 
   private companion object {

@@ -20,7 +20,12 @@ enum class MediaPlacement {
 
 /** The `inputs` a screen capability may list (docs/plugin-bridge.md, "Screen inputs"). */
 object ScreenInputs {
-  val KNOWN: Set<String> = setOf(PenLabBridge.INPUT_PAGE, PenLabBridge.INPUT_NOTEBOOK, PenLabBridge.INPUT_ITEMS)
+  val KNOWN: Set<String> = setOf(
+    PenLabBridge.INPUT_PAGE,
+    PenLabBridge.INPUT_NOTEBOOK,
+    PenLabBridge.INPUT_ITEMS,
+    PenLabBridge.INPUT_FOLDER_NOTEBOOKS,
+  )
 }
 
 /** Whether a page action needs ink selected. */
@@ -173,6 +178,7 @@ object ManifestParser {
             "moreMenu" -> ScreenPlacement.MORE_MENU
             "fileMenu" -> ScreenPlacement.FILE_MENU
             "topBar" -> ScreenPlacement.TOP_BAR
+            "folderMenu" -> ScreenPlacement.FOLDER_MENU
             else -> return null
           }
         // Unknown input names are dropped (a newer plugin on an older PenLab simply gets less); the screen stays.

@@ -151,6 +151,26 @@ fun LibraryScreen(
   onListViewChange: (Boolean) -> Unit = {},
   /** Opens the trash (the sidebar's Trash row); null hides the row. */
   onOpenTrash: (() -> Unit)? = null,
+  /** Guarded folder roots currently locked (hide counts & previews). */
+  lockedRoots: Set<String> = emptySet(),
+  /** Guarded folder roots currently unlocked. */
+  unlockedRoots: Set<String> = emptySet(),
+  /** All configured guarded roots (locked + unlocked); excluded from top-level Continue. */
+  guardedRoots: Set<String> = emptySet(),
+  /** Guarded roots that have at-rest encryption enabled. */
+  encryptedRoots: Set<String> = emptySet(),
+  /** Folders discovered in `.keys/` whose key needs a recovery code on this device. */
+  recoveryRoots: Set<String> = emptySet(),
+  /** True when a folder may have a new lock attached. */
+  canLockFolder: (String) -> Boolean = { false },
+  onLockFolder: (String) -> Unit = {},
+  onRemoveFolderLock: (String) -> Unit = {},
+  onLockNow: (String) -> Unit = {},
+  onToggleEncryption: (String) -> Unit = {},
+  onEnterRecoveryCode: (String) -> Unit = {},
+  /** Plugin screens placed in a folder's ⋯ menu and folder header (`placement: "folderMenu"`). */
+  folderMenuPlugins: List<dev.penlab.app.plugins.PluginRegistry.Entry<dev.penlab.plugin.PageAction>> = emptyList(),
+  onRunFolderPlugin: (folder: String, entry: dev.penlab.app.plugins.PluginRegistry.Entry<dev.penlab.plugin.PageAction>) -> Unit = { _, _ -> },
 ) {
   var creating by remember { mutableStateOf(false) }
   var creatingFolder by remember { mutableStateOf(false) }
@@ -210,6 +230,8 @@ fun LibraryScreen(
           allSelected = current.isEmpty(),
           selected = selectedCourse(courses, current),
           folderColors = folderColors,
+          lockedRoots = lockedRoots,
+          unlockedRoots = unlockedRoots,
           onAll = { onFolderChange("") },
           onCourse = onFolderChange,
           onNewFolder = { creatingFolder = true },
@@ -219,6 +241,37 @@ fun LibraryScreen(
       Column(Modifier.weight(1f).fillMaxHeight()) {
       Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
         FolderTrail(current, folderColors, onGo = onFolderChange, modifier = Modifier.weight(1f))
+        if (searchQuery.isBlank() && current.isNotEmpty()) {
+          val activeUnlockedRoot = unlockedRoots.firstOrNull { current == it || current.startsWith("$it/") }
+          for (entry in folderMenuPlugins) {
+            FilledTonalButton(
+              onClick = { onRunFolderPlugin(current, entry) },
+              shape = PenLabShapes.pill,
+              colors = ButtonDefaults.filledTonalButtonColors(containerColor = PenLabComponentTokens.chipIdleBg, contentColor = MaterialTheme.colorScheme.onSurface),
+              border = BorderStroke(PenLabLayout.hairline, MaterialTheme.colorScheme.outline),
+              modifier = Modifier.padding(end = PenLabSpacing.xs).heightIn(min = PenLabSpacing.touchTarget),
+              contentPadding = PaddingValues(horizontal = PenLabSpacing.md, vertical = PenLabSpacing.xs),
+            ) {
+              Icon(PenLabIcons.Plugin, contentDescription = null, modifier = Modifier.size(PenLabLayout.iconSmall))
+              Spacer(Modifier.width(PenLabSpacing.xs))
+              Text(entry.capability.label, style = MaterialTheme.typography.labelLarge, maxLines = 1)
+            }
+          }
+          if (activeUnlockedRoot != null) {
+            FilledTonalButton(
+              onClick = { onLockNow(activeUnlockedRoot) },
+              shape = PenLabShapes.pill,
+              colors = ButtonDefaults.filledTonalButtonColors(containerColor = PenLabComponentTokens.chipIdleBg, contentColor = MaterialTheme.colorScheme.onSurface),
+              border = BorderStroke(PenLabLayout.hairline, MaterialTheme.colorScheme.outline),
+              modifier = Modifier.padding(end = PenLabSpacing.xs).heightIn(min = PenLabSpacing.touchTarget),
+              contentPadding = PaddingValues(horizontal = PenLabSpacing.md, vertical = PenLabSpacing.xs),
+            ) {
+              Icon(PenLabIcons.Lock, contentDescription = null, modifier = Modifier.size(PenLabLayout.iconSmall))
+              Spacer(Modifier.width(PenLabSpacing.xs))
+              Text("Lock", style = MaterialTheme.typography.labelLarge, maxLines = 1)
+            }
+          }
+        }
         if (searchQuery.isBlank() && (here.isNotEmpty() || subfolders.isNotEmpty() || current.isEmpty() && notebooks.isNotEmpty())) {
           ViewSwitch(listView, onListViewChange)
         }
@@ -260,6 +313,18 @@ fun LibraryScreen(
           onMoveFolder = { movingFolder = it },
           onColorFolder = { colouringFolder = it },
           onDeleteFolder = onDeleteFolder,
+          lockedRoots = lockedRoots,
+          unlockedRoots = unlockedRoots,
+          encryptedRoots = encryptedRoots,
+          recoveryRoots = recoveryRoots,
+          canLockFolder = canLockFolder,
+          onLockFolder = onLockFolder,
+          onRemoveFolderLock = onRemoveFolderLock,
+          onLockNow = onLockNow,
+          onToggleEncryption = onToggleEncryption,
+          onEnterRecoveryCode = onEnterRecoveryCode,
+          folderMenuPlugins = folderMenuPlugins,
+          onRunFolderPlugin = onRunFolderPlugin,
         )
       } else {
         LibraryGrid(
@@ -284,6 +349,19 @@ fun LibraryScreen(
           onMoveFolder = { movingFolder = it },
           onColorFolder = { colouringFolder = it },
           onDeleteFolder = onDeleteFolder,
+          lockedRoots = lockedRoots,
+          unlockedRoots = unlockedRoots,
+          guardedRoots = guardedRoots,
+          encryptedRoots = encryptedRoots,
+          recoveryRoots = recoveryRoots,
+          canLockFolder = canLockFolder,
+          onLockFolder = onLockFolder,
+          onRemoveFolderLock = onRemoveFolderLock,
+          onLockNow = onLockNow,
+          onToggleEncryption = onToggleEncryption,
+          onEnterRecoveryCode = onEnterRecoveryCode,
+          folderMenuPlugins = folderMenuPlugins,
+          onRunFolderPlugin = onRunFolderPlugin,
         )
       }
       }
@@ -544,6 +622,8 @@ private fun LibrarySidebar(
   allSelected: Boolean,
   selected: String?,
   folderColors: Map<String, Int>,
+  lockedRoots: Set<String>,
+  unlockedRoots: Set<String>,
   onAll: () -> Unit,
   onCourse: (String) -> Unit,
   onNewFolder: () -> Unit,
@@ -586,8 +666,14 @@ private fun LibrarySidebar(
           )
         }
       }
-      SidebarRow(course.name, course.path == selected, { onCourse(course.path) }, trailing = course.count.toString(), indent = if (course.term != null) PenLabSpacing.sm else 0.dp, leading = {
-        Box(Modifier.size(PenLabLayout.dotLarge).background(folderColor(course.path, folderColors)?.let { Color(it) } ?: scheme.onSurfaceVariant, CircleShape))
+      val isLocked = course.path in lockedRoots
+      val isUnlocked = course.path in unlockedRoots
+      SidebarRow(course.name, course.path == selected, { onCourse(course.path) }, trailing = if (isLocked) null else course.count.toString(), indent = if (course.term != null) PenLabSpacing.sm else 0.dp, leading = {
+        when {
+          isLocked -> Icon(PenLabIcons.Lock, contentDescription = "Locked", tint = folderColor(course.path, folderColors)?.let { Color(it) } ?: scheme.primary, modifier = Modifier.size(PenLabLayout.iconSmall))
+          isUnlocked -> Icon(PenLabIcons.LockOpen, contentDescription = "Unlocked", tint = folderColor(course.path, folderColors)?.let { Color(it) } ?: scheme.primary, modifier = Modifier.size(PenLabLayout.iconSmall))
+          else -> Box(Modifier.size(PenLabLayout.dotLarge).background(folderColor(course.path, folderColors)?.let { Color(it) } ?: scheme.onSurfaceVariant, CircleShape))
+        }
       })
     }
     Spacer(Modifier.height(PenLabSpacing.md))
@@ -685,6 +771,18 @@ private fun LibraryList(
   onMoveFolder: (String) -> Unit,
   onColorFolder: (String) -> Unit,
   onDeleteFolder: (String) -> Unit,
+  lockedRoots: Set<String> = emptySet(),
+  unlockedRoots: Set<String> = emptySet(),
+  encryptedRoots: Set<String> = emptySet(),
+  recoveryRoots: Set<String> = emptySet(),
+  canLockFolder: (String) -> Boolean = { false },
+  onLockFolder: (String) -> Unit = {},
+  onRemoveFolderLock: (String) -> Unit = {},
+  onLockNow: (String) -> Unit = {},
+  onToggleEncryption: (String) -> Unit = {},
+  onEnterRecoveryCode: (String) -> Unit = {},
+  folderMenuPlugins: List<dev.penlab.app.plugins.PluginRegistry.Entry<dev.penlab.plugin.PageAction>> = emptyList(),
+  onRunFolderPlugin: (folder: String, entry: dev.penlab.app.plugins.PluginRegistry.Entry<dev.penlab.plugin.PageAction>) -> Unit = { _, _ -> },
 ) {
   val scheme = MaterialTheme.colorScheme
   val groups = remember(notebooks, courses, current, sort) { listGroups(notebooks, courses, current, sort) }
@@ -705,15 +803,39 @@ private fun LibraryList(
     if (current.isNotEmpty()) {
       items(subfolders.size, key = { "folder:" + subfolders[it] }) { i ->
         val folder = subfolders[i]
+        val needsRec = folder in recoveryRoots
+        val isLocked = folder in lockedRoots || needsRec
+        val isUnlocked = folder in unlockedRoots && !needsRec
+        val isEncrypted = folder in encryptedRoots || needsRec
+        val lockState = when {
+          needsRec -> FolderLockMenuState.NEEDS_RECOVERY
+          isLocked -> FolderLockMenuState.LOCKED
+          isUnlocked -> FolderLockMenuState.UNLOCKED
+          canLockFolder(folder) -> FolderLockMenuState.CAN_LOCK
+          else -> FolderLockMenuState.NONE
+        }
         FolderListRow(
           name = folder.substringAfterLast("/"),
-          count = notebooks.count { it.folder == folder || it.folder.startsWith("$folder/") },
+          count = if (isLocked) 0 else notebooks.count { it.folder == folder || it.folder.startsWith("$folder/") },
           color = folderColor(folder, folderColors),
-          onOpen = { onFolderChange(folder) },
+          onOpen = { if (needsRec) onEnterRecoveryCode(folder) else onFolderChange(folder) },
           onRename = { onRenameFolder(folder) },
           onMove = { onMoveFolder(folder) },
           onColor = { onColorFolder(folder) },
           onDelete = { onDeleteFolder(folder) },
+          locked = isLocked,
+          unlockedGuard = isUnlocked,
+          encrypted = isEncrypted,
+          needsRecovery = needsRec,
+          lockState = lockState,
+          onLockFolder = { onLockFolder(folder) },
+          onRemoveLock = { onRemoveFolderLock(folder) },
+          onLockNow = { onLockNow(folder) },
+          onToggleEncryption = { onToggleEncryption(folder) },
+          onEnterRecoveryCode = { onEnterRecoveryCode(folder) },
+          folderPlugins = if (needsRec) emptyList() else folderMenuPlugins.map { e ->
+            FolderPluginAction(e.capability.label, (e.capability as? dev.penlab.app.plugins.external.HasExternalIcon)?.externalIcon) { onRunFolderPlugin(folder, e) }
+          },
         )
       }
     }
@@ -822,8 +944,25 @@ private fun LibraryGrid(
   onMoveFolder: (String) -> Unit,
   onColorFolder: (String) -> Unit,
   onDeleteFolder: (String) -> Unit,
+  lockedRoots: Set<String> = emptySet(),
+  unlockedRoots: Set<String> = emptySet(),
+  guardedRoots: Set<String> = emptySet(),
+  encryptedRoots: Set<String> = emptySet(),
+  recoveryRoots: Set<String> = emptySet(),
+  canLockFolder: (String) -> Boolean = { false },
+  onLockFolder: (String) -> Unit = {},
+  onRemoveFolderLock: (String) -> Unit = {},
+  onLockNow: (String) -> Unit = {},
+  onToggleEncryption: (String) -> Unit = {},
+  onEnterRecoveryCode: (String) -> Unit = {},
+  folderMenuPlugins: List<dev.penlab.app.plugins.PluginRegistry.Entry<dev.penlab.plugin.PageAction>> = emptyList(),
+  onRunFolderPlugin: (folder: String, entry: dev.penlab.app.plugins.PluginRegistry.Entry<dev.penlab.plugin.PageAction>) -> Unit = { _, _ -> },
 ) {
-  val recent = remember(notebooks, current) { continueNotebooks(notebooks, current) }
+  val continueEligible = remember(notebooks, guardedRoots) {
+    if (guardedRoots.isEmpty()) notebooks
+    else notebooks.filter { nb -> guardedRoots.none { r -> nb.folder == r || nb.folder.startsWith("$r/") } }
+  }
+  val recent = remember(continueEligible, current) { continueNotebooks(continueEligible, current) }
   // The loose notebooks below skip what Continue already shows (a notebook is listed once).
   val loose = remember(here, recent) { withoutContinue(here, recent) }
   // A term folder opens up into its courses (see courseFolders).
@@ -880,19 +1019,43 @@ private fun LibraryGrid(
     // the folder name (or Open) opens the folder. Inside a folder, its folders are cards.
     if (current.isEmpty()) {
       items(shelves, key = { "shelf:$it" }, span = { GridItemSpan(maxLineSpan) }, contentType = { "shelf" }) { folder ->
-        val inside = sortNotebooks(notebooks.filter { it.folder == folder || it.folder.startsWith("$folder/") }, sort)
+        val needsRec = folder in recoveryRoots
+        val isLocked = folder in lockedRoots || needsRec
+        val isUnlocked = folder in unlockedRoots && !needsRec
+        val isEncrypted = folder in encryptedRoots || needsRec
+        val lockState = when {
+          needsRec -> FolderLockMenuState.NEEDS_RECOVERY
+          isLocked -> FolderLockMenuState.LOCKED
+          isUnlocked -> FolderLockMenuState.UNLOCKED
+          canLockFolder(folder) -> FolderLockMenuState.CAN_LOCK
+          else -> FolderLockMenuState.NONE
+        }
+        val inside = if (isLocked) emptyList() else sortNotebooks(notebooks.filter { it.folder == folder || it.folder.startsWith("$folder/") }, sort)
         val onShelf = withoutContinue(inside, recent)
         CourseShelf(
           name = folder.substringAfterLast("/"),
           parent = folder.substringBeforeLast("/", "").replace("/", " › "),
           count = inside.size,
           color = folderColor(folder, folderColors),
-          onOpenFolder = { onFolderChange(folder) },
+          onOpenFolder = { if (needsRec) onEnterRecoveryCode(folder) else onFolderChange(folder) },
           onRename = { onRenameFolder(folder) },
           onMove = { onMoveFolder(folder) },
           onColor = { onColorFolder(folder) },
           onDelete = { onDeleteFolder(folder) },
           allUnderContinue = onShelf.isEmpty() && inside.isNotEmpty(),
+          locked = isLocked,
+          unlockedGuard = isUnlocked,
+          encrypted = isEncrypted,
+          needsRecovery = needsRec,
+          lockState = lockState,
+          onLockFolder = { onLockFolder(folder) },
+          onRemoveLock = { onRemoveFolderLock(folder) },
+          onLockNow = { onLockNow(folder) },
+          onToggleEncryption = { onToggleEncryption(folder) },
+          onEnterRecoveryCode = { onEnterRecoveryCode(folder) },
+          folderPlugins = if (needsRec) emptyList() else folderMenuPlugins.map { e ->
+            FolderPluginAction(e.capability.label, (e.capability as? dev.penlab.app.plugins.external.HasExternalIcon)?.externalIcon) { onRunFolderPlugin(folder, e) }
+          },
         ) {
           for (notebook in onShelf.take(SHELF_LIMIT)) {
             NotebookCard(
@@ -907,15 +1070,39 @@ private fun LibraryGrid(
       }
     } else {
       items(subfolders, key = { "folder:$it" }, contentType = { "folder" }) { folder ->
+        val needsRec = folder in recoveryRoots
+        val isLocked = folder in lockedRoots || needsRec
+        val isUnlocked = folder in unlockedRoots && !needsRec
+        val isEncrypted = folder in encryptedRoots || needsRec
+        val lockState = when {
+          needsRec -> FolderLockMenuState.NEEDS_RECOVERY
+          isLocked -> FolderLockMenuState.LOCKED
+          isUnlocked -> FolderLockMenuState.UNLOCKED
+          canLockFolder(folder) -> FolderLockMenuState.CAN_LOCK
+          else -> FolderLockMenuState.NONE
+        }
         FolderCard(
           name = folder.substringAfterLast("/"),
-          count = notebooks.count { it.folder == folder || it.folder.startsWith("$folder/") },
+          count = if (isLocked) 0 else notebooks.count { it.folder == folder || it.folder.startsWith("$folder/") },
           color = folderColor(folder, folderColors),
-          onOpen = { onFolderChange(folder) },
+          onOpen = { if (needsRec) onEnterRecoveryCode(folder) else onFolderChange(folder) },
           onRename = { onRenameFolder(folder) },
           onMove = { onMoveFolder(folder) },
           onColor = { onColorFolder(folder) },
           onDelete = { onDeleteFolder(folder) },
+          locked = isLocked,
+          unlockedGuard = isUnlocked,
+          encrypted = isEncrypted,
+          needsRecovery = needsRec,
+          lockState = lockState,
+          onLockFolder = { onLockFolder(folder) },
+          onRemoveLock = { onRemoveFolderLock(folder) },
+          onLockNow = { onLockNow(folder) },
+          onToggleEncryption = { onToggleEncryption(folder) },
+          onEnterRecoveryCode = { onEnterRecoveryCode(folder) },
+          folderPlugins = if (needsRec) emptyList() else folderMenuPlugins.map { e ->
+            FolderPluginAction(e.capability.label, (e.capability as? dev.penlab.app.plugins.external.HasExternalIcon)?.externalIcon) { onRunFolderPlugin(folder, e) }
+          },
         )
       }
     }

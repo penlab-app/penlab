@@ -28,7 +28,11 @@ import kotlin.math.abs
  * renders just the visible part of the page at screen resolution ([detailFor]), drawn over the
  * whole-page picture.
  */
-class PdfBackground(file: File, private val onReady: () -> Unit) : Closeable {
+class PdfBackground(
+  private val file: File,
+  private val deleteOnClose: Boolean = false,
+  private val onReady: () -> Unit,
+) : Closeable {
   private val thread = Executors.newSingleThreadExecutor { Thread(it, "penlab-pdf").apply { priority = Thread.NORM_PRIORITY - 1 } }
   private val main = Handler(Looper.getMainLooper())
   private var descriptor: ParcelFileDescriptor? = null
@@ -345,6 +349,7 @@ class PdfBackground(file: File, private val onReady: () -> Unit) : Closeable {
       buffers[1] = null
       renderer?.close()
       descriptor?.close()
+      if (deleteOnClose) file.delete()
     }
     thread.shutdown()
     cache.evictAll()

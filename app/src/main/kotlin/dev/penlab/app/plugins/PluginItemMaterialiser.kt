@@ -34,7 +34,11 @@ object PluginItemMaterialiser {
   /** Text size of a text item (millimetres of font size). */
   private const val TEXT_SIZE_MM = 5f
 
-  fun stage(items: List<PluginItem>, imagesDir: File?): List<StagedItem> =
+  fun stage(
+    items: List<PluginItem>,
+    imagesDir: File?,
+    crypto: dev.penlab.app.security.NotebookCrypto? = null,
+  ): List<StagedItem> =
     items.mapNotNull { item ->
       if (item.typeId != PluginConvert.TYPE_IMAGE && item.typeId != TYPE_INK_IMAGE) return@mapNotNull StagedItem(item)
       val aspect = pictureAspect(item.payload)
@@ -44,7 +48,8 @@ object PluginItemMaterialiser {
       }
       imagesDir.mkdirs()
       val name = "plugin-${UUID.randomUUID()}.png"
-      File(imagesDir, name).writeBytes(item.payload)
+      val target = File(imagesDir, name)
+      if (crypto != null) crypto.writeBytes(target, "images/$name", item.payload) else target.writeBytes(item.payload)
       StagedItem(item, name, aspect)
     }
 

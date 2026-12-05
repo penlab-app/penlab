@@ -1600,7 +1600,7 @@ class MainActivity : ComponentActivity() {
         pluginBusy = false
         pendingScreen = PendingScreen(entry, screen, notebook, selection.isEmpty, staged, RectF(selection.boundsMm))
         try {
-          screenResult.launch(staged.intent)
+          screenResult.launch(allowTouchesOutside(staged.intent))
         } catch (e: Exception) {
           // The plugin app is gone or refuses to open: it counts as a crash (switched off, one message).
           pendingScreen = null
@@ -1609,6 +1609,18 @@ class MainActivity : ComponentActivity() {
         }
       }
     }
+  }
+
+  /**
+   * Lets touches outside a plugin screen's window reach the page underneath, so the page can be panned and written on
+   * beside a panel. Since Android 16, touches that miss a see-through activity of another app are dropped instead of
+   * passing to the app below, unless the app below opts in when it starts it (ActivityOptions, API 36). The activity
+   * result registry takes the options from this extra.
+   */
+  private fun allowTouchesOutside(intent: Intent): Intent {
+    if (android.os.Build.VERSION.SDK_INT < 36) return intent
+    val options = android.app.ActivityOptions.makeBasic().apply { setAllowPassThroughOnTouchOutside(true) }
+    return intent.putExtra(ActivityResultContracts.StartActivityForResult.EXTRA_ACTIVITY_OPTIONS_BUNDLE, options.toBundle())
   }
 
   /** A plugin screen finished: cancelling places nothing; an answer is read and placed like an action's result. */

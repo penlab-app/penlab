@@ -362,4 +362,14 @@ class WireTest {
     assertEquals(-1, r.media!!.recordingIndex)
     assertEquals(-1, PluginRequest.fromJson(PenLabPluginService.mediaSeekRequest("r", 5)).media!!.recordingIndex)
   }
+
+  @Test
+  fun replacesSelectionIsOptInAndSurvivesTheWire() {
+    val text = ResultItem.text("x", 0f, 0f, 10f, 5f)
+    val plain = ResultCodec.encode(PluginResult.Items(listOf(text))).json
+    assertFalse("absent unless asked for, so older PenLabs see the same JSON", plain.contains("replacesSelection"))
+    assertFalse((ResultCodec.decode(plain) as PluginResult.Items).replacesSelection)
+    val swap = ResultCodec.encode(PluginResult.Items(listOf(text), replacesSelection = true)).json
+    assertTrue((ResultCodec.decode(swap) as PluginResult.Items).replacesSelection)
+  }
 }

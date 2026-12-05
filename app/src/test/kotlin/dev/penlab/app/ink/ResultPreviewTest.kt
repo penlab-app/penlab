@@ -71,4 +71,11 @@ class ResultPreviewTest {
     assertTrue(p.removeSourceOnKeep(5))
     assertFalse(p.removeSourceOnKeep(6))
   }
+
+  @Test
+  fun marksOnASelectionAreNotAPreview() {
+    assertTrue("nothing selected: a new thing to place", ResultPreview.landsAsPreview(wasEmpty = true, replacesSelection = false))
+    assertTrue("a new version of the selection", ResultPreview.landsAsPreview(wasEmpty = false, replacesSelection = true))
+    assertFalse("marks on the selection stay put and keep the selection", ResultPreview.landsAsPreview(wasEmpty = false, replacesSelection = false))
+  }
 }

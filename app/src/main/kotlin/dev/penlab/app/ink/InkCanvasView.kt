@@ -316,9 +316,12 @@ class InkCanvasView(
    * selected in its stead. [sourceBoundsMm] is the selection's box (mm) when the action started; the
    * result is scaled to about that size.
    *
-   * The result then becomes the selection (with the usual handles) and a [ResultPreview]: it can be
-   * moved at once, and kept, discarded or swapped in for [sourceStrokes], the handwriting the action
-   * started from (see [keepResult], [discardResult]). The old selection is let go first.
+   * Most results then become the selection (with the usual handles) and a [ResultPreview]: they can be
+   * moved at once, and kept or discarded (see [keepResult], [discardResult]); the old selection is let
+   * go first. With [replacesSelection] (the plugin made a new version of the selected handwriting) the
+   * preview can also swap the result in for [sourceStrokes]. A result made from a selection that is
+   * not a new version of it (marks on a puzzle, a note) is placed without a preview and the selection
+   * stays, so the next action on it needs no new lasso ([ResultPreview.landsAsPreview]).
    */
   fun placePluginItems(
     items: List<dev.penlab.app.plugins.StagedItem>,
@@ -326,6 +329,7 @@ class InkCanvasView(
     wasEmpty: Boolean,
     sourceBoundsMm: RectF? = null,
     sourceStrokes: List<InkStroke> = emptyList(),
+    replacesSelection: Boolean = false,
   ) {
     if (items.isEmpty() && strokes.isEmpty()) return
     val k = itemMm
@@ -405,11 +409,14 @@ class InkCanvasView(
         scaledStrokes.mapNotNull { dev.penlab.app.plugins.PluginStrokes.toInk(it, k, transform.dx, transform.dy, layers.current, layers.names.size) },
       )
     if (made.isEmpty() && ink.isEmpty()) return
-    clearSelection() // also ends an earlier preview
+    val asPreview = ResultPreview.landsAsPreview(wasEmpty, replacesSelection)
+    if (asPreview) clearSelection() else endPreview() // either way an earlier preview is over
     val positionBefore = history.position
+    var swapped = emptyMap<String, String>()
     history.grouped {
       if (made.isNotEmpty()) {
         val placement = dev.penlab.app.plugins.PluginItemMaterialiser.place(this.items, made.zip(scaledItems.map { it.item.replaces }))
+        swapped = placement.swapped
         changeItems { list ->
           list.clear()
           list.addAll(placement.items)
@@ -418,11 +425,21 @@ class InkCanvasView(
       for (stroke in ink) history.add(stroke, insertIndexFor(stroke))
     }
     if (ink.isNotEmpty()) pageChanged()
+    if (!asPreview) {
+      // The selection stays; a selected item the result replaced is followed to its new version.
+      if (swapped.isNotEmpty()) {
+        for ((old, new) in swapped) if (selectedItems.remove(old)) selectedItems += new
+        updateSelectionBounds()
+        selectionView.invalidate()
+        reportSelection()
+      }
+      return
+    }
     selectedItems += made.map { it.id }
     selection += ink
     updateSelectionBounds()
     selectionView.invalidate()
-    preview = ResultPreview.begin(positionBefore, history.position, sourceStrokes)
+    preview = ResultPreview.begin(positionBefore, history.position, if (replacesSelection) sourceStrokes else emptyList())
     reportSelection()
   }
 

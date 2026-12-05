@@ -50,7 +50,7 @@ object ResultMapper {
     when (wire) {
       is WireResult.Items -> {
         val taken = HashSet<String>()
-        PluginResult.Items(wire.items.map { item(it, files, replaceable, taken) }, strokeSections(wire.strokesName, files).flatten())
+        PluginResult.Items(wire.items.map { item(it, files, replaceable, taken) }, strokeSections(wire.strokesName, files).flatten(), wire.replacesSelection)
       }
       is WireResult.Text -> PluginResult.Text(wire.text)
       is WireResult.Message -> PluginResult.Message(wire.message)

@@ -47,6 +47,15 @@ class ResultPreview<T> private constructor(
 
   companion object {
     /**
+     * Whether a result lands as a preview (selected, with keep and discard). Yes when nothing was
+     * selected (a new thing to put somewhere) and when it is a new version of the selection. No for
+     * a result made from a selection that is not a new version of it (marks on a puzzle, a note
+     * beside the work): it belongs where the plugin put it, and the selection must stay for the
+     * next action (Check, then Hint, on the same puzzle).
+     */
+    fun landsAsPreview(wasEmpty: Boolean, replacesSelection: Boolean): Boolean = wasEmpty || replacesSelection
+
+    /**
      * A preview of one undo step recorded between positions [before] and [after]. Null when the
      * placement did not make exactly one step (nothing placed, or folded into a larger group):
      * Discard could not be exact, so there is nothing to offer.

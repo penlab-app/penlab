@@ -92,11 +92,10 @@ fun ResultPreviewControls(
       keep.place(keepX, keepY)
 
       if (placed.size > 2) {
-        // Beside the tick, on its left, so it reads "Replace handwriting [switch] (tick)". This band
-        // is the one place the selection bar never goes: the bar sits above the box, or
-        // SELECTION_BAR_GAP_DP (56 dp) below it, and the switch spans 8..56 dp below the box (the
-        // 8 dp keeps the bottom-middle resize handle free). On the right of the tick when the left
-        // runs out of room.
+        // Beside the tick, on its left, so it reads "Replace handwriting [switch] (tick)"; 8 dp below
+        // the box so the bottom-middle resize handle stays free. On the right of the tick when the
+        // left runs out of room. The selection bar is hidden while a preview shows (MainActivity),
+        // so nothing else competes for this space.
         val chip = placed[2]
         val left = keepX - gap - chip.width
         val x = if (left >= minX) left else (keepX + keep.width + gap).coerceIn(minX, maxX(chip.width))

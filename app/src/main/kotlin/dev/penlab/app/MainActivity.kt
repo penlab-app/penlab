@@ -1552,7 +1552,7 @@ class MainActivity : ComponentActivity() {
           val staged = PluginItemMaterialiser.stage(outcome.items, pictures)
           main.post {
             exportMessage = null // takes "Running…" down
-            if (open === notebook) notebook.canvas.placePluginItems(staged, outcome.strokes, selectionWasEmpty, selectionBoundsMm, sourceStrokes)
+            if (open === notebook) notebook.canvas.placePluginItems(staged, outcome.strokes, selectionWasEmpty, selectionBoundsMm, sourceStrokes, outcome.replacesSelection)
           }
         }
       }
@@ -3118,7 +3118,10 @@ private fun NoteScreen(
     val selectionLeftClearancePx = with(density) { safe.getLeft(density, layoutDirection) + (railLeft + 12.dp).roundToPx() }
     val selectionRightClearancePx = with(density) { safe.getRight(density, layoutDirection) + (railRight + 12.dp).roundToPx() }
 
-    if (selectionRect != null && chrome.selectionUi) {
+    // While a plugin result waits for keep or discard, its tick and cross are the only actions on it:
+    // the selection bar comes back once it is kept (and never fights the preview's buttons for room).
+    val previewShown by remember { derivedStateOf { previewAnchors != null } }
+    if (selectionRect != null && chrome.selectionUi && !previewShown) {
       SelectionActions(
         hasClipboard = hasClipboard,
         canFillSelection = selectionRect.let { canvas.selectionHasStrokes },
@@ -3160,7 +3163,6 @@ private fun NoteScreen(
             ),
       )
     }
-    val previewShown by remember { derivedStateOf { previewAnchors != null } }
     if (previewShown && selectionRect != null && chrome.selectionUi) {
       ResultPreviewControls(
         anchors = { previewAnchors },

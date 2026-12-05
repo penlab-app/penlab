@@ -430,11 +430,12 @@ private fun FolderMenuItems(
 ) {
   if (onOpen != null) PenLabMenuItem("Open folder", { onDismiss(); onOpen() }, icon = PenLabIcons.Folder, iconWell = true)
   for (plugin in folderPlugins) {
-    PenLabMenuItem(
+    // The plugin's own icon when it declares one (the generic plugin icon otherwise), as in the wheel's More panel.
+    PluginMenuRow(
       label = plugin.label,
       onClick = { onDismiss(); plugin.onClick() },
-      icon = PenLabIcons.Plugin,
-      iconWell = true,
+      fallbackIcon = PenLabIcons.Plugin,
+      iconBitmap = plugin.icon,
     )
   }
   when (lockState) {

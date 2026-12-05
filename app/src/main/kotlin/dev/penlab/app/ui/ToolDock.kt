@@ -1108,7 +1108,8 @@ private fun Wheel(
             }
             awaitEachGesture {
               val down = awaitFirstDown(requireUnconsumed = false)
-              val slop = viewConfiguration.touchSlop
+              // A press drifts: only a real drag spins the ring, so a press on a cell still selects it (see WheelGesture).
+              val slop = WheelGesture.spinStartPx(viewConfiguration.touchSlop, density.density)
               // The ring under the finger is the one that turns: outside the gap between the two rings.
               val centre = size.width / 2f
               val outerRing = (down.position - Offset(centre, centre)).getDistance() > WheelGeometry.ringSplitRadius(dock.wheelColorRing, dock.wheelRing)

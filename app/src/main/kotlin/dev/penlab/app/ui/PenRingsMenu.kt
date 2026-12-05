@@ -249,7 +249,8 @@ internal fun PenRingsMenu(
           val down = awaitFirstDown(requireUnconsumed = false)
           if (down.isConsumed) return@awaitEachGesture // a palm the toolbar already ignored
           val g = geoNow
-          val slop = viewConfiguration.touchSlop
+          // A press drifts: only a real drag spins a ring, so a press on an item still chooses it (see WheelGesture).
+          val slop = WheelGesture.spinStartPx(viewConfiguration.touchSlop, density.density)
           val centre = Offset(size.width / 2f, size.height / 2f)
           fun uv(p: Offset): Offset = Offset(if (onLeft) p.x - centre.x else centre.x - p.x, if (onTop) p.y - centre.y else centre.y - p.y)
           val local = uv(down.position)

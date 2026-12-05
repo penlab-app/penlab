@@ -22,6 +22,25 @@ internal object WheelGesture {
    */
   const val DWELL_MS = 400L
 
+  // ---- Press or spin ----
+  //
+  // A finger on a ring cell can do two things: press it (select it) or drag along the ring (spin
+  // it). A press is never perfectly still: Android's touch slop is 8 dp, and a thumb pressing firmly
+  // drifts further than that. A ring that started spinning at the slop took the drift for a spin,
+  // consumed the touch (so the cell's click never came) and settled back where it was: the press
+  // seemed to do nothing, and only a slide from the hub picked a tool.
+
+  /**
+   * How far (dp) a finger may drift from where it touched a ring and still be pressing, not
+   * spinning. Twice Android's touch slop: a firm press stays inside it, a deliberate spin leaves
+   * it in a few millimetres. An estimate from the sizes (a cell is 50 dp), to be tuned on the
+   * tablet. In dp so the same hand gives the same result on any screen density.
+   */
+  const val PRESS_DRIFT_DP = 16f
+
+  /** The distance (px) a finger must travel on a ring before it is spinning it: [PRESS_DRIFT_DP], or the system's touch slop if that is larger. */
+  fun spinStartPx(touchSlopPx: Float, density: Float): Float = maxOf(touchSlopPx, PRESS_DRIFT_DP * density)
+
   // ---- Flick or swipe ----
   //
   // Two ways of reaching a cell from the hub. A SWIPE is deliberate: the finger travels at a normal

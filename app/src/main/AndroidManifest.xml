@@ -43,11 +43,6 @@
             android:windowSoftInputMode="adjustResize"
             android:launchMode="singleTask"
             android:exported="true">
-            <intent-filter>
-                <action android:name="android.intent.action.MAIN" />
-                <category android:name="android.intent.category.LAUNCHER" />
-            </intent-filter>
-
             <!-- "Open with" a PDF from Files, Drive and others. -->
             <intent-filter>
                 <action android:name="android.intent.action.VIEW" />
@@ -64,6 +59,61 @@
                 <data android:mimeType="application/pdf" />
             </intent-filter>
         </activity>
+
+        <!--
+          The launcher icon follows the app's look (Settings > Appearance): one launcher entry per accent and light/dark,
+          all opening MainActivity, only one enabled at a time. LauncherIcon.kt switches them when the app goes to the
+          background. Blueprint dark is the default. Disabling an entry removes a home-screen shortcut that points at it
+          on some launchers, so the switch happens only when the look really changed.
+        -->
+        <activity-alias
+            android:name=".LauncherBlueprintDark"
+            android:targetActivity=".MainActivity"
+            android:icon="@mipmap/ic_launcher_blueprint_dark"
+            android:roundIcon="@mipmap/ic_launcher_blueprint_dark"
+            android:enabled="true"
+            android:exported="true">
+            <intent-filter>
+                <action android:name="android.intent.action.MAIN" />
+                <category android:name="android.intent.category.LAUNCHER" />
+            </intent-filter>
+        </activity-alias>
+        <activity-alias
+            android:name=".LauncherBlueprintLight"
+            android:targetActivity=".MainActivity"
+            android:icon="@mipmap/ic_launcher_blueprint_light"
+            android:roundIcon="@mipmap/ic_launcher_blueprint_light"
+            android:enabled="false"
+            android:exported="true">
+            <intent-filter>
+                <action android:name="android.intent.action.MAIN" />
+                <category android:name="android.intent.category.LAUNCHER" />
+            </intent-filter>
+        </activity-alias>
+        <activity-alias
+            android:name=".LauncherCopperDark"
+            android:targetActivity=".MainActivity"
+            android:icon="@mipmap/ic_launcher_copper_dark"
+            android:roundIcon="@mipmap/ic_launcher_copper_dark"
+            android:enabled="false"
+            android:exported="true">
+            <intent-filter>
+                <action android:name="android.intent.action.MAIN" />
+                <category android:name="android.intent.category.LAUNCHER" />
+            </intent-filter>
+        </activity-alias>
+        <activity-alias
+            android:name=".LauncherCopperLight"
+            android:targetActivity=".MainActivity"
+            android:icon="@mipmap/ic_launcher_copper_light"
+            android:roundIcon="@mipmap/ic_launcher_copper_light"
+            android:enabled="false"
+            android:exported="true">
+            <intent-filter>
+                <action android:name="android.intent.action.MAIN" />
+                <category android:name="android.intent.category.LAUNCHER" />
+            </intent-filter>
+        </activity-alias>
 
         <!--
           Media plugins (docs/plugin-bridge.md, "Media"): the bound service a recording plugin app reports to (start, pause,

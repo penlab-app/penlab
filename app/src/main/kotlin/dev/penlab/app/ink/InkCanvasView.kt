@@ -41,6 +41,8 @@ import java.util.WeakHashMap
 import kotlin.math.abs
 import kotlin.math.atan2
 import kotlin.math.hypot
+import kotlin.math.max
+import kotlin.math.min
 
 /**
  * True if the press that started at [downTime] is the very press that closed a panel, the wheel or
@@ -3206,6 +3208,7 @@ class InkCanvasView(
   private inner class FinishedStrokesView(context: Context) : View(context) {
     private val visiblePage = RectF()
     private val pageRect = RectF()
+    private val detailRect = RectF()
     private val ruled = RectF()
     private val paperPaint = Paint().apply { color = InkColors.pageOnScreen(darkPage) }
     private val whitePaint = Paint().apply { color = android.graphics.Color.WHITE }
@@ -3236,6 +3239,26 @@ class InkCanvasView(
     }
 
     /**
+     * Keeps the sharp zoomed-in layer of a PDF page up to date. Only one page gets it: the one
+     * with the most of the view, so two pages in view do not take turns replacing each other.
+     * Does no work if the view is unchanged ([PdfBackground.updateDetail] checks first).
+     */
+    private fun updatePdfDetail(layout: PageLayout, first: Int, last: Int, zoom: Float) {
+      val pdf = pdf ?: return
+      var bestPdfPage = -1
+      var bestArea = 0f
+      for (page in first..last) {
+        layout.rect(page, pageRect)
+        val pdfPage = layout.backgroundOf(page)
+        if (pdfPage < 0) continue
+        val w = min(pageRect.right, visiblePage.right) - max(pageRect.left, visiblePage.left)
+        val h = min(pageRect.bottom, visiblePage.bottom) - max(pageRect.top, visiblePage.top)
+        if (w > 0f && h > 0f && w * h > bestArea) { bestArea = w * h; bestPdfPage = pdfPage; detailRect.set(pageRect) }
+      }
+      pdf.updateDetail(bestPdfPage, (layout.pageWidth * zoom).toInt(), detailRect, visiblePage, zoom, width, height)
+    }
+
+    /**
      * Each page that shows: paper, its ruling (measured from that page's own top edge, so every
      * page is ruled the same), and a thin edge. Below the last page, while pulled: the outline of
      * the next page and what letting go will do. Called in page units.
@@ -3245,6 +3268,7 @@ class InkCanvasView(
       edgePaint.strokeWidth = 1f / zoom
       val first = layout.pageAt(visiblePage.top)
       val last = layout.pageAt(visiblePage.bottom)
+      if (pdf != null && SystemClock.uptimeMillis() - lastPanZoomTime >= PAN_ZOOM_SETTLE_MS) updatePdfDetail(layout, first, last, zoom)
       for (page in first..last) {
         layout.rect(page, pageRect)
         if (!RectF.intersects(pageRect, visiblePage)) continue
@@ -3255,6 +3279,15 @@ class InkCanvasView(
           val wanted = (layout.pageWidth * zoom).toInt()
           val stillNow = SystemClock.uptimeMillis() - lastPanZoomTime >= PAN_ZOOM_SETTLE_MS
           pdf?.bitmapFor(pdfPage, wanted, mayRender = stillNow)?.let { canvas.drawBitmap(it, null, pageRect, bitmapPaint) }
+          // Zoomed in past what the whole-page picture gives: the sharp visible part goes on top.
+          // While panning it stays where it was made (still correct, just partial).
+          pdf?.detailFor(pdfPage)?.let {
+            detailRect.set(
+              pageRect.left + it.plan.regionLeft, pageRect.top + it.plan.regionTop,
+              pageRect.left + it.plan.regionRight, pageRect.top + it.plan.regionBottom,
+            )
+            canvas.drawBitmap(it.bitmap, it.src, detailRect, bitmapPaint)
+          }
           if (!stillNow) postInvalidateDelayed(PAN_ZOOM_SETTLE_MS) // ask for a sharper picture once still
         } else {
           canvas.drawRect(pageRect, paperPaint)

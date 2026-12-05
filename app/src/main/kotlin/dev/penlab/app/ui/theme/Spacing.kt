@@ -35,11 +35,18 @@ object PenLabLayout {
   /** Library page gutter (header, trail, grid, shelves). */
   val libraryGutter = PenLabSpacing.xl
 
-  /** Width at or below which the library header wraps onto two lines (portrait). */
-  val headerNarrowBreakpoint = 1000.dp
+  /**
+   * From this width the library shows its courses sidebar and the header runs in one line; narrower
+   * (portrait) the header wraps and the sidebar is left out.
+   */
+  val sidebarMinWidth = 900.dp
+  val sidebarWidth = 264.dp
 
-  /** Library search pill width. */
-  val searchWidth = 320.dp
+  /**
+   * The library search pill when the sidebar is showing: it starts at the gutter and ends where the
+   * sidebar's rows end (the sidebar leaves an 8 dp gap before the notebooks), so its edges line up with them.
+   */
+  val searchWidthOverSidebar = sidebarWidth - libraryGutter - PenLabSpacing.sm
 
   /** Notebook / folder card widths: grid minimum, Continue strip, course shelf. */
   val cardMinWidth = 160.dp

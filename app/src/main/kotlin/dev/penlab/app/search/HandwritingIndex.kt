@@ -235,14 +235,14 @@ class HandwritingIndex(private val file: File) {
 
     /** Lines in [list] that contain [query] (letters and digits only, any case), in page order. */
     fun matches(list: List<Line>, query: String): List<Hit> {
-      val wanted = normalise(query)
+      val wanted = SearchText.normalize(query)
       if (wanted.isEmpty()) return emptyList()
       val words = query.trim()
       return list.mapNotNull { line ->
         val direct = line.text.indexOf(words, ignoreCase = true)
         when {
           direct >= 0 -> Hit(line, direct until direct + words.length)
-          line.guesses.any { normalise(it).contains(wanted) } -> Hit(line, null)
+          line.guesses.any { SearchText.normalize(it).contains(wanted) } -> Hit(line, null)
           else -> null
         }
       }.sortedWith(compareBy({ it.line.page }, { it.line.rect.top }, { it.line.rect.left }))
@@ -298,9 +298,6 @@ class HandwritingIndex(private val file: File) {
         Process.setThreadPriority(Process.THREAD_PRIORITY_BACKGROUND)
         task.run()
       }, name)
-
-    /** Lower case, letters and digits only: "Shear-force" finds "shear force". */
-    fun normalise(text: String): String = text.lowercase().filter { it.isLetterOrDigit() }
 
     /** Which page a height is on, fixed now (the layout itself changes on the main thread). */
     fun pageFinder(layout: PageLayout?): (Float) -> Int {

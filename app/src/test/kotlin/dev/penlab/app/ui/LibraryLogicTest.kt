@@ -126,34 +126,6 @@ class LibraryLogicTest {
     assertEquals(all, withoutContinue(all, emptyList()))
   }
 
-  // ---- title search
-  @Test
-  fun titleMatchesIgnoreCasePunctuationAndSpaces() {
-    val list = listOf(nb("a", 1, title = "Diff. Eq midterm"), nb("b", 2, title = "Circuits"))
-    assertEquals(listOf("a"), titleMatches("diffeq", list).map { it.id })
-    assertEquals(listOf("b"), titleMatches("  CIRC ", list).map { it.id })
-    assertTrue(titleMatches("", list).isEmpty())
-    assertTrue(titleMatches("???", list).isEmpty())
-  }
-
-  @Test
-  fun titlesStartingWithTheQueryComeFirstThenNewest() {
-    val list = listOf(
-      nb("old-start", 1, title = "Calculus 1"),
-      nb("new-inside", 9, title = "Notes on calculus"),
-      nb("new-start", 5, title = "Calculus 2"),
-    )
-    assertEquals(listOf("new-start", "old-start", "new-inside"), titleMatches("calc", list).map { it.id })
-  }
-
-  @Test
-  fun searchSummaryCountsTitlesAndLines() {
-    assertEquals("No matches for “x”", searchSummary("x", 0, 0, 0))
-    assertEquals("1 notebook title", searchSummary("x", 1, 0, 0))
-    assertEquals("2 notebook titles · 1 line of handwriting in 1 notebook", searchSummary("x", 2, 1, 1))
-    assertEquals("3 lines of handwriting in 2 notebooks", searchSummary("x", 0, 3, 2))
-  }
-
   // ---- dates and counts
   private val cairo = ZoneId.of("Africa/Cairo")
   private fun ms(y: Int, m: Int, d: Int, h: Int, min: Int) = ZonedDateTime.of(y, m, d, h, min, 0, 0, cairo).toInstant().toEpochMilli()
@@ -317,12 +289,5 @@ class LibraryLogicTest {
     assertTrue(coverFillsBoxWidth(297f / 210f))
     assertTrue(coverFillsBoxWidth(COVER_BOX_ASPECT))
     assertFalse(coverFillsBoxWidth(0.5f))
-  }
-
-  @Test
-  fun titlesHeadingOnlyWhenTwoSectionsHaveResults() {
-    assertFalse(showTitlesHeading(titleHits = 1, handwritingLines = 0))
-    assertFalse(showTitlesHeading(titleHits = 0, handwritingLines = 3))
-    assertTrue(showTitlesHeading(titleHits = 2, handwritingLines = 3))
   }
 }

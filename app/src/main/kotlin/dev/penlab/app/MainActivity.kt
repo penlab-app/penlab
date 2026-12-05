@@ -166,6 +166,7 @@ import dev.penlab.app.ui.CloseIcon
 import dev.penlab.app.ui.PenToolsIcon
 import dev.penlab.app.ui.PresentIcon
 import dev.penlab.app.search.LibrarySearch
+import dev.penlab.app.search.SearchGroups
 import androidx.core.view.doOnLayout
 import android.graphics.RectF
 import dev.penlab.app.notes.RequestList
@@ -367,21 +368,16 @@ class MainActivity : ComponentActivity() {
   private lateinit var toolbarConfig: ToolbarConfig
   private lateinit var toolDock: ToolDock
 
-  // Library-wide handwriting search: the words, the matches, and how far catching up has got.
+  // Library-wide search (titles, folders, typed text, handwriting): the words, the matches, and how far catching up has got.
   private val librarySearch by lazy { LibrarySearch(notebooks, resources.displayMetrics.xdpi / 25.4f) }
   private var libraryQuery by mutableStateOf("")
-  private var libraryResults by mutableStateOf<List<LibrarySearch.Result>>(emptyList())
+  private var libraryResults by mutableStateOf(SearchGroups.NONE)
   private var libraryResultsQuery by mutableStateOf("")
   private var libraryReading by mutableStateOf<Pair<Int, Int>?>(null)
 
   private fun searchLibrary() {
     val q = libraryQuery
-    if (q.isBlank()) {
-      libraryResultsQuery = q
-      libraryResults = emptyList()
-      return
-    }
-    librarySearch.search(q, library) { results ->
+    librarySearch.search(q, library, folders) { results ->
       if (libraryQuery == q) {
         libraryResultsQuery = q
         libraryResults = results
@@ -758,9 +754,13 @@ class MainActivity : ComponentActivity() {
               libraryQuery = it
               searchLibrary()
             },
-            searchResults = if (libraryResultsQuery == libraryQuery) libraryResults else emptyList(),
+            searchResults = libraryResults,
+            searchSettled = libraryResultsQuery == libraryQuery,
             searchReading = libraryReading,
-            onOpenResult = { result -> openNotebook(result.notebook, jumpTo = result.hit.line.rect) },
+            onOpenNote = { match ->
+              val spot = match.line.spot
+              openNotebook(match.notebook, jumpTo = RectF(spot.left, spot.top, spot.right, spot.bottom))
+            },
             notebooks = library,
             folders = folders,
             current = libraryFolder,

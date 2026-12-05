@@ -7,6 +7,7 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.RowScope
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
@@ -15,6 +16,7 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.LazyListScope
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -25,6 +27,7 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.OutlinedTextFieldDefaults
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -46,7 +49,9 @@ import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.SpanStyle
 import androidx.compose.ui.text.buildAnnotatedString
 import androidx.compose.ui.text.font.FontWeight
@@ -54,7 +59,14 @@ import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.text.withStyle
 import androidx.compose.ui.unit.dp
+import dev.penlab.app.notes.NotebookInfo
+import dev.penlab.app.notes.NotebookKind
+import dev.penlab.app.search.FolderMatch
 import dev.penlab.app.search.HandwritingIndex
+import dev.penlab.app.search.NoteMatch
+import dev.penlab.app.search.SearchGroups
+import dev.penlab.app.search.SearchResults
+import dev.penlab.app.search.SearchTarget
 import dev.penlab.app.ui.components.PenLabIconButton
 import dev.penlab.app.ui.components.PenLabPopoverSurface
 import dev.penlab.app.ui.theme.LocalPenLabColors
@@ -220,15 +232,6 @@ private fun StepperIconButton(icon: ImageVector, label: String, enabled: Boolean
   }
 }
 
-/** The line above the results: what was found, in titles and lines of handwriting. */
-internal fun searchSummary(query: String, titles: Int, lines: Int, notebooksWithLines: Int): String {
-  val parts = buildList {
-    if (titles > 0) add(if (titles == 1) "1 notebook title" else "$titles notebook titles")
-    if (lines > 0) add((if (lines == 1) "1 line" else "$lines lines") + " of handwriting in $notebooksWithLines notebook" + if (notebooksWithLines == 1) "" else "s")
-  }
-  return if (parts.isEmpty()) "No matches for “$query”" else parts.joinToString(" · ")
-}
-
 private fun statusText(status: HandwritingIndex.Status): String? = when (status) {
   HandwritingIndex.Status.Ready -> null
   HandwritingIndex.Status.Downloading -> "Downloading the handwriting reader (once, about 20 MB)…"
@@ -237,20 +240,24 @@ private fun statusText(status: HandwritingIndex.Status): String? = when (status)
 }
 
 /** The line's text with the matched words in bold (a match found only in a lesser guess shows plain). */
-private fun highlighted(hit: HandwritingIndex.Hit) = buildAnnotatedString {
+private fun highlighted(hit: HandwritingIndex.Hit): AnnotatedString {
   val text = hit.line.text.ifEmpty { "(unreadable line)" }
-  val match = hit.match
-  if (match == null || match.last >= text.length) {
+  return highlighted(text, hit.match?.takeIf { it.last < text.length })
+}
+
+/** [text] with [range] in bold; plain when there is no range. */
+private fun highlighted(text: String, range: IntRange?): AnnotatedString = buildAnnotatedString {
+  if (range == null) {
     append(text)
     return@buildAnnotatedString
   }
-  append(text.substring(0, match.first))
-  withStyle(SpanStyle(fontWeight = FontWeight.Bold, color = PenLabColors.searchMatch)) { append(text.substring(match.first, match.last + 1)) }
-  append(text.substring(match.last + 1))
+  append(text.substring(0, range.first))
+  withStyle(SpanStyle(fontWeight = FontWeight.Bold, color = PenLabColors.searchMatch)) { append(text.substring(range.first, range.last + 1)) }
+  append(text.substring(range.last + 1))
 }
 
 /**
- * The library's search box: a 48dp pill that searches every notebook as you type. While the
+ * The library's search box: a 48dp pill that searches titles, folders and notes as you type. While the
  * handwriting of older notebooks is still being read ([reading] = notebooks read to notebooks
  * to read) a small spinner and the count sit at the end, so the user knows more matches may come.
  */
@@ -261,6 +268,8 @@ fun PenLabSearchField(
   onQueryChange: (String) -> Unit,
   modifier: Modifier = Modifier,
   reading: Pair<Int, Int>? = null,
+  /** The keyboard's Search / Enter key: the caller opens the first result. */
+  onSubmit: () -> Unit = {},
 ) {
   // Only a touch may focus this field. When a notebook closes and the library comes back, Android
   // hands focus to the first focusable thing on the screen, which is this field: the cursor
@@ -290,6 +299,7 @@ fun PenLabSearchField(
     textStyle = MaterialTheme.typography.bodyMedium.copy(color = MaterialTheme.colorScheme.onSurface),
     cursorBrush = androidx.compose.ui.graphics.SolidColor(MaterialTheme.colorScheme.primary),
     keyboardOptions = KeyboardOptions(imeAction = ImeAction.Search),
+    keyboardActions = KeyboardActions(onSearch = { onSubmit() }),
     modifier = modifier
       .pointerInput(Unit) {
         awaitPointerEventScope {
@@ -325,7 +335,7 @@ fun PenLabSearchField(
           modifier = Modifier.padding(end = PenLabSpacing.sm).size(PenLabLayout.iconMedium),
         )
         androidx.compose.foundation.layout.Box(Modifier.weight(1f)) {
-          if (query.isEmpty()) Text("Search handwriting", color = MaterialTheme.colorScheme.onSurfaceVariant, style = MaterialTheme.typography.bodyMedium, maxLines = 1)
+          if (query.isEmpty()) Text("Search notebooks, folders and notes", color = MaterialTheme.colorScheme.onSurfaceVariant, style = MaterialTheme.typography.bodyMedium, maxLines = 1, overflow = TextOverflow.Ellipsis)
           field()
         }
         if (reading != null) {
@@ -359,91 +369,137 @@ fun PenLabSearchField(
   )
 }
 
+/** The three groups of library search results, in the order they are shown. */
+private enum class ResultGroup(val heading: String) {
+  NOTEBOOKS("Notebooks"),
+  FOLDERS("Folders"),
+  NOTES("In your notes"),
+}
+
 /**
- * Matches from every notebook: first the notebooks whose title matches ([titleHits], tap to open
- * the notebook), then the lines of handwriting, grouped under the notebook's name (tap one to
- * open it there).
+ * What the search found, in three groups: notebooks (a title matched), folders (a folder's name
+ * matched) and notes (typed text or handwriting, with the notebook, the page and the words). A
+ * group shows its first few and a "Show all (N)" row; a tap on a row calls [onOpen].
+ * [settled] is false while a newer search is still being made: the old results stay on screen
+ * until then, so a pause in typing never flashes "No matches".
  */
 @Composable
 fun LibrarySearchResults(
   query: String,
-  titleHits: List<dev.penlab.app.notes.NotebookInfo>,
-  results: List<dev.penlab.app.search.LibrarySearch.Result>,
+  groups: SearchGroups,
+  settled: Boolean,
   reading: Pair<Int, Int>?,
-  onOpen: (dev.penlab.app.search.LibrarySearch.Result) -> Unit,
-  onOpenNotebook: (dev.penlab.app.notes.NotebookInfo) -> Unit,
+  onOpen: (SearchTarget) -> Unit,
 ) {
-  val uniqueTitles = remember(titleHits) { titleHits.distinctBy { it.id } }
-  val groups = remember(results) { results.groupBy { it.notebook.id }.values.toList() }
+  var expanded by remember(query) { mutableStateOf(emptySet<ResultGroup>()) }
+  fun isExpanded(group: ResultGroup) = group in expanded
   LazyColumn(
     modifier = Modifier.fillMaxWidth().imePadding().padding(horizontal = PenLabLayout.libraryGutter),
     contentPadding = PaddingValues(bottom = PenLabSpacing.xxl),
   ) {
-    item {
-      val count = searchSummary(query, uniqueTitles.size, results.size, groups.size)
-      Column(Modifier.padding(vertical = PenLabSpacing.sm)) {
-        Text(count, color = PenLabColors.icon, style = MaterialTheme.typography.titleSmall)
-        if (reading != null) {
-          Text(
-            "Still reading handwriting: notebook ${reading.first + 1} of ${reading.second}. More matches may appear.",
-            color = PenLabColors.iconDisabled,
-            style = MaterialTheme.typography.bodySmall,
-          )
-        }
-      }
-    }
-    if (uniqueTitles.isNotEmpty()) {
-      if (showTitlesHeading(uniqueTitles.size, results.size)) {
-        item(key = "titles-heading") {
-          Text(
-            "Notebook titles",
-            color = PenLabColors.iconDisabled,
-            style = MaterialTheme.typography.labelLarge,
-            modifier = Modifier.padding(top = PenLabSpacing.md, bottom = PenLabSpacing.xs),
-          )
-        }
-      }
-      items(uniqueTitles, key = { "title-" + it.id }) { notebook ->
-        Row(
-          Modifier.fillMaxWidth().heightIn(min = PenLabSpacing.touchTarget).clip(PenLabShapes.small).clickable(role = Role.Button) { onOpenNotebook(notebook) }
-            .padding(horizontal = PenLabSpacing.sm, vertical = PenLabSpacing.sm),
-          verticalAlignment = Alignment.CenterVertically,
-        ) {
-          Icon(PenLabIcons.Paper, contentDescription = null, tint = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.padding(end = PenLabSpacing.md).size(PenLabLayout.iconMedium))
-          Text(notebook.title, color = MaterialTheme.colorScheme.onSurface, style = MaterialTheme.typography.bodyMedium, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f, fill = false))
-          if (notebook.folder.isNotEmpty()) {
+    if ((groups.isEmpty && settled) || reading != null) {
+      item(key = "status") {
+        Column(Modifier.padding(vertical = PenLabSpacing.sm)) {
+          if (groups.isEmpty && settled) Text("No matches for “$query”", color = PenLabColors.icon, style = MaterialTheme.typography.titleSmall)
+          if (reading != null) {
             Text(
-              notebook.folder.replace("/", " › "),
-              color = MaterialTheme.colorScheme.onSurfaceVariant,
-              style = MaterialTheme.typography.labelMedium,
-              maxLines = 1,
-              overflow = TextOverflow.Ellipsis,
-              modifier = Modifier.padding(start = PenLabSpacing.md),
+              "Still reading handwriting: notebook ${reading.first + 1} of ${reading.second}. More matches may appear.",
+              color = PenLabColors.iconDisabled,
+              style = MaterialTheme.typography.bodySmall,
             )
           }
         }
       }
     }
-    for (group in groups) {
-      val notebook = group.first().notebook
-      item(key = "nb-" + notebook.id) {
-        Text(
-          (if (notebook.folder.isNotEmpty()) notebook.folder.replace("/", " › ") + " › " else "") + notebook.title,
-          color = PenLabColors.iconDisabled,
-          style = MaterialTheme.typography.labelLarge,
-          modifier = Modifier.padding(top = PenLabSpacing.lg, bottom = PenLabSpacing.xs),
-        )
+    resultGroup(ResultGroup.NOTEBOOKS, groups.notebooks, isExpanded(ResultGroup.NOTEBOOKS), { expanded = expanded + ResultGroup.NOTEBOOKS }) { notebook ->
+      NotebookResultRow(notebook) { onOpen(SearchTarget.Notebook(notebook)) }
+    }
+    resultGroup(ResultGroup.FOLDERS, groups.folders, isExpanded(ResultGroup.FOLDERS), { expanded = expanded + ResultGroup.FOLDERS }) { folder ->
+      FolderResultRow(folder) { onOpen(SearchTarget.Folder(folder.path)) }
+    }
+    resultGroup(ResultGroup.NOTES, groups.notes, isExpanded(ResultGroup.NOTES), { expanded = expanded + ResultGroup.NOTES }) { match ->
+      NoteResultRow(match) { onOpen(SearchTarget.Note(match)) }
+    }
+  }
+}
+
+/** One group: a small heading with its count, the rows (the first few unless [expanded]) and "Show all (N)". */
+private fun <T> LazyListScope.resultGroup(
+  group: ResultGroup,
+  all: List<T>,
+  expanded: Boolean,
+  onShowAll: () -> Unit,
+  row: @Composable (T) -> Unit,
+) {
+  if (all.isEmpty()) return
+  item(key = "${group.name}-heading") {
+    Row(
+      Modifier.fillMaxWidth().padding(top = PenLabSpacing.lg, bottom = PenLabSpacing.xs).semantics(mergeDescendants = true) { heading() },
+      verticalAlignment = Alignment.CenterVertically,
+    ) {
+      Text(group.heading, color = PenLabColors.iconDisabled, style = MaterialTheme.typography.labelLarge, modifier = Modifier.weight(1f))
+      Text("${all.size}", color = PenLabColors.iconDisabled, style = PenLabTextStyles.tabularLabel)
+    }
+  }
+  val shown = SearchGroups.visible(all, expanded)
+  items(shown.size, key = { "${group.name}-$it" }) { row(shown[it]) }
+  if (shown.size < all.size) {
+    item(key = "${group.name}-all") {
+      TextButton(onClick = onShowAll, modifier = Modifier.heightIn(min = PenLabSpacing.touchTarget)) {
+        Text("Show all (${all.size})", color = MaterialTheme.colorScheme.primary, style = MaterialTheme.typography.labelLarge)
       }
-      itemsIndexed(group, key = { i, r -> notebook.id + "/" + i + "/" + r.hit.line.signature }) { _, result ->
-        val paged = result.notebook.kind == dev.penlab.app.notes.NotebookKind.A4
-        Row(
-          Modifier.fillMaxWidth().clip(RoundedCornerShape(10.dp)).clickable { onOpen(result) }.heightIn(min = PenLabSpacing.touchTarget).padding(horizontal = PenLabSpacing.sm, vertical = 10.dp),
-          verticalAlignment = Alignment.CenterVertically,
-        ) {
-          Text(if (paged) "p. ${result.hit.line.page + 1}" else "canvas", color = PenLabColors.iconDisabled, style = MaterialTheme.typography.labelMedium, modifier = Modifier.width(64.dp))
-          Text(highlighted(result.hit), color = PenLabColors.icon, style = MaterialTheme.typography.bodyMedium, maxLines = 1, overflow = TextOverflow.Ellipsis)
-        }
+    }
+  }
+}
+
+@Composable
+private fun ResultRowFrame(description: String, onClick: () -> Unit, content: @Composable RowScope.() -> Unit) {
+  Row(
+    Modifier.fillMaxWidth().heightIn(min = PenLabSpacing.touchTarget).clip(PenLabShapes.small).clickable(role = Role.Button, onClick = onClick)
+      .padding(horizontal = PenLabSpacing.sm, vertical = PenLabSpacing.sm)
+      .semantics(mergeDescendants = true) { contentDescription = description },
+    verticalAlignment = Alignment.CenterVertically,
+    content = content,
+  )
+}
+
+@Composable
+private fun NotebookResultRow(notebook: NotebookInfo, onClick: () -> Unit) {
+  val scheme = MaterialTheme.colorScheme
+  ResultRowFrame("Notebook ${notebook.title}", onClick) {
+    Icon(PenLabIcons.Paper, contentDescription = null, tint = scheme.onSurfaceVariant, modifier = Modifier.padding(end = PenLabSpacing.md).size(PenLabLayout.iconMedium))
+    Text(notebook.title, color = scheme.onSurface, style = MaterialTheme.typography.bodyMedium, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f, fill = false))
+    if (notebook.folder.isNotEmpty()) {
+      Text(notebook.folder.replace("/", " › "), color = scheme.onSurfaceVariant, style = MaterialTheme.typography.labelMedium, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.padding(start = PenLabSpacing.md))
+    }
+  }
+}
+
+@Composable
+private fun FolderResultRow(folder: FolderMatch, onClick: () -> Unit) {
+  val scheme = MaterialTheme.colorScheme
+  ResultRowFrame("Folder ${folder.name}", onClick) {
+    Icon(PenLabIcons.Folder, contentDescription = null, tint = scheme.onSurfaceVariant, modifier = Modifier.padding(end = PenLabSpacing.md).size(PenLabLayout.iconMedium))
+    Text(folder.name, color = scheme.onSurface, style = MaterialTheme.typography.bodyMedium, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f, fill = false))
+    if (folder.parent.isNotEmpty()) {
+      Text(folder.parent.replace("/", " › "), color = scheme.onSurfaceVariant, style = MaterialTheme.typography.labelMedium, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.padding(start = PenLabSpacing.md))
+    }
+  }
+}
+
+/** A typed or handwritten match: "Notebook title · p. 3" over the words with the match in bold. */
+@Composable
+private fun NoteResultRow(match: NoteMatch, onClick: () -> Unit) {
+  val scheme = MaterialTheme.colorScheme
+  val where = if (match.notebook.kind == NotebookKind.A4) "p. ${match.line.page + 1}" else "canvas"
+  val (shown, range) = remember(match) { SearchResults.snippet(match.line.text.ifEmpty { "(unreadable line)" }, match.highlight) }
+  ResultRowFrame("${match.notebook.title}, $where: $shown", onClick) {
+    Column(Modifier.weight(1f)) {
+      Row {
+        Text(match.notebook.title, color = scheme.onSurface, style = MaterialTheme.typography.labelLarge, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f, fill = false))
+        Text(where, color = scheme.onSurfaceVariant, style = PenLabTextStyles.tabularMedium, maxLines = 1, modifier = Modifier.padding(start = PenLabSpacing.md))
       }
+      Text(highlighted(shown, range), color = PenLabColors.icon, style = MaterialTheme.typography.bodyMedium, maxLines = 2, overflow = TextOverflow.Ellipsis)
     }
   }
 }

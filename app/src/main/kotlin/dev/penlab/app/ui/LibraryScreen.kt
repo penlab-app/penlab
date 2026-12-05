@@ -72,6 +72,9 @@ import androidx.compose.ui.text.style.TextOverflow
 import dev.penlab.app.notes.NotebookInfo
 import dev.penlab.app.notes.NotebookKind
 import dev.penlab.app.ink.PageStyle
+import dev.penlab.app.search.NoteMatch
+import dev.penlab.app.search.SearchGroups
+import dev.penlab.app.search.SearchTarget
 import dev.penlab.app.ui.components.PenLabChoiceChip
 import dev.penlab.app.ui.components.PenLabDialog
 import dev.penlab.app.ui.components.PenLabEmptyState
@@ -99,13 +102,16 @@ fun LibraryScreen(
   onDismissStorageBanner: () -> Unit,
   /** Opens the system folder picker; every PDF in it (and its subfolders) is imported. */
   onImportFolder: () -> Unit,
-  /** Handwriting search across every notebook (see [LibrarySearchResults]). */
+  /** Search across titles, folders, typed text and handwriting (see [LibrarySearchResults]). */
   searchQuery: String,
   onSearchQuery: (String) -> Unit,
-  searchResults: List<dev.penlab.app.search.LibrarySearch.Result>,
+  searchResults: SearchGroups,
+  /** The results are for the query in the box (false while a newer search is still being made). */
+  searchSettled: Boolean,
   /** (notebooks read, notebooks to read) while catching up, else null. */
   searchReading: Pair<Int, Int>?,
-  onOpenResult: (dev.penlab.app.search.LibrarySearch.Result) -> Unit,
+  /** Opens the notebook at the page of a typed-text or handwriting match. */
+  onOpenNote: (NoteMatch) -> Unit,
   notebooks: List<NotebookInfo>,
   folders: List<String>,
   /** The folder being shown ("" = top level). Kept by the caller so it survives opening a notebook. */
@@ -162,8 +168,18 @@ fun LibraryScreen(
   val here = remember(notebooks, current, sort) { sortNotebooks(notebooks.filter { it.folder == current }, sort) }
   // Courses (a term folder opens up into its courses): the sidebar rows and the list's groups.
   val courses = remember(folders, notebooks) { courseEntries(folders, notebooks) }
-  // Notebooks whose title matches come first, above the handwriting matches.
-  val titleHits = remember(searchQuery, notebooks) { titleMatches(searchQuery, notebooks) }
+  // What a tap on a result, or Enter on the first one, does. Showing a folder also clears the search,
+  // which would otherwise keep covering the library.
+  val openTarget: (SearchTarget) -> Unit = { target ->
+    when (target) {
+      is SearchTarget.Notebook -> onOpen(target.notebook)
+      is SearchTarget.Folder -> {
+        onSearchQuery("")
+        onFolderChange(target.path)
+      }
+      is SearchTarget.Note -> onOpenNote(target.match)
+    }
+  }
 
   Box(Modifier.fillMaxSize().background(MaterialTheme.colorScheme.background)) {
     Column(Modifier.fillMaxSize().safeDrawingPadding()) {
@@ -172,6 +188,7 @@ fun LibraryScreen(
         searchQuery = searchQuery,
         onSearchQuery = onSearchQuery,
         searchReading = searchReading,
+        onSubmitSearch = { searchResults.first()?.let(openTarget) },
         onImportPdf = onImportPdf,
         importFormats = importFormats,
         onImportFolder = onImportFolder,
@@ -185,7 +202,7 @@ fun LibraryScreen(
       // Landscape tablet: the courses sit in a sidebar (one tap to any course); narrower screens keep
       // the folder trail alone, so the notebooks get the width.
       BoxWithConstraints(Modifier.fillMaxSize()) {
-      val sidebar = maxWidth >= SIDEBAR_MIN_WIDTH
+      val sidebar = maxWidth >= PenLabLayout.sidebarMinWidth
       Row(Modifier.fillMaxSize()) {
       if (sidebar) {
         LibrarySidebar(
@@ -215,7 +232,7 @@ fun LibraryScreen(
       if (storageBanner) StorageBanner(onAllowStorage, onDismissStorageBanner)
 
       if (searchQuery.isNotBlank()) {
-        LibrarySearchResults(searchQuery, titleHits, searchResults, searchReading, onOpenResult, onOpenNotebook = onOpen)
+        LibrarySearchResults(searchQuery, searchResults, searchSettled, searchReading, openTarget)
       } else if (subfolders.isEmpty() && here.isEmpty()) {
         Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
           if (current.isEmpty()) EmptyLibraryState(onNewNotebook = { creating = true }, onImportPdf = onImportPdf)
@@ -357,6 +374,7 @@ private fun LibraryHeader(
   searchQuery: String,
   onSearchQuery: (String) -> Unit,
   searchReading: Pair<Int, Int>?,
+  onSubmitSearch: () -> Unit,
   onImportPdf: () -> Unit,
   importFormats: List<String>,
   onImportFolder: () -> Unit,
@@ -366,7 +384,7 @@ private fun LibraryHeader(
   newNotebookIsPrimary: Boolean,
 ) {
   BoxWithConstraints(Modifier.fillMaxWidth()) {
-    val narrow = maxWidth < PenLabLayout.headerNarrowBreakpoint
+    val narrow = maxWidth < PenLabLayout.sidebarMinWidth
     val actions: @Composable () -> Unit = {
       val scheme = MaterialTheme.colorScheme
       ImportMenuButton(current, importFormats, onImportPdf, onImportFolder)
@@ -416,7 +434,7 @@ private fun LibraryHeader(
     val padding = Modifier.fillMaxWidth().padding(start = PenLabLayout.libraryGutter, end = PenLabLayout.libraryGutter, top = PenLabLayout.libraryGutter, bottom = PenLabSpacing.sm)
     if (narrow) {
       Column(padding) {
-        PenLabSearchField(searchQuery, onSearchQuery, Modifier.fillMaxWidth(), searchReading)
+        PenLabSearchField(searchQuery, onSearchQuery, Modifier.fillMaxWidth(), searchReading, onSubmitSearch)
         Row(Modifier.fillMaxWidth().padding(top = PenLabSpacing.md), verticalAlignment = Alignment.CenterVertically) {
           Spacer(Modifier.weight(1f))
           actions()
@@ -424,7 +442,7 @@ private fun LibraryHeader(
       }
     } else {
       Row(padding, verticalAlignment = Alignment.CenterVertically) {
-        PenLabSearchField(searchQuery, onSearchQuery, Modifier.width(PenLabLayout.searchWidth), searchReading)
+        PenLabSearchField(searchQuery, onSearchQuery, Modifier.width(PenLabLayout.searchWidthOverSidebar), searchReading, onSubmitSearch)
         Spacer(Modifier.weight(1f))
         actions()
       }
@@ -515,8 +533,6 @@ private fun FolderTrail(current: String, folderColors: Map<String, Int>, onGo: (
  * the current one. Quiet text button, so it does not compete with the header's New notebook pill.
  */
 /** Below this width the sidebar is hidden (portrait tablet, phone). */
-private val SIDEBAR_MIN_WIDTH = 900.dp
-private val SIDEBAR_WIDTH = 264.dp
 
 /**
  * The library sidebar: All notebooks, every course with its colour and count (a term's courses
@@ -536,7 +552,7 @@ private fun LibrarySidebar(
   val scheme = MaterialTheme.colorScheme
   Column(
     Modifier
-      .width(SIDEBAR_WIDTH)
+      .width(PenLabLayout.sidebarWidth)
       .fillMaxHeight()
       .padding(start = PenLabLayout.libraryGutter, end = PenLabSpacing.sm, bottom = PenLabSpacing.lg)
       .verticalScroll(rememberScrollState()),

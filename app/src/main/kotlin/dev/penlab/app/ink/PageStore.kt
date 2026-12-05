@@ -111,6 +111,17 @@ class PageStore(directory: File, fileName: String = "current-page.graphite") {
       null
     }
 
+  /**
+   * Just the typed text boxes, read on the calling thread: the strokes are read past but not made into
+   * ink, so this is much lighter than [readNow]. Empty if there are none or the file is unreadable.
+   */
+  fun readTextItemsNow(): List<TextItem> =
+    try {
+      file.openRead().use { PageFile.read(it) }.items.map { it.toItem() }.filterIsInstance<TextItem>()
+    } catch (_: Exception) {
+      emptyList()
+    }
+
   /** When the strokes were last saved (0 if never). */
   val savedAt: Long
     get() = file.baseFile.lastModified()

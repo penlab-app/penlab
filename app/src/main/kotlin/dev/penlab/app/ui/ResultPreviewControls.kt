@@ -40,7 +40,7 @@ import androidx.compose.foundation.shape.CircleShape
  * The two round buttons on a plugin result that has just landed: a cross at the selection box's
  * top-right corner (take it off the page) and a tick, in the accent colour, at its bottom-right
  * corner (keep it). When the result was made from handwriting there is also a "Replace
- * handwriting" switch under the tick: on, the tick keeps the result and removes that handwriting.
+ * handwriting" switch beside the tick: on, the tick keeps the result and removes that handwriting.
  *
  * [anchors] is read while laying out, not while composing, so following a pan or zoom does not
  * recompose anything. Each button is a 48 dp target around a smaller circle, set 24 dp out from
@@ -92,11 +92,15 @@ fun ResultPreviewControls(
       keep.place(keepX, keepY)
 
       if (placed.size > 2) {
-        // Under the tick, lined up with its right edge; above the cross instead when the page ends below.
+        // Beside the tick, on its left, so it reads "Replace handwriting [switch] (tick)". This band
+        // is the one place the selection bar never goes: the bar sits above the box, or
+        // SELECTION_BAR_GAP_DP (56 dp) below it, and the switch spans 8..56 dp below the box (the
+        // 8 dp keeps the bottom-middle resize handle free). On the right of the tick when the left
+        // runs out of room.
         val chip = placed[2]
-        val x = (keepX + keep.width - chip.width).coerceIn(minX, maxX(chip.width))
-        val below = keepY + keep.height + gap
-        val y = if (below <= maxY(chip.height)) below else (discardY - gap - chip.height).coerceAtLeast(minY)
+        val left = keepX - gap - chip.width
+        val x = if (left >= minX) left else (keepX + keep.width + gap).coerceIn(minX, maxX(chip.width))
+        val y = (a.keepY + 8.dp.toPx()).toInt().coerceIn(minY, maxY(chip.height))
         chip.place(x, y)
       }
     }

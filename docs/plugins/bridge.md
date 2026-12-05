@@ -220,7 +220,7 @@ A result does not simply appear: it lands as a **preview**. The new items and st
 
 - **Tick** (bottom-right corner, in the accent colour): keep the result. It stays selected.
 - **Cross** (top-right corner): discard it. The placement and any moves made on the result are undone, and the page is as it was before.
-- **Replace handwriting** (a switch under the tick, only when something was selected when the action started, off by default): with it on, the tick keeps the result and also removes the handwriting it was made from, as one more undo step. Undo brings the handwriting back.
+- **Replace handwriting** (a switch beside the tick, only when something was selected when the action started, off by default): with it on, the tick keeps the result and also removes the handwriting it was made from, as one more undo step. Undo brings the handwriting back.
 
 The preview ends, and the result is kept as it is, as soon as anything else happens: letting go of the selection, writing or erasing, changing tool, undo or redo, opening another notebook. Moving or resizing the result does not end it. Discard never undoes anything that is not part of the preview: if the page has changed since, it only removes the buttons. The preview is not saved; closing the notebook keeps the result.
 

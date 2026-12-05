@@ -37,6 +37,15 @@ class StrokeHistory<T> {
     get() = redoStack.isNotEmpty()
 
   /**
+   * How many steps are applied right now: up by one for every recorded step or redo, down by one
+   * for every undo. Unlike the undo stack's size it keeps counting once the stack is full and the
+   * oldest step is dropped, so two readings can always be compared. Steps inside an open group
+   * count only when the group ends.
+   */
+  var position = 0
+    private set
+
+  /**
    * Puts a new stroke on the page: on top by default, or at [index] to slip it underneath
    * (the highlighter goes below the ink).
    */
@@ -74,6 +83,7 @@ class StrokeHistory<T> {
     for (stroke in strokes) insert(items.size, stroke)
     undoStack.clear()
     redoStack.clear()
+    position = 0
   }
 
   /**
@@ -106,6 +116,7 @@ class StrokeHistory<T> {
     val edit = undoStack.removeLastOrNull() ?: return false
     undoEdit(edit)
     redoStack += edit
+    position--
     return true
   }
 
@@ -129,6 +140,7 @@ class StrokeHistory<T> {
     val edit = redoStack.removeLastOrNull() ?: return false
     redoEdit(edit)
     undoStack += edit
+    position++
     return true
   }
 
@@ -218,6 +230,7 @@ class StrokeHistory<T> {
     undoStack.addAll(undo)
     redoStack.clear()
     redoStack.addAll(redo)
+    position = undo.size
   }
 
   private fun Edit<T>.isSaveable(): Boolean =
@@ -249,6 +262,7 @@ class StrokeHistory<T> {
 
   private fun push(edit: Edit<T>) {
     undoStack += edit
+    position++
     redoStack.clear() // a new change makes the old "future" meaningless
     if (undoStack.size > MAX_UNDO_STEPS) undoStack.removeFirst()
   }

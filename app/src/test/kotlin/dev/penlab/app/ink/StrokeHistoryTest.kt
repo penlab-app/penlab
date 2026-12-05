@@ -229,4 +229,46 @@ class StrokeHistoryTest {
     history.undo()
     assertEquals(listOf("a", "b"), history.strokes)
   }
+
+  @Test
+  fun positionFollowsStepsUndoAndRedo() {
+    add("a", "b")
+    assertEquals(2, history.position)
+
+    history.undo()
+    assertEquals(1, history.position)
+
+    history.redo()
+    assertEquals(2, history.position)
+  }
+
+  @Test
+  fun aGroupCountsAsOneStepWhenItEnds() {
+    history.beginGroup()
+    add("a", "b")
+    assertEquals(0, history.position)
+
+    history.endGroup()
+    assertEquals(1, history.position)
+  }
+
+  @Test
+  fun positionKeepsCountingWhenTheOldestStepIsDropped() {
+    // Past the limit the stack stops growing; a reading taken from its size would not move.
+    repeat(600) { add("s$it") }
+    assertEquals(600, history.position)
+
+    history.undo()
+    assertEquals(599, history.position)
+  }
+
+  @Test
+  fun loadingAndRestoringResetThePosition() {
+    add("a")
+    history.load(listOf("x", "y"))
+    assertEquals(0, history.position)
+
+    history.restoreSteps(listOf(StrokeHistory.Edit.Add(0, "x")), emptyList())
+    assertEquals(1, history.position)
+  }
 }

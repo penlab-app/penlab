@@ -57,6 +57,7 @@ import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.SnackbarResult
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableFloatStateOf
@@ -226,6 +227,7 @@ import dev.penlab.app.ui.DockInsets
 import dev.penlab.app.ui.RailWidth
 import dev.penlab.app.ui.BarHeight
 import dev.penlab.app.ui.SELECTION_BAR_GAP_DP
+import dev.penlab.app.ui.ResultPreviewControls
 import dev.penlab.app.ui.ToolbarMessage
 import dev.penlab.app.ui.presentCornerPillMarginsDp
 import dev.penlab.app.ui.topChromeHorizontalPaddingDp
@@ -264,7 +266,7 @@ class MainActivity : ComponentActivity() {
   private val externalPlugins by lazy { ExternalPluginManager(applicationContext, plugins, PluginConsent(PrefsConsentStore(applicationContext)), io) }
 
   /** A plugin screen that was started and has not answered yet (one at a time). */
-  private class PendingScreen(val entry: PluginRegistry.Entry<PageAction>, val screen: ExternalScreen, val notebook: OpenNotebook, val selectionEmpty: Boolean, val staged: StagedScreen, val selectionBoundsMm: RectF)
+  private class PendingScreen(val entry: PluginRegistry.Entry<PageAction>, val screen: ExternalScreen, val notebook: OpenNotebook, val selectionEmpty: Boolean, val staged: StagedScreen, val selectionBoundsMm: RectF, val sourceStrokes: List<dev.penlab.app.ink.InkStroke>)
 
   /**
    * The plugin screen that is open, if any. While one is open, fingers pan the page even on the selection
@@ -1492,11 +1494,13 @@ class MainActivity : ComponentActivity() {
     pluginBusy = true
     val canvas = notebook.canvas
     val selection = canvas.pluginSelection()
+    // The handwriting the result is made from, kept by identity: the selection may change while the plugin works.
+    val sourceStrokes = canvas.selectedStrokes()
     val page = pageRefOf(notebook)
     val label = entry.capability.label
     val screen = entry.capability as? ExternalScreen
     if (screen != null) {
-      launchScreen(entry, screen, notebook, selection, page)
+      launchScreen(entry, screen, notebook, selection, sourceStrokes, page)
       return
     }
     exportMessage = "Running “$label”…"
@@ -1509,7 +1513,7 @@ class MainActivity : ComponentActivity() {
       lifecycleScope.launch {
         try {
           val outcome = plugins.runAction(entry, selection, page)
-          handleOutcome(outcome, notebook, selection.isEmpty, label, sourceBoundsMm)
+          handleOutcome(outcome, notebook, selection.isEmpty, label, sourceBoundsMm, sourceStrokes)
         } catch (_: kotlinx.coroutines.CancellationException) {
           exportMessage = "Cancelled “$label”."
         } finally {
@@ -1538,6 +1542,7 @@ class MainActivity : ComponentActivity() {
     selectionWasEmpty: Boolean,
     label: String,
     selectionBoundsMm: RectF? = null,
+    sourceStrokes: List<dev.penlab.app.ink.InkStroke> = emptyList(),
   ) {
     when (outcome) {
       is PluginRegistry.ActionOutcome.Place -> {
@@ -1547,7 +1552,7 @@ class MainActivity : ComponentActivity() {
           val staged = PluginItemMaterialiser.stage(outcome.items, pictures)
           main.post {
             exportMessage = null // takes "Running…" down
-            if (open === notebook) notebook.canvas.placePluginItems(staged, outcome.strokes, selectionWasEmpty, selectionBoundsMm)
+            if (open === notebook) notebook.canvas.placePluginItems(staged, outcome.strokes, selectionWasEmpty, selectionBoundsMm, sourceStrokes, outcome.replacesSelection)
           }
         }
       }
@@ -1567,7 +1572,7 @@ class MainActivity : ComponentActivity() {
    * Opens a plugin app's screen for a result. The selection is written to cache/plugin-io off the main
    * thread and shared by URI grant (ScreenLaunch); the answer arrives in [onScreenResult].
    */
-  private fun launchScreen(entry: PluginRegistry.Entry<PageAction>, screen: ExternalScreen, notebook: OpenNotebook, selection: dev.penlab.plugin.Selection, page: PageRef) {
+  private fun launchScreen(entry: PluginRegistry.Entry<PageAction>, screen: ExternalScreen, notebook: OpenNotebook, selection: dev.penlab.plugin.Selection, sourceStrokes: List<dev.penlab.app.ink.InkStroke>, page: PageRef) {
     val darkPage = resolveCanvasDarkPage(Accent.pageThemeMode, isPdfNotebook = notebook.pdf != null)
     // Read on the main thread: Accent is Compose state.
     val theme = dev.penlab.sdk.ScreenTheme(Accent.isDark, Accent.theme.accent.toArgb(), darkPage)
@@ -1598,7 +1603,7 @@ class MainActivity : ComponentActivity() {
         }
       main.post {
         pluginBusy = false
-        pendingScreen = PendingScreen(entry, screen, notebook, selection.isEmpty, staged, RectF(selection.boundsMm))
+        pendingScreen = PendingScreen(entry, screen, notebook, selection.isEmpty, staged, RectF(selection.boundsMm), sourceStrokes)
         try {
           screenResult.launch(allowTouchesOutside(staged.intent))
         } catch (e: Exception) {
@@ -1644,7 +1649,7 @@ class MainActivity : ComponentActivity() {
         }
       pending.staged.session.delete()
       pluginBusy = false
-      handleOutcome(outcome, pending.notebook, pending.selectionEmpty, label, pending.selectionBoundsMm)
+      handleOutcome(outcome, pending.notebook, pending.selectionEmpty, label, pending.selectionBoundsMm, pending.sourceStrokes)
     }
   }
 
@@ -2334,6 +2339,8 @@ private fun NoteScreen(
   var canClear by remember { mutableStateOf(canvas.canClearCurrentPage) }
   var selectionRect by remember { mutableStateOf<Rect?>(null) }
   var selectionMoreOpen by remember { mutableStateOf(false) }
+  // Where the buttons of a plugin result waiting to be kept go; null when there is none.
+  var previewAnchors by remember { mutableStateOf<dev.penlab.app.ink.ResultPreviewAnchors?>(null) }
   var hasClipboard by remember { mutableStateOf(canvas.hasClipboard) }
   var pasteMenuAt by remember { mutableStateOf<Offset?>(null) }
   // Page zoom and angle for the right island readout, updated only when whole-number values change.
@@ -2637,6 +2644,7 @@ private fun NoteScreen(
       selectionRect = r?.let { Rect(it.left, it.top, it.right, it.bottom) }
       if (r == null) selectionMoreOpen = false
     }
+    canvas.onResultPreview = { previewAnchors = it }
 
     onDispose {
       canvas.onPageStyleChanged = {}
@@ -2644,6 +2652,8 @@ private fun NoteScreen(
       canvas.onNotice = {}
       canvas.onPageTouched = {}
       canvas.onSelectionChanged = {}
+      canvas.onResultPreview = {}
+      previewAnchors = null
       canvas.onClipboardChanged = {}
       canvas.onPasteMenu = { _, _ -> }
       canvas.onViewChanged = { _, _ -> }
@@ -3108,7 +3118,10 @@ private fun NoteScreen(
     val selectionLeftClearancePx = with(density) { safe.getLeft(density, layoutDirection) + (railLeft + 12.dp).roundToPx() }
     val selectionRightClearancePx = with(density) { safe.getRight(density, layoutDirection) + (railRight + 12.dp).roundToPx() }
 
-    if (selectionRect != null && chrome.selectionUi) {
+    // While a plugin result waits for keep or discard, its tick and cross are the only actions on it:
+    // the selection bar comes back once it is kept (and never fights the preview's buttons for room).
+    val previewShown by remember { derivedStateOf { previewAnchors != null } }
+    if (selectionRect != null && chrome.selectionUi && !previewShown) {
       SelectionActions(
         hasClipboard = hasClipboard,
         canFillSelection = selectionRect.let { canvas.selectionHasStrokes },
@@ -3148,6 +3161,20 @@ private fun NoteScreen(
               leftClearancePx = selectionLeftClearancePx,
               rightClearancePx = selectionRightClearancePx,
             ),
+      )
+    }
+    if (previewShown && selectionRect != null && chrome.selectionUi) {
+      ResultPreviewControls(
+        anchors = { previewAnchors },
+        onKeep = canvas::keepResult,
+        onDiscard = canvas::discardResult,
+        onReplaceChange = canvas::setReplaceSource,
+        isPalm = isPalm,
+        leftClearancePx = selectionLeftClearancePx,
+        topClearancePx = selectionTopClearancePx,
+        rightClearancePx = selectionRightClearancePx,
+        bottomClearancePx = selectionBottomClearancePx,
+        modifier = Modifier.zIndex(2.2f),
       )
     }
     pasteMenuAt?.takeIf { chrome.selectionUi }?.let { point ->

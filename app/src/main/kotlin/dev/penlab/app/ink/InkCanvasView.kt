@@ -193,7 +193,7 @@ class InkCanvasView(
     clearThumbnails()
     finishedView.invalidate()
     invalidateProjectorContent()
-    onHistoryChanged()
+    historyChanged()
   }
 
   /** Units per millimetre of paper (see [unitsPerMm]); exposed for sizing text. */
@@ -315,12 +315,21 @@ class InkCanvasView(
    * call's selection) takes the place of that page item, if it is still there, in the same undo step; the new item stays
    * selected in its stead. [sourceBoundsMm] is the selection's box (mm) when the action started; the
    * result is scaled to about that size.
+   *
+   * Most results then become the selection (with the usual handles) and a [ResultPreview]: they can be
+   * moved at once, and kept or discarded (see [keepResult], [discardResult]); the old selection is let
+   * go first. With [replacesSelection] (the plugin made a new version of the selected handwriting) the
+   * preview can also swap the result in for [sourceStrokes]. A result made from a selection that is
+   * not a new version of it (marks on a puzzle, a note) is placed without a preview and the selection
+   * stays, so the next action on it needs no new lasso ([ResultPreview.landsAsPreview]).
    */
   fun placePluginItems(
     items: List<dev.penlab.app.plugins.StagedItem>,
     strokes: List<dev.penlab.plugin.PluginStroke>,
     wasEmpty: Boolean,
     sourceBoundsMm: RectF? = null,
+    sourceStrokes: List<InkStroke> = emptyList(),
+    replacesSelection: Boolean = false,
   ) {
     if (items.isEmpty() && strokes.isEmpty()) return
     val k = itemMm
@@ -400,6 +409,9 @@ class InkCanvasView(
         scaledStrokes.mapNotNull { dev.penlab.app.plugins.PluginStrokes.toInk(it, k, transform.dx, transform.dy, layers.current, layers.names.size) },
       )
     if (made.isEmpty() && ink.isEmpty()) return
+    val asPreview = ResultPreview.landsAsPreview(wasEmpty, replacesSelection)
+    if (asPreview) clearSelection() else endPreview() // either way an earlier preview is over
+    val positionBefore = history.position
     var swapped = emptyMap<String, String>()
     history.grouped {
       if (made.isNotEmpty()) {
@@ -413,12 +425,82 @@ class InkCanvasView(
       for (stroke in ink) history.add(stroke, insertIndexFor(stroke))
     }
     if (ink.isNotEmpty()) pageChanged()
-    if (swapped.isNotEmpty()) {
-      for ((old, new) in swapped) if (selectedItems.remove(old)) selectedItems += new
-      updateSelectionBounds()
-      selectionView.invalidate()
-      reportSelection()
+    if (!asPreview) {
+      // The selection stays; a selected item the result replaced is followed to its new version.
+      if (swapped.isNotEmpty()) {
+        for ((old, new) in swapped) if (selectedItems.remove(old)) selectedItems += new
+        updateSelectionBounds()
+        selectionView.invalidate()
+        reportSelection()
+      }
+      return
     }
+    selectedItems += made.map { it.id }
+    selection += ink
+    updateSelectionBounds()
+    selectionView.invalidate()
+    preview = ResultPreview.begin(positionBefore, history.position, if (replacesSelection) sourceStrokes else emptyList())
+    reportSelection()
+  }
+
+  /** The strokes selected right now (what a plugin action started from). */
+  fun selectedStrokes(): List<InkStroke> = history.strokes.filter { it in selection }
+
+  // ---- A plugin result waiting to be kept -------------------------------------------------
+
+  private var preview: ResultPreview<InkStroke>? = null
+
+  /** Where the preview's buttons go (see [ResultPreviewAnchors]); null when there is no preview to show. */
+  var onResultPreview: (ResultPreviewAnchors?) -> Unit = {}
+
+  private fun endPreview() {
+    if (preview == null) return
+    preview = null
+    onResultPreview(null)
+  }
+
+  /** The handwriting the result came from is swapped out when the result is kept (only with handwriting to swap). */
+  fun setReplaceSource(on: Boolean) {
+    preview?.setReplaceSource(on)
+    reportSelection()
+  }
+
+  /** Keeps the result, selected. With [setReplaceSource] on, the handwriting it came from goes too, as one undo step. */
+  fun keepResult() {
+    val p = preview ?: return
+    val removeSource = p.removeSourceOnKeep(history.position)
+    endPreview()
+    if (!removeSource) return
+    val doomed: Set<InkStroke> = Collections.newSetFromMap<InkStroke>(IdentityHashMap()).apply { addAll(p.source) }
+    if (history.removeAll { it in doomed }) pageChanged()
+  }
+
+  /**
+   * Takes the result off the page: undoes the placement and the moves made on it, and nothing else
+   * (if the page has moved on since, only the preview ends).
+   */
+  fun discardResult() {
+    val p = preview ?: return
+    val target = history.position - p.stepsToDiscard(history.position)
+    endPreview()
+    clearSelection()
+    var undone = false
+    while (history.position > target && history.undo()) undone = true
+    if (undone) pageChanged()
+  }
+
+  /** The preview's own moves of the result are its steps too: tell it where the page stands. */
+  private fun previewEdited() {
+    preview?.resync(history.position)
+  }
+
+  private fun reportPreview() {
+    val p = preview ?: return
+    boxPoint(1f, 0f, pageToScreen, handlePoint)
+    val discardX = handlePoint[0]
+    val discardY = handlePoint[1]
+    boxPoint(1f, 1f, pageToScreen, handlePoint)
+    onResultPreview(ResultPreviewAnchors(discardX, discardY, handlePoint[0], handlePoint[1], p.canReplace, p.replaceSource))
   }
 
   /** The selection box (page units) the plugin result is sized against: the one sent to the plugin, else the current one. */
@@ -532,7 +614,7 @@ class InkCanvasView(
   private fun addFill(fileName: String, bounds: RectF) {
     val item = ImageItem(PageItem.newId(), fileName, bounds.centerX(), bounds.centerY(), bounds.width(), bounds.height(), isInk = true)
     changeItems { it.add(0, item) }
-    onHistoryChanged()
+    historyChanged()
   }
 
   /** Called when the text tool touches the page: [id] of the box touched (null = new box) and its text. */
@@ -560,7 +642,7 @@ class InkCanvasView(
         }
       }
     }
-    onHistoryChanged() // after the group is recorded, so Undo lights up
+    historyChanged() // after the group is recorded, so Undo lights up
   }
 
   /** The text tool touched the page at a screen point: edit the box there, or start a new one. */
@@ -629,6 +711,7 @@ class InkCanvasView(
   /** What the pen draws with. Set by the toolbar. */
   var tool: InkTool = InkTools.defaults.first()
     set(value) {
+      if (value != field) endPreview()
       field = value
       if (!value.isLasso) clearSelection()
     }
@@ -683,7 +766,7 @@ class InkCanvasView(
       finishedView.invalidate()
       invalidateProjectorContent()
       onPageStyleChanged(value)
-      onHistoryChanged() // worth saving too
+      historyChanged() // worth saving too
     }
 
   /** Ruling spacing in mm for this notebook (0 = the paper's usual spacing). */
@@ -694,7 +777,7 @@ class InkCanvasView(
       clearThumbnails()
       finishedView.invalidate()
       invalidateProjectorContent()
-      onHistoryChanged() // worth saving
+      historyChanged() // worth saving
     }
 
   /** Called after anything is added, erased, undone or redone, so the toolbar can update. */
@@ -1004,10 +1087,20 @@ class InkCanvasView(
     if (history.redo()) pageChanged()
   }
 
+  /**
+   * Tells the screen the page changed. A result preview ends here if a step other than the
+   * placement and the user's moves of it was recorded (a new stroke, an erase, a text edit...).
+   */
+  private fun historyChanged() {
+    val p = preview
+    if (p != null && !p.isIntact(history.position)) endPreview()
+    onHistoryChanged()
+  }
+
   private fun pageChanged() {
     clearThumbnails()
     finishedView.invalidate()
-    onHistoryChanged()
+    historyChanged()
   }
 
   /** Zooms around the middle of the screen, e.g. 1.25 = 25% closer. Used by keyboard zoom. */
@@ -1025,13 +1118,14 @@ class InkCanvasView(
   /** Puts a saved page on the (empty) canvas, including where it was panned and zoomed to. */
   fun load(page: LoadedPage) {
     awaitingLoad = false
+    endPreview()
     loadingStrokes = true
     history.load(page.strokes)
     loadingStrokes = false
     // Undo carries on from the last session.
     page.history?.let { (undo, redo) ->
       history.restoreSteps(undo, redo)
-      onHistoryChanged()
+      historyChanged()
     }
     items.clear()
     items.addAll(page.items)
@@ -1561,7 +1655,7 @@ class InkCanvasView(
     updatePull()
     finishedView.invalidate()
     onPagesChanged()
-    onHistoryChanged() // worth saving
+    historyChanged() // worth saving
   }
 
   // ---- Page thumbnails -------------------------------------------------------------------
@@ -2468,7 +2562,7 @@ class InkCanvasView(
     history.recordState(HistoryStates.LAYERS, before, after)
     layers = after.toLayers()
     layersVisibilityChanged()
-    onHistoryChanged()
+    historyChanged()
   }
 
   fun renameLayer(index: Int, name: String) {
@@ -2477,7 +2571,7 @@ class InkCanvasView(
     history.recordState(HistoryStates.LAYERS, before, after)
     layers = after.toLayers()
     onLayersChanged()
-    onHistoryChanged()
+    historyChanged()
   }
 
   /**
@@ -2829,7 +2923,7 @@ class InkCanvasView(
     resetEraserVelocity()
     // The erase drag becomes an undo step only here, after the last report of the drag saw an empty
     // undo stack: report again, or the Undo button stays grey until the next action.
-    if (history.endGroup()) onHistoryChanged()
+    if (history.endGroup()) historyChanged()
     rulerInstrument = null
     // A finger stroke is no "pen nearby": the next finger must pan at once.
     if (penPointerId != MotionEvent.INVALID_POINTER_ID && !runningFingerPenCopy) {
@@ -4356,6 +4450,7 @@ class InkCanvasView(
     }
     selection.clear()
     selection += fresh
+    previewEdited()
     updateSelectionBounds()
     pageChanged()
   }
@@ -4395,6 +4490,7 @@ class InkCanvasView(
         changeItems { list -> for (i in list.indices) if (list[i].id in selectedItems) list[i] = list[i].mapped(matrix) }
       }
     }
+    previewEdited()
     updateSelectionBounds()
     pageChanged()
   }
@@ -4663,6 +4759,7 @@ class InkCanvasView(
   }
 
   fun clearSelection() {
+    endPreview()
     if (!hasAnySelection && lassoGesture == LassoGesture.NONE) return
     if (lassoGesture.changesSelection) hideSelection(false)
     selection.clear()
@@ -4699,6 +4796,7 @@ class InkCanvasView(
       pageToScreen.mapPoints(ends)
       reportedRect.set(minOf(ends[0], ends[2]), minOf(ends[1], ends[3]), maxOf(ends[0], ends[2]), maxOf(ends[1], ends[3]))
       reportedRect.inset(-HANDLE_RADIUS_DP * density, -HANDLE_RADIUS_DP * density)
+      reportPreview()
       onSelectionChanged(RectF(reportedRect))
       return
     }
@@ -4714,6 +4812,7 @@ class InkCanvasView(
     rotateHandlePoint(pageToScreen, handlePoint)
     reportedRect.union(handlePoint[0], handlePoint[1])
     reportedRect.inset(-HANDLE_RADIUS_DP * density, -HANDLE_RADIUS_DP * density)
+    reportPreview()
     onSelectionChanged(RectF(reportedRect))
   }
 

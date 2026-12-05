@@ -94,8 +94,9 @@ sealed interface Result {
   /**
    * Items and strokes for PenLab to put on the page (one undo step). With an empty selection they are centred
    * on the visible page (as one group); with a selection, [PluginItem.boundsMm] and the strokes' millimetres are used as given.
+   * [replacesSelection]: the result is a new version of the selected handwriting, so PenLab offers to swap it in.
    */
-  class Items(val items: List<PluginItem>, val strokes: List<PluginStroke> = emptyList()) : Result
+  class Items(val items: List<PluginItem>, val strokes: List<PluginStroke> = emptyList(), val replacesSelection: Boolean = false) : Result
 
   /** Text to show the user (a result, an explanation). */
   class Text(val text: String) : Result

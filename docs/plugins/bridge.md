@@ -214,6 +214,20 @@ Android limits a single binder transaction to about 1 MB for everything in it. F
 - Scaling shrinks positions, stroke widths (never below 0.2 mm, or the original if thinner) and text size (never below 2.8 mm). Items whose box is 0 x 0 do not count towards the bounds.
 - `replaces` swaps items in place, see [data model](data-model.md#replaces).
 
+### The result is a preview you can keep
+
+A result that is **something new to place** lands as a **preview**: one made with nothing selected, or one the plugin marks as a new version of the selection (`replacesSelection = true` on `PluginResult.Items`, for example the selected equation typeset or the selected sketch redrawn). The new items and strokes become the selection, with the usual handles, so they can be dragged, resized or turned at once. Two round buttons sit on the selection box, and the selection bar waits until the choice is made:
+
+- **Tick** (bottom-right corner, in the accent colour): keep the result. It stays selected.
+- **Cross** (top-right corner): discard it. The placement and any moves made on the result are undone, and the page is as it was before.
+- **Replace handwriting** (a switch beside the tick, only for a `replacesSelection` result made from selected handwriting, off by default): with it on, the tick keeps the result and also removes the handwriting it was made from, as one more undo step. Undo brings the handwriting back.
+
+A result made from a selection **without** `replacesSelection` (marks on a puzzle, a note beside the work) is placed where the plugin put it, as one undo step, with no preview, and the selection stays as it was, so the next action on the same selection needs no new lasso. `replacesSelection` is false by default, and older PenLabs ignore it.
+
+The preview ends, and the result is kept as it is, as soon as anything else happens: letting go of the selection, writing or erasing, changing tool, undo or redo, opening another notebook. Moving or resizing the result does not end it. Discard never undoes anything that is not part of the preview: if the page has changed since, it only removes the buttons. The preview is not saved; closing the notebook keeps the result.
+
+The handwriting to replace is the strokes (not photos or text boxes) that were selected when the action started, even if the selection changed while the plugin worked.
+
 An importer's notebook is created as is, with no scaling.
 
 ### Placing is not on the ink path

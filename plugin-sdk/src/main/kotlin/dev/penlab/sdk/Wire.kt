@@ -337,8 +337,19 @@ sealed interface PluginResult {
    * Things to place on the page (one undo step): [items] (text, pictures) and [strokes] (real ink, in
    * notebook millimetres like the items). When PenLab reads a result, [strokesName] names the result
    * file that holds the strokes and [strokes] is empty.
+   *
+   * [replacesSelection]: the result is a new version of the selected handwriting (the same equation
+   * typeset, the same sketch redrawn). PenLab then lands it as a preview with a "Replace handwriting"
+   * switch, so the user can swap it in for the handwriting in one step. Leave it false for results
+   * that sit on top of or beside the selection (marks, notes, answers): those are placed and the
+   * selection stays as it was. Older PenLabs ignore it.
    */
-  class Items(val items: List<ResultItem>, val strokes: List<SdkStroke> = emptyList(), val strokesName: String? = null) : PluginResult
+  class Items(
+    val items: List<ResultItem>,
+    val strokes: List<SdkStroke> = emptyList(),
+    val strokesName: String? = null,
+    val replacesSelection: Boolean = false,
+  ) : PluginResult
 
   /** Text to show the user. */
   class Text(val text: String) : PluginResult
@@ -386,6 +397,7 @@ object ResultCodec {
     when (result) {
       is PluginResult.Items -> {
         o.put("type", "items").put("items", itemsJson(result.items, "item-", files))
+        if (result.replacesSelection) o.put("replacesSelection", true)
         if (result.strokes.isNotEmpty()) {
           files[PenLabBridge.FILE_RESULT_STROKES] = ResultFile.Bytes(StrokesBinary.encode(result.strokes))
           o.put("strokesFile", PenLabBridge.FILE_RESULT_STROKES)
@@ -438,7 +450,12 @@ object ResultCodec {
     wire {
       val o = JSONObject(json)
       when (val type = o.getString("type")) {
-        "items" -> PluginResult.Items(readItems(o.getJSONArray("items")), strokesName = o.optString("strokesFile").ifEmpty { null })
+        "items" ->
+          PluginResult.Items(
+            readItems(o.getJSONArray("items")),
+            strokesName = o.optString("strokesFile").ifEmpty { null },
+            replacesSelection = o.optBoolean("replacesSelection", false),
+          )
         "text" -> PluginResult.Text(o.getString("text"))
         "message" -> PluginResult.Message(o.getString("message"))
         "none" -> PluginResult.None

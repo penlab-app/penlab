@@ -252,7 +252,9 @@ fun LibraryScreen(
               modifier = Modifier.padding(end = PenLabSpacing.xs).heightIn(min = PenLabSpacing.touchTarget),
               contentPadding = PaddingValues(horizontal = PenLabSpacing.md, vertical = PenLabSpacing.xs),
             ) {
-              Icon(PenLabIcons.Plugin, contentDescription = null, modifier = Modifier.size(PenLabLayout.iconSmall))
+              val ownIcon = (entry.capability as? dev.penlab.app.plugins.external.HasExternalIcon)?.externalIcon
+              if (ownIcon != null) Icon(ownIcon, contentDescription = null, modifier = Modifier.size(PenLabLayout.iconSmall))
+              else Icon(PenLabIcons.Plugin, contentDescription = null, modifier = Modifier.size(PenLabLayout.iconSmall))
               Spacer(Modifier.width(PenLabSpacing.xs))
               Text(entry.capability.label, style = MaterialTheme.typography.labelLarge, maxLines = 1)
             }

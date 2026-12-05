@@ -265,7 +265,17 @@ class MainActivity : ComponentActivity() {
   /** A plugin screen that was started and has not answered yet (one at a time). */
   private class PendingScreen(val entry: PluginRegistry.Entry<PageAction>, val screen: ExternalScreen, val notebook: OpenNotebook, val selectionEmpty: Boolean, val staged: StagedScreen, val selectionBoundsMm: RectF)
 
+  /**
+   * The plugin screen that is open, if any. While one is open, fingers pan the page even on the selection
+   * (InkCanvasView.pluginRunning), as they do while a plugin action runs: a screen such as an AI panel works on the
+   * selection, and a big selected drawing would otherwise take the finger and block panning.
+   */
   private var pendingScreen: PendingScreen? = null
+    set(value) {
+      field?.let { it.notebook.canvas.pluginRunning = false }
+      field = value
+      value?.let { it.notebook.canvas.pluginRunning = true }
+    }
   private val screenResult = registerForActivityResult(ActivityResultContracts.StartActivityForResult()) { result -> onScreenResult(result.resultCode, result.data) }
 
   /** The plugin's recording start activity ([startMedia]): started for a result only so it can check the caller; nothing to read back. */

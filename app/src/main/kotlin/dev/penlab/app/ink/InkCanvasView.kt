@@ -41,6 +41,8 @@ import java.util.WeakHashMap
 import kotlin.math.abs
 import kotlin.math.atan2
 import kotlin.math.hypot
+import kotlin.math.max
+import kotlin.math.min
 
 /**
  * True if the press that started at [downTime] is the very press that closed a panel, the wheel or
@@ -311,9 +313,15 @@ class InkCanvasView(
    * nothing selected when the action ran ([wasEmpty]) everything is centred as one group on the visible
    * page; otherwise it goes where its bounds say. A staged item with `replaces` (an id the registry already checked against the
    * call's selection) takes the place of that page item, if it is still there, in the same undo step; the new item stays
-   * selected in its stead.
+   * selected in its stead. [sourceBoundsMm] is the selection's box (mm) when the action started; the
+   * result is scaled to about that size.
    */
-  fun placePluginItems(items: List<dev.penlab.app.plugins.StagedItem>, strokes: List<dev.penlab.plugin.PluginStroke>, wasEmpty: Boolean) {
+  fun placePluginItems(
+    items: List<dev.penlab.app.plugins.StagedItem>,
+    strokes: List<dev.penlab.plugin.PluginStroke>,
+    wasEmpty: Boolean,
+    sourceBoundsMm: RectF? = null,
+  ) {
     if (items.isEmpty() && strokes.isEmpty()) return
     val k = itemMm
     var hasUnion = false
@@ -345,6 +353,9 @@ class InkCanvasView(
       includeBox(b[0] * k, b[1] * k, b[2] * k, b[3] * k)
     }
     val visible = RectF(0f, 0f, width.toFloat(), height.toFloat()).also { screenToPage.mapRect(it) }
+    // Sized against what was selected when the action STARTED (the plugin may take a while, and
+    // the selection can be moved or let go meanwhile: then the diagram used to land full size).
+    val source = pluginSourceBounds(sourceBoundsMm, k, selectionBounds)
     val transform =
       computePluginPlacementTransform(
         incomingLeft = uLeft,
@@ -352,10 +363,10 @@ class InkCanvasView(
         incomingRight = uRight,
         incomingBottom = uBottom,
         wasEmpty = wasEmpty,
-        selectionLeft = selectionBounds.left,
-        selectionTop = selectionBounds.top,
-        selectionRight = selectionBounds.right,
-        selectionBottom = selectionBounds.bottom,
+        selectionLeft = source.left,
+        selectionTop = source.top,
+        selectionRight = source.right,
+        selectionBottom = source.bottom,
         visibleLeft = visible.left,
         visibleTop = visible.top,
         visibleRight = visible.right,
@@ -409,6 +420,14 @@ class InkCanvasView(
       reportSelection()
     }
   }
+
+  /** The selection box (page units) the plugin result is sized against: the one sent to the plugin, else the current one. */
+  private fun pluginSourceBounds(sourceBoundsMm: RectF?, k: Float, current: RectF): RectF =
+    if (sourceBoundsMm != null && !sourceBoundsMm.isEmpty) {
+      RectF(sourceBoundsMm.left * k, sourceBoundsMm.top * k, sourceBoundsMm.right * k, sourceBoundsMm.bottom * k)
+    } else {
+      RectF(current)
+    }
 
   private fun scaleRectMm(r: RectF, scale: Float, anchorMmX: Float, anchorMmY: Float): RectF =
     if (r.width() <= 0f && r.height() <= 0f) RectF(r)
@@ -626,6 +645,12 @@ class InkCanvasView(
   /** Whether the eraser (tool or side button) cuts strokes instead of removing whole ones. */
   var partialErase: Boolean = false
 
+  /**
+   * True while a plugin action runs on this page (set by the screen). Fingers then always pan and
+   * zoom, even on the selection, so the page can be moved while the result is being made.
+   */
+  var pluginRunning: Boolean = false
+
   /** Whether sweeping the eraser quickly scales up its radius via [computeVelocityScaledFactor]. */
   var eraserVelocityScalingEnabled: Boolean = true
 
@@ -841,6 +866,9 @@ class InkCanvasView(
   private val liveMirror = LiveStrokeMirror(strokePoints)
   private class LiveRubberLine(
     var geometry: RubberBandLineState,
+    /** Where the recognised line ended: with the anchor it gives the direction the line keeps when pulled further. */
+    val directionX: Float,
+    val directionY: Float,
     val tool: InkTool,
     val paperBrush: Brush,
     val screenColor: Int,
@@ -2161,6 +2189,8 @@ class InkCanvasView(
       liveRubberLine =
         LiveRubberLine(
           geometry = RubberBandLineState(anchor.x, anchor.y, end.x, end.y),
+          directionX = end.x,
+          directionY = end.y,
           tool = pending.tool,
           paperBrush = pending.paperBrush,
           screenColor = screenColor,
@@ -2197,7 +2227,23 @@ class InkCanvasView(
     pointBuffer[0] = event.getX(index)
     pointBuffer[1] = event.getY(index)
     screenToPage.mapPoints(pointBuffer)
-    line.geometry = updateRubberBandLineEnd(line.geometry, pointBuffer[0], pointBuffer[1])
+    // Pulling the line further keeps it on its own direction (user request: "extend on the line,
+    // not anywhere"): near that direction the end sticks to it; well away from it the end follows
+    // the pen freely, so the line can still be turned.
+    val g = line.geometry
+    val perpSlopPage = LINE_SNAP_PERP_SLOP_DP * density / pageToScreen.mapRadius(1f)
+    val (x, y) =
+      snapPointToLineRay(
+        anchorX = g.anchorX,
+        anchorY = g.anchorY,
+        origEndX = line.directionX,
+        origEndY = line.directionY,
+        rawX = pointBuffer[0],
+        rawY = pointBuffer[1],
+        cosThreshold = LINE_SNAP_COS_THRESHOLD,
+        screenPerpSlopPage = perpSlopPage,
+      )
+    line.geometry = updateRubberBandLineEnd(g, x, y)
     selectionView.invalidate()
   }
 
@@ -3162,6 +3208,7 @@ class InkCanvasView(
   private inner class FinishedStrokesView(context: Context) : View(context) {
     private val visiblePage = RectF()
     private val pageRect = RectF()
+    private val detailRect = RectF()
     private val ruled = RectF()
     private val paperPaint = Paint().apply { color = InkColors.pageOnScreen(darkPage) }
     private val whitePaint = Paint().apply { color = android.graphics.Color.WHITE }
@@ -3192,6 +3239,26 @@ class InkCanvasView(
     }
 
     /**
+     * Keeps the sharp zoomed-in layer of a PDF page up to date. Only one page gets it: the one
+     * with the most of the view, so two pages in view do not take turns replacing each other.
+     * Does no work if the view is unchanged ([PdfBackground.updateDetail] checks first).
+     */
+    private fun updatePdfDetail(layout: PageLayout, first: Int, last: Int, zoom: Float) {
+      val pdf = pdf ?: return
+      var bestPdfPage = -1
+      var bestArea = 0f
+      for (page in first..last) {
+        layout.rect(page, pageRect)
+        val pdfPage = layout.backgroundOf(page)
+        if (pdfPage < 0) continue
+        val w = min(pageRect.right, visiblePage.right) - max(pageRect.left, visiblePage.left)
+        val h = min(pageRect.bottom, visiblePage.bottom) - max(pageRect.top, visiblePage.top)
+        if (w > 0f && h > 0f && w * h > bestArea) { bestArea = w * h; bestPdfPage = pdfPage; detailRect.set(pageRect) }
+      }
+      pdf.updateDetail(bestPdfPage, (layout.pageWidth * zoom).toInt(), detailRect, visiblePage, zoom, width, height)
+    }
+
+    /**
      * Each page that shows: paper, its ruling (measured from that page's own top edge, so every
      * page is ruled the same), and a thin edge. Below the last page, while pulled: the outline of
      * the next page and what letting go will do. Called in page units.
@@ -3201,6 +3268,7 @@ class InkCanvasView(
       edgePaint.strokeWidth = 1f / zoom
       val first = layout.pageAt(visiblePage.top)
       val last = layout.pageAt(visiblePage.bottom)
+      if (pdf != null && SystemClock.uptimeMillis() - lastPanZoomTime >= PAN_ZOOM_SETTLE_MS) updatePdfDetail(layout, first, last, zoom)
       for (page in first..last) {
         layout.rect(page, pageRect)
         if (!RectF.intersects(pageRect, visiblePage)) continue
@@ -3211,6 +3279,15 @@ class InkCanvasView(
           val wanted = (layout.pageWidth * zoom).toInt()
           val stillNow = SystemClock.uptimeMillis() - lastPanZoomTime >= PAN_ZOOM_SETTLE_MS
           pdf?.bitmapFor(pdfPage, wanted, mayRender = stillNow)?.let { canvas.drawBitmap(it, null, pageRect, bitmapPaint) }
+          // Zoomed in past what the whole-page picture gives: the sharp visible part goes on top.
+          // While panning it stays where it was made (still correct, just partial).
+          pdf?.detailFor(pdfPage)?.let {
+            detailRect.set(
+              pageRect.left + it.plan.regionLeft, pageRect.top + it.plan.regionTop,
+              pageRect.left + it.plan.regionRight, pageRect.top + it.plan.regionBottom,
+            )
+            canvas.drawBitmap(it.bitmap, it.src, detailRect, bitmapPaint)
+          }
           if (!stillNow) postInvalidateDelayed(PAN_ZOOM_SETTLE_MS) // ask for a sharper picture once still
         } else {
           canvas.drawRect(pageRect, paperPaint)
@@ -3233,8 +3310,12 @@ class InkCanvasView(
       // Once still, get the PDF pages just above and below ready, so scrolling finds them drawn.
       if (pdf != null && SystemClock.uptimeMillis() - lastPanZoomTime >= PAN_ZOOM_SETTLE_MS) {
         val wanted = (layout.pageWidth * zoom).toInt()
+        // The PDF page in view (an inserted blank page has none: then the neighbour itself).
+        val inView = (first..last).map { layout.backgroundOf(it) }.firstOrNull { it >= 0 }
         for (page in intArrayOf(last + 1, first - 1, last + 2)) {
-          if (page in 0 until layout.count) pdf.prefetch(layout.backgroundOf(page), wanted)
+          if (page !in 0 until layout.count) continue
+          val pdfPage = layout.backgroundOf(page)
+          pdf.prefetch(pdfPage, wanted, around = inView ?: pdfPage)
         }
       }
       if (pullIsLive()) {
@@ -3449,7 +3530,10 @@ class InkCanvasView(
       MotionEvent.ACTION_DOWN -> {
         val index = event.actionIndex
         val finger = event.getToolType(index) == MotionEvent.TOOL_TYPE_FINGER
-        if (finger && !penNearby && !pressOnlyClosed(event.downTime, closedSomethingAt) && isOnSelection(event, index)) {
+        // While a plugin works on the selection (e.g. a diagram being generated), a finger on it
+        // pans the page instead of dragging the selection: the selection is what the result is
+        // sized and placed against, and a big selected drawing would otherwise block panning.
+        if (finger && !pluginRunning && !penNearby && !pressOnlyClosed(event.downTime, closedSomethingAt) && isOnSelection(event, index)) {
           selectionFingerId = event.getPointerId(index)
           startLasso(event, index) // starts a move or resize, since it is on the selection
           return true
@@ -3731,8 +3815,14 @@ class InkCanvasView(
             selectSingleItem(tapTarget)
             onPageTouched()
             lastTapUpTime = 0L
+          } else if (shouldTapClearSelection(hasAnySelection, presenting)) {
+            // A tap on empty page lets go of the selection with any tool, not only the lasso: a
+            // photo or diagram picked by a tap while the pen is out must be just as easy to drop.
+            // This tap only deselects; it does not count towards a double-tap fit.
+            clearSelection()
+            onPageTouched()
+            lastTapUpTime = 0L
           } else {
-            if (tool.isLasso) clearSelection()
             onPageTouched()
             // A second quick tap close to the first: fit the page to the screen.
             if (event.eventTime - lastTapUpTime < DOUBLE_TAP_MS && hypot(event.x - lastTapX, event.y - lastTapY) < doubleTapSlopPx) {

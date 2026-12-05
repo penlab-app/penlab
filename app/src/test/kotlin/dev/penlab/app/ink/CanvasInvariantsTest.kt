@@ -256,20 +256,26 @@ class CanvasInvariantsTest {
     // Disabled always returns 1.0 immediately.
     assertEquals(1.0f, computeVelocityScaledFactor(speedDpPerSec = 2000f, prevFactor = 1.9f, dtMs = 16f, enabled = false), 1e-6f)
 
-    // Slow speed <= 250 dp/s stays 1.0 when starting at 1.0.
-    assertEquals(1.0f, computeVelocityScaledFactor(speedDpPerSec = 200f, prevFactor = 1.0f, dtMs = 16f, enabled = true), 1e-6f)
-    assertEquals(1.0f, computeVelocityScaledFactor(speedDpPerSec = 250f, prevFactor = 1.0f, dtMs = 16f, enabled = true), 1e-6f)
+    // Slow speed <= ERASER_VEL_MIN_SPEED_DP_PER_SEC stays 1.0 when starting at 1.0.
+    assertEquals(1.0f, computeVelocityScaledFactor(speedDpPerSec = 100f, prevFactor = 1.0f, dtMs = 16f, enabled = true), 1e-6f)
+    assertEquals(1.0f, computeVelocityScaledFactor(speedDpPerSec = ERASER_VEL_MIN_SPEED_DP_PER_SEC, prevFactor = 1.0f, dtMs = 16f, enabled = true), 1e-6f)
 
-    // EMA smoothing at 16 ms for fast sweep (>= 1400 dp/s): moves partway from 1.0 toward 2.2.
+    // EMA smoothing at 16 ms for fast sweep (>= max speed): moves partway from 1.0 toward the max.
     val step1 = computeVelocityScaledFactor(speedDpPerSec = 1800f, prevFactor = 1.0f, dtMs = 16f, enabled = true)
     assertTrue(step1 > 1.0f && step1 < ERASER_VEL_MAX_FACTOR)
     val step2 = computeVelocityScaledFactor(speedDpPerSec = 1800f, prevFactor = step1, dtMs = 16f, enabled = true)
     assertTrue(step2 > step1 && step2 < ERASER_VEL_MAX_FACTOR)
 
-    // Very fast sweep over sufficient time clamps cleanly at 2.2f.
+    // Very fast sweep over sufficient time clamps cleanly at the max factor.
     val clamped = computeVelocityScaledFactor(speedDpPerSec = 5000f, prevFactor = 1.0f, dtMs = 120f, enabled = true)
     assertEquals(ERASER_VEL_MAX_FACTOR, clamped, 1e-6f)
     assertEquals(ERASER_VEL_MAX_FACTOR, computeVelocityScaledFactor(5000f, ERASER_VEL_MAX_FACTOR, 16f, true), 1e-6f)
+
+    // An ordinary quick scrub (600 dp/s, held ~a quarter second) visibly grows the eraser: over 1.5x.
+    var scrub = 1.0f
+    repeat(16) { scrub = computeVelocityScaledFactor(speedDpPerSec = 600f, prevFactor = scrub, dtMs = 16f, enabled = true) }
+    assertTrue("quick scrub factor $scrub", scrub > 1.5f)
+    assertTrue(ERASER_VEL_MAX_FACTOR >= 3.0f)
 
     // Slowing back down decays smoothly toward 1.0f.
     val decayed = computeVelocityScaledFactor(speedDpPerSec = 100f, prevFactor = 2.0f, dtMs = 16f, enabled = true)
@@ -280,7 +286,7 @@ class CanvasInvariantsTest {
 
   @Test
   fun pluginPlacementScalesOversizedSelectionDiagramsDownWithReadableFloor() {
-    // Selection is 600x400; diagram is 1800x1200 (> 1.35x * 600 = 810) -> scales toward 1.15x * 600 = 690.
+    // Selection is 600x400; diagram is 1800x1200 (> 1.1x * 600 = 660) -> scales to the drawing's size, 600.
     val oversized = computePluginPlacementTransform(
       incomingLeft = 100f,
       incomingTop = 100f,
@@ -297,17 +303,18 @@ class CanvasInvariantsTest {
       visibleBottom = 2970f,
       minFloorPage = 400f,
     )
-    assertEquals(690f / 1800f, oversized.scale, 1e-4f)
+    assertEquals(600f / 1800f, oversized.scale, 1e-4f)
     assertEquals(1000f, oversized.anchorX, 1e-4f)
     assertEquals(700f, oversized.anchorY, 1e-4f)
-    assertEquals(0f, oversized.dx, 1e-4f)
-    assertEquals(0f, oversized.dy, 1e-4f)
+    // It overlaps the drawing (a clean-up in place): centred on the drawing (500, 400).
+    assertEquals(500f, oversized.anchorX + oversized.dx, 1e-4f)
+    assertEquals(400f, oversized.anchorY + oversized.dy, 1e-4f)
 
-    // Reasonable diagram (750 <= 1.35 * 600 = 810) stays 1:1.
+    // Similar-size diagram (650 <= 1.1 * 600 = 660) stays 1:1.
     val normal = computePluginPlacementTransform(
       incomingLeft = 200f,
       incomingTop = 200f,
-      incomingRight = 950f,
+      incomingRight = 850f,
       incomingBottom = 600f,
       wasEmpty = false,
       selectionLeft = 200f,
@@ -340,6 +347,53 @@ class CanvasInvariantsTest {
       minFloorPage = 400f,
     )
     assertEquals(400f / 1200f, tiny.scale, 1e-4f)
+  }
+
+  @Test
+  fun pluginPlacementBesideTheDrawingShrinksTowardsItsNearestCorner() {
+    // Drawing 0..400 x 0..300; diagram placed to its right, 500..1700 x 0..900 (no overlap).
+    val t = computePluginPlacementTransform(
+      incomingLeft = 500f,
+      incomingTop = 0f,
+      incomingRight = 1700f,
+      incomingBottom = 900f,
+      wasEmpty = false,
+      selectionLeft = 0f,
+      selectionTop = 0f,
+      selectionRight = 400f,
+      selectionBottom = 300f,
+      visibleLeft = 0f,
+      visibleTop = 0f,
+      visibleRight = 2100f,
+      visibleBottom = 2970f,
+      minFloorPage = 100f,
+    )
+    assertEquals(400f / 1200f, t.scale, 1e-4f)
+    // Anchored on its top-left corner (nearest the drawing), not moved.
+    assertEquals(500f, t.anchorX, 1e-4f)
+    assertEquals(0f, t.anchorY, 1e-4f)
+    assertEquals(0f, t.dx, 1e-4f)
+    assertEquals(0f, t.dy, 1e-4f)
+  }
+
+  // ---- shouldTapClearSelection ---------------------------------------------------------------
+
+  @Test
+  fun tapOnEmptyPageClearsSelectionWithAnyToolButNotWhilePresenting() {
+    assertTrue(shouldTapClearSelection(hasSelection = true, presenting = false))
+    assertFalse(shouldTapClearSelection(hasSelection = false, presenting = false))
+    assertFalse(shouldTapClearSelection(hasSelection = true, presenting = true))
+  }
+
+  @Test
+  fun lineSnapHoldsAPullAtSevenDegreesAndReleasesAtTwenty() {
+    // 7° off a horizontal line, far from the anchor (perp ≈ 49 > slop 20): still on the line.
+    val (x, y) = snapPointToLineRay(0f, 0f, 100f, 0f, rawX = 397f, rawY = 48.7f, cosThreshold = LINE_SNAP_COS_THRESHOLD, screenPerpSlopPage = 20f)
+    assertEquals(0f, y, 1e-4f)
+    assertTrue(x > 390f)
+    // 20°: deliberately turned, follows the pen.
+    val (_, y2) = snapPointToLineRay(0f, 0f, 100f, 0f, rawX = 376f, rawY = 137f, cosThreshold = LINE_SNAP_COS_THRESHOLD, screenPerpSlopPage = 20f)
+    assertEquals(137f, y2, 1e-4f)
   }
 
   @Test

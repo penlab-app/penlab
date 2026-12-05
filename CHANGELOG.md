@@ -18,8 +18,21 @@ Work in progress, not released yet.
 - Open-source project files: CI, contributing guide, code of conduct, security policy, issue and
   pull request templates.
 
+### Fixed
+
+- A tap on empty page now lets go of a tapped photo or diagram with any tool, not only the lasso.
+- PDF pages no longer flicker between sharp and blurry when zoomed in: the pages made ahead of
+  time could push the page in view out of memory, over and over.
+- Diagrams from a plugin come out about the size of the drawing they were made from (they were
+  sized against whatever was selected when the result arrived, often nothing, so full size).
+- The page can be panned while a plugin works on the selection (a finger on the selected drawing
+  used to drag it instead).
+- A straight line pulled longer after hold-to-snap keeps its direction unless turned deliberately;
+  dragging a selected line's end snaps to the line more readily.
+
 ### Changed
 
+- The eraser grows sooner and more (up to 3x) when swept quickly.
 - Notebook covers on the canvas are cropped to fill the cover (in progress).
 - General cleanup of the code base.
 

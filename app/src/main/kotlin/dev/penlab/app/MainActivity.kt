@@ -265,7 +265,17 @@ class MainActivity : ComponentActivity() {
   /** A plugin screen that was started and has not answered yet (one at a time). */
   private class PendingScreen(val entry: PluginRegistry.Entry<PageAction>, val screen: ExternalScreen, val notebook: OpenNotebook, val selectionEmpty: Boolean, val staged: StagedScreen, val selectionBoundsMm: RectF)
 
+  /**
+   * The plugin screen that is open, if any. While one is open, fingers pan the page even on the selection
+   * (InkCanvasView.pluginRunning), as they do while a plugin action runs: a screen such as an AI panel works on the
+   * selection, and a big selected drawing would otherwise take the finger and block panning.
+   */
   private var pendingScreen: PendingScreen? = null
+    set(value) {
+      field?.let { it.notebook.canvas.pluginRunning = false }
+      field = value
+      value?.let { it.notebook.canvas.pluginRunning = true }
+    }
   private val screenResult = registerForActivityResult(ActivityResultContracts.StartActivityForResult()) { result -> onScreenResult(result.resultCode, result.data) }
 
   /** The plugin's recording start activity ([startMedia]): started for a result only so it can check the caller; nothing to read back. */
@@ -1590,7 +1600,7 @@ class MainActivity : ComponentActivity() {
         pluginBusy = false
         pendingScreen = PendingScreen(entry, screen, notebook, selection.isEmpty, staged, RectF(selection.boundsMm))
         try {
-          screenResult.launch(staged.intent)
+          screenResult.launch(allowTouchesOutside(staged.intent))
         } catch (e: Exception) {
           // The plugin app is gone or refuses to open: it counts as a crash (switched off, one message).
           pendingScreen = null
@@ -1599,6 +1609,18 @@ class MainActivity : ComponentActivity() {
         }
       }
     }
+  }
+
+  /**
+   * Lets touches outside a plugin screen's window reach the page underneath, so the page can be panned and written on
+   * beside a panel. Since Android 16, touches that miss a see-through activity of another app are dropped instead of
+   * passing to the app below, unless the app below opts in when it starts it (ActivityOptions, API 36). The activity
+   * result registry takes the options from this extra.
+   */
+  private fun allowTouchesOutside(intent: Intent): Intent {
+    if (android.os.Build.VERSION.SDK_INT < 36) return intent
+    val options = android.app.ActivityOptions.makeBasic().apply { setAllowPassThroughOnTouchOutside(true) }
+    return intent.putExtra(ActivityResultContracts.StartActivityForResult.EXTRA_ACTIVITY_OPTIONS_BUNDLE, options.toBundle())
   }
 
   /** A plugin screen finished: cancelling places nothing; an answer is read and placed like an action's result. */

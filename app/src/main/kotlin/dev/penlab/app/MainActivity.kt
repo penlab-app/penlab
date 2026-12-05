@@ -2120,6 +2120,7 @@ class MainActivity : ComponentActivity() {
   /** Leaving the app (home, another app, screen off) saves straight away. */
   override fun onStop() {
     save()
+    dev.penlab.app.ui.theme.LauncherIcon.apply(this) // icon follows the look; see LauncherIcon
     projector.stop()
     runCatching { unregisterReceiver(packageReceiver) }
     super.onStop()

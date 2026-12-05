@@ -108,6 +108,24 @@ class LibraryLogicTest {
     assertEquals(SectionHeadings(false, false, false), sectionHeadings(false, true, false, ""))
   }
 
+  // ---- Continue shows each notebook once
+  @Test
+  fun notebooksInContinueAreLeftOutOfTheRowsBelow() {
+    val all = (1..6).map { nb("n$it", it.toLong(), folder = if (it % 2 == 0) "Mechanics" else "") }
+    val recent = continueNotebooks(all, "")
+    assertEquals(listOf("n6", "n5", "n4", "n3"), recent.map { it.id })
+    assertEquals(listOf("n1", "n2"), withoutContinue(all, recent).map { it.id })
+    // A course's own shelf: its notebooks minus the recent ones.
+    val mechanics = all.filter { it.folder == "Mechanics" }
+    assertEquals(listOf("n2"), withoutContinue(mechanics, recent).map { it.id })
+  }
+
+  @Test
+  fun withNoContinueStripNothingIsLeftOut() {
+    val all = listOf(nb("a", 1), nb("b", 2))
+    assertEquals(all, withoutContinue(all, emptyList()))
+  }
+
   // ---- title search
   @Test
   fun titleMatchesIgnoreCasePunctuationAndSpaces() {

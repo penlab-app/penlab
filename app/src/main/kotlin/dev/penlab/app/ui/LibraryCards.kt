@@ -450,6 +450,8 @@ internal fun CourseShelf(
   onMove: () -> Unit,
   onColor: () -> Unit,
   onDelete: () -> Unit,
+  /** Every notebook of the course is in the Continue strip above, so none is repeated on the shelf. */
+  allUnderContinue: Boolean = false,
   books: @Composable () -> Unit,
 ) {
   var menu by remember { mutableStateOf(false) }
@@ -479,8 +481,13 @@ internal fun CourseShelf(
         FolderMenuItems({ menu = false }, onOpenFolder, onRename, onColor, onMove, onDelete)
       }
     }
-    if (count == 0) {
-      Text("Empty", color = scheme.onSurfaceVariant, style = MaterialTheme.typography.bodySmall, modifier = Modifier.padding(start = PenLabSpacing.xs))
+    if (count == 0 || allUnderContinue) {
+      Text(
+        if (count == 0) "Empty" else "All shown under $CONTINUE_HEADING",
+        color = scheme.onSurfaceVariant,
+        style = MaterialTheme.typography.bodySmall,
+        modifier = Modifier.padding(start = PenLabSpacing.xs),
+      )
     } else {
       Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(PenLabSpacing.lg)) { books() }
     }

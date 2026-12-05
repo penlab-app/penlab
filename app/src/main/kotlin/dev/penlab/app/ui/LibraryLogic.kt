@@ -96,6 +96,16 @@ fun continueNotebooks(notebooks: List<NotebookInfo>, current: String, limit: Int
   return notebooks.sortedByDescending { it.modified }.take(limit)
 }
 
+/**
+ * [notebooks] without the ones in [recent] (the Continue strip): each notebook appears once, under
+ * Continue while it is among the latest, and in its course or the loose list otherwise.
+ */
+fun withoutContinue(notebooks: List<NotebookInfo>, recent: List<NotebookInfo>): List<NotebookInfo> {
+  if (recent.isEmpty()) return notebooks
+  val shown = recent.mapTo(HashSet()) { it.id }
+  return notebooks.filter { it.id !in shown }
+}
+
 /** Which section headings the library shows: see [sectionHeadings]. */
 data class SectionHeadings(val continueStrip: Boolean, val folders: Boolean, val notebooks: Boolean)
 

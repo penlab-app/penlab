@@ -808,11 +808,13 @@ private fun LibraryGrid(
   onDeleteFolder: (String) -> Unit,
 ) {
   val recent = remember(notebooks, current) { continueNotebooks(notebooks, current) }
+  // The loose notebooks below skip what Continue already shows (a notebook is listed once).
+  val loose = remember(here, recent) { withoutContinue(here, recent) }
   // A term folder opens up into its courses (see courseFolders).
   val shelves = remember(folders, notebooks, current) { if (current.isEmpty()) courseFolders(folders, notebooks) else emptyList() }
   // Section headings only when there is more than one section to tell apart, and never one that
   // repeats the page title (see sectionHeadings).
-  val headings = sectionHeadings(recent.isNotEmpty(), subfolders.isNotEmpty(), here.isNotEmpty(), current)
+  val headings = sectionHeadings(recent.isNotEmpty(), subfolders.isNotEmpty(), loose.isNotEmpty(), current)
   val full: GridSpan = { GridItemSpan(maxLineSpan) }
   // A new sort starts at the top. The grid keeps the first visible card in place by its key, so
   // after "Kind" added a heading above that card the heading sat just out of view.
@@ -863,6 +865,7 @@ private fun LibraryGrid(
     if (current.isEmpty()) {
       items(shelves, key = { "shelf:$it" }, span = { GridItemSpan(maxLineSpan) }, contentType = { "shelf" }) { folder ->
         val inside = sortNotebooks(notebooks.filter { it.folder == folder || it.folder.startsWith("$folder/") }, sort)
+        val onShelf = withoutContinue(inside, recent)
         CourseShelf(
           name = folder.substringAfterLast("/"),
           parent = folder.substringBeforeLast("/", "").replace("/", " › "),
@@ -873,8 +876,9 @@ private fun LibraryGrid(
           onMove = { onMoveFolder(folder) },
           onColor = { onColorFolder(folder) },
           onDelete = { onDeleteFolder(folder) },
+          allUnderContinue = onShelf.isEmpty() && inside.isNotEmpty(),
         ) {
-          for (notebook in inside.take(SHELF_LIMIT)) {
+          for (notebook in onShelf.take(SHELF_LIMIT)) {
             NotebookCard(
               notebook, darkPage, coverFile,
               onOpen = { onOpen(notebook) }, onRename = { onRename(notebook) }, onMove = { onMove(notebook) },
@@ -901,13 +905,13 @@ private fun LibraryGrid(
     }
     // Loose notebooks after the folders. Sorted by Kind with several kinds present, each kind gets
     // its own heading (instead of the single "Notebooks" one) so the groups can be told apart.
-    val kindGroups = if (sort == LibrarySort.KIND) notebookGroups(here).takeIf { it.size > 1 } else null
+    val kindGroups = if (sort == LibrarySort.KIND) notebookGroups(loose).takeIf { it.size > 1 } else null
     if (kindGroups == null && headings.notebooks) {
       item(key = "notebooks-heading", span = full, contentType = "heading") {
         PenLabSectionHeader(NOTEBOOKS_HEADING, topPadding = PenLabSpacing.xs)
       }
     }
-    for ((group, members) in kindGroups ?: listOf(null to here)) {
+    for ((group, members) in kindGroups ?: listOf(null to loose)) {
       if (group != null) {
         item(key = "kind-heading:${group.name}", span = full, contentType = "heading") {
           PenLabSectionHeader(group.heading, topPadding = PenLabSpacing.xs)

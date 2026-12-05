@@ -3093,6 +3093,14 @@ private fun NoteScreen(
       }
     // The canvas flips the rotate knob below the box when it would sit under the top buttons.
     androidx.compose.runtime.SideEffect { canvas.setTopObstruction(selectionTopClearancePx.toFloat()) }
+    // The first page rests just below the islands, so its edge never runs behind them. The status
+    // bar counts whether it is showing or not, so the page does not jump when the wheel hides it.
+    val pageTopClearancePx =
+      with(density) {
+        if (chrome.topBar) WindowInsets.statusBarsIgnoringVisibility.getTop(density) + TOP_BUTTONS_HEIGHT.roundToPx()
+        else PenLabSpacing.lg.roundToPx()
+      }
+    androidx.compose.runtime.SideEffect { canvas.setTopChromeClearance(pageTopClearancePx.toFloat()) }
     val selectionBottomClearancePx =
       with(density) {
         safe.getBottom(density) + (if (dock.side == DockSide.BOTTOM) BarHeight + 24.dp else 12.dp).roundToPx()

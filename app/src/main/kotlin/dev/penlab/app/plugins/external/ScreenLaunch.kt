@@ -41,6 +41,8 @@ class ScreenData(
   val folderRoot: String = folder,
   /** Read-only JSON array of notebook metadata under [folderRoot], populated only when the screen declared `folderNotebooks`. */
   val folderNotebooksJson: String? = null,
+  /** Offer [PenLabBridge.FEATURE_BACKGROUND_WORK]: PenLab can take this screen's work over (false while it waits for another one). */
+  val backgroundWork: Boolean = false,
 )
 
 /** Building the Intent that opens a plugin's screen, and reading the answer. Calls that touch files belong on a worker thread. */
@@ -55,6 +57,9 @@ object ScreenLaunch {
     PenLabBridge.FEATURE_OPEN_TARGET,
     PenLabBridge.FEATURE_FOLDER_MENU,
   )
+
+  /** [HOST_FEATURES], plus [PenLabBridge.FEATURE_BACKGROUND_WORK] when PenLab can take a screen's work over right now. */
+  fun hostFeatures(backgroundWork: Boolean): Array<String> = if (backgroundWork) HOST_FEATURES + PenLabBridge.FEATURE_BACKGROUND_WORK else HOST_FEATURES
 
   /**
    * Builds the read-only `folderNotebooks` JSON array (`id`, `title`, `folder`, `pageCount`,
@@ -103,7 +108,7 @@ object ScreenLaunch {
           .putExtra(PenLabScreenContract.EXTRA_NOTEBOOK_TITLE, data.title)
           .putExtra(PenLabScreenContract.EXTRA_NOTEBOOK_FOLDER, data.folder)
           .putExtra(PenLabScreenContract.EXTRA_FOLDER_ROOT, data.folderRoot)
-          .putExtra(PenLabScreenContract.EXTRA_HOST_FEATURES, HOST_FEATURES)
+          .putExtra(PenLabScreenContract.EXTRA_HOST_FEATURES, hostFeatures(data.backgroundWork))
       if (PenLabBridge.INPUT_FOLDER_NOTEBOOKS in screen.inputs && data.folderNotebooksJson != null) {
         intent.putExtra(PenLabScreenContract.EXTRA_FOLDER_NOTEBOOKS, data.folderNotebooksJson)
       }

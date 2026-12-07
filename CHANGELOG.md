@@ -13,6 +13,7 @@ Work in progress, not released yet.
 - Pen options as spinning rings round the corner wheel (size, colour, pen, line), in place of the options panel in the wheel shape.
 - Library sidebar and a list view for the library, next to the cover grid.
 - Plugins can contribute their own stroke family and layer (in progress).
+- Plugin screens can hand long work to PenLab (`background-work`): the screen closes, PenLab shows a pill with a timer and stop, and places the result when it is ready, so text boxes and the keyboard work meanwhile.
 - A clear message when two plugins try to use the same plugin id.
 - A daily check for a new PenLab release (in progress).
 - Open-source project files: CI, contributing guide, code of conduct, security policy, issue and

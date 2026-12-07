@@ -90,6 +90,8 @@ class PluginRequest(
   val itemsFormat: Int = 0,
   /** Only for the media capabilities (`media:command`, `media:seek`). */
   val media: MediaRequest? = null,
+  /** Only for [PenLabBridge.CAP_WORK_RESULT]: the task id the screen gave in its "working" result. */
+  val task: String? = null,
 ) {
   /** The selected page items (empty when nothing is selected or the host is older than items format 1). */
   val selectionItems: List<SelectionItem> get() = selection?.items.orEmpty()
@@ -114,6 +116,7 @@ class PluginRequest(
       source?.let {
         put("source", JSONObject().put("displayName", it.displayName).put("mimeType", it.mimeType).put("suggestedTitle", it.suggestedTitle).put("file", it.file))
       }
+      task?.let { put("task", it) }
       media?.let {
         it.command?.let { command -> put("command", command) }
         it.ref?.let { ref -> put("ref", ref) }
@@ -139,6 +142,7 @@ class PluginRequest(
           o.optInt("strokesFormat", 0),
           o.optInt("itemsFormat", 0),
           if (o.has("command") || o.has("ref")) MediaRequest(o.optString("command").ifEmpty { null }, o.optString("ref").ifEmpty { null }, o.optLong("positionMs", 0L), o.optInt("recordingIndex", -1)) else null,
+          o.optString("task").ifEmpty { null },
         )
       }
 
@@ -154,6 +158,9 @@ class PluginRequest(
      */
     fun mediaSeek(ref: String, positionMs: Long, recordingIndex: Int = -1): String =
       PluginRequest(PenLabBridge.CAP_MEDIA_SEEK, media = MediaRequest(ref = ref, positionMs = positionMs.coerceAtLeast(0L), recordingIndex = recordingIndex.coerceAtLeast(-1))).toJson()
+
+    /** The request JSON PenLab sends for [PenLabBridge.CAP_WORK_RESULT]: `{"task": [task], ...}`. */
+    fun workResult(task: String): String = PluginRequest(PenLabBridge.CAP_WORK_RESULT, task = task).toJson()
 
     /** The selected items as the JSON array a request has under `selection.items` (a screen gets it as [PenLabScreenContract.EXTRA_SELECTION_ITEMS]). */
     fun selectionItemsJson(items: List<SelectionItem>): String = JSONArray().also { array -> items.forEach { array.put(itemJson(it)) } }.toString()
@@ -541,3 +548,32 @@ private inline fun <T> wire(block: () -> T): T =
   } catch (e: IllegalArgumentException) {
     throw WireFormatException(e.message ?: "bad value", e)
   }
+
+/**
+ * A screen's "working" result: `{"type":"working","task":...,"label":...}`. The screen closes and its work goes on; PenLab
+ * shows [label] with a timer and asks for the result with [PenLabBridge.CAP_WORK_RESULT] and [task]. Only for a PenLab that
+ * announced [PenLabBridge.FEATURE_BACKGROUND_WORK] (an older one rejects the unknown type as a malformed result).
+ */
+class WorkingResult(val task: String, val label: String) {
+  fun toJson(): String = JSONObject().put("type", TYPE).put("task", task).put("label", label).toString()
+
+  companion object {
+    const val TYPE = "working"
+
+    /** Longest task id and label PenLab accepts. */
+    const val MAX_TASK = 64
+    const val MAX_LABEL = 60
+
+    /** The working result in [json], or null if it is another result (or a malformed working one: blank or overlong fields). */
+    fun parse(json: String?): WorkingResult? {
+      if (json == null) return null
+      val o = runCatching { JSONObject(json) }.getOrNull() ?: return null
+      if (o.optString("type") != TYPE) return null
+      val task = o.optString("task")
+      val label = o.optString("label").trim()
+      if (task.isBlank() || task.length > MAX_TASK || label.isEmpty() || label.length > MAX_LABEL) return null
+      if (task.any { it.isISOControl() } || label.any { it.isISOControl() }) return null
+      return WorkingResult(task, label)
+    }
+  }
+}

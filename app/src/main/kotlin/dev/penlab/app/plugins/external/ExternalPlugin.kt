@@ -148,7 +148,7 @@ class ExternalPlugin(
       when (decl) {
         is CapabilityDecl.PageActionDecl -> ExternalPageAction(name, decl, transport, env, icon)
         is CapabilityDecl.ImporterDecl -> ExternalImporter(name, decl, transport, env)
-        is CapabilityDecl.ScreenDecl -> ExternalScreen(name, ComponentName(packageName, className(decl.activity, packageName)), decl.id, decl.label, decl.placement, icon, decl.inputs)
+        is CapabilityDecl.ScreenDecl -> ExternalScreen(name, ComponentName(packageName, className(decl.activity, packageName)), decl.id, decl.label, decl.placement, icon, decl.inputs, transport)
         is CapabilityDecl.MediaDecl -> ExternalMedia(name, packageName, decl, transport, icon)
         is CapabilityDecl.RecogniserDecl -> null // read, not hosted yet
       }
@@ -295,6 +295,8 @@ class ExternalScreen(
   override val externalIcon: ImageBitmap? = null,
   /** What PenLab prepares for this screen besides the selection (see [ScreenInputs]). */
   val inputs: Set<String> = emptySet(),
+  /** The plugin app's bound service, for work the screen handed over ([collectWork]); null in tests that never hand work over. */
+  private val transport: PluginTransport? = null,
 ) : ScreenPageAction, HasExternalIcon {
   override val enabledWhen: EnabledWhen =
     when (placement) {
@@ -304,4 +306,27 @@ class ExternalScreen(
     }
 
   override suspend fun run(selection: Selection, page: PageRef): PluginResult = PluginResult.None
+
+  /** True if this screen can hand its work over: PenLab can reach the plugin's service to collect it. */
+  val canHandOverWork: Boolean get() = transport != null
+
+  /**
+   * The result of the work this screen handed over with a "working" result ([dev.penlab.sdk.WorkingResult]): asks the plugin's
+   * service ([PenLabBridge.CAP_WORK_RESULT]) and waits up to [PluginTimeouts.WORK_MS]. The bound call also keeps the plugin's
+   * process alive while it works. [replaceable] as for the screen's own result. Throws like a page action; [cancelWork] makes
+   * it throw a CancellationException.
+   */
+  suspend fun collectWork(task: String, replaceable: Set<String>): PluginResult {
+    val t = transport ?: throw ExternalPluginException(FailureKind.UNAVAILABLE, pluginName, "no service to collect work from")
+    return withContext(Dispatchers.IO) {
+      t.call(PenLabBridge.CAP_WORK_RESULT, PluginRequest.workResult(task), Bundle(), PluginTimeouts.WORK_MS).orThrow(pluginName).use {
+        ResultMapper.toResult(ResultCodec.decode(it.resultJson), it.files, pluginName, replaceable)
+      }
+    }
+  }
+
+  /** The user stopped the handed-over work: the waiting call ends and the plugin is told to `cancel`. Blocks briefly (binder). */
+  fun cancelWork() {
+    transport?.cancel(PenLabBridge.CAP_WORK_RESULT)
+  }
 }

@@ -55,6 +55,9 @@ class PluginCall internal constructor(val capabilityId: String, val request: Plu
    */
   val mediaSeekRecordingIndex: Int get() = if (capabilityId == PenLabBridge.CAP_MEDIA_SEEK) request.media?.recordingIndex ?: -1 else -1
 
+  /** For [PenLabBridge.CAP_WORK_RESULT]: the task id the screen's "working" result named, else null. */
+  val workTask: String? get() = request.task?.takeIf { capabilityId == PenLabBridge.CAP_WORK_RESULT }
+
   /** For `media:command`: the notebook open in PenLab (`request.page.notebookId`), so a recording can be filed under it; null if none was sent. */
   val mediaNotebookId: String? get() = request.page?.notebookId?.takeIf { capabilityId == PenLabBridge.CAP_MEDIA_COMMAND }
 

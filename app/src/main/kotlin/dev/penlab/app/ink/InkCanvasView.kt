@@ -718,6 +718,84 @@ class InkCanvasView(
       if (!value.isLasso) clearSelection()
     }
 
+  // ---- Laser pointer -----------------------------------------------------------------------
+
+  /**
+   * The laser pointer is on (set by the screen only while it is available: Present mode, Projector view or screen
+   * recording). The pen then leaves a short red trail that fades out instead of drawing, selecting or filling. The trail is
+   * not part of the page: never saved, never in undo, never sent to a plugin or an export, so it lives only in
+   * [laserTrail] and on a view of its own. The S Pen side button still erases.
+   */
+  var laserActive: Boolean = false
+    set(value) {
+      if (field == value) return
+      field = value
+      if (value) {
+        clearSelection()
+        laserOverlay = LaserOverlay(context).also { addView(it, LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.MATCH_PARENT)) }
+      } else {
+        laserGesture = false
+        laserTrail.clear()
+        laserOverlay?.let { removeView(it) }
+        laserOverlay = null
+        requestProjectorPublish() // the projector draws one last frame without the trail
+      }
+    }
+
+  private val laserTrail = LaserTrail()
+  private var laserOverlay: LaserOverlay? = null
+
+  /** The pen is down and drawing the trail (so its moves are the laser's, not a stroke's). */
+  private var laserGesture = false
+  private val laserPoint = FloatArray(2)
+
+  private fun addLaserSample(x: Float, y: Float, timeMs: Long) {
+    laserPoint[0] = x
+    laserPoint[1] = y
+    screenToPage.mapPoints(laserPoint)
+    laserTrail.add(laserPoint[0], laserPoint[1], timeMs)
+  }
+
+  private fun startLaser(event: MotionEvent, index: Int) {
+    laserGesture = true
+    addLaserSample(event.getX(index), event.getY(index), event.eventTime)
+    laserChanged()
+  }
+
+  /** Every report since the last one (the pen reports faster than frames), then the newest. No allocation. */
+  private fun continueLaser(event: MotionEvent, index: Int) {
+    for (h in 0 until event.historySize) addLaserSample(event.getHistoricalX(index, h), event.getHistoricalY(index, h), event.getHistoricalEventTime(h))
+    addLaserSample(event.getX(index), event.getY(index), event.eventTime)
+    laserChanged()
+  }
+
+  private fun laserChanged() {
+    laserOverlay?.invalidate()
+    requestProjectorPublish()
+  }
+
+  /**
+   * The overlay the trail is drawn on, above everything else. It exists only while the laser is on and draws only while
+   * something is still visible: each frame it prunes the trail, draws it, and asks for one more frame only if the trail
+   * has not faded out yet. Touches pass through it to the canvas.
+   */
+  private inner class LaserOverlay(context: Context) : View(context) {
+    private val painter = LaserPainter()
+    private val lineWidthPx = LASER_WIDTH_DP * resources.displayMetrics.density
+
+    init {
+      importantForAccessibility = IMPORTANT_FOR_ACCESSIBILITY_NO
+    }
+
+    override fun onDraw(canvas: Canvas) {
+      val now = SystemClock.uptimeMillis()
+      laserTrail.prune(now)
+      if (!laserTrail.isVisible(now)) return
+      painter.draw(canvas, pageToScreen, laserTrail, now, lineWidthPx)
+      postInvalidateOnAnimation()
+    }
+  }
+
   /**
    * Where the current selection is on screen (canvas pixels), or null when nothing is selected
    * or it is being dragged. The screen uses it to show the selection's buttons.
@@ -1280,6 +1358,11 @@ class InkCanvasView(
               penStartLog.down(event, index, "erase")
               startErasing(event, index)
             }
+            // The laser pointer: a fading trail, no ink. (The side button was handled above, so it still erases.)
+            laserActive -> {
+              penStartLog.down(event, index, "laser")
+              startLaser(event, index)
+            }
             // A selection (from the lasso or a paste) can be moved or resized with any tool.
             tool.isLasso || isOnSelection(event, index) -> {
               penStartLog.down(event, index, "lasso")
@@ -1310,6 +1393,18 @@ class InkCanvasView(
         if (index < 0) return true
         if (!event.isPen(index)) penStartLog.foreignPointer() else penStartLog.move(event, index)
         predictor.record(event)
+        if (laserGesture) {
+          if (isErasing(event, index)) {
+            // The side button was pressed mid-trail: the trail stops and the pen erases from here.
+            laserGesture = false
+            laserTrail.lift(event.eventTime)
+            startErasing(event, index)
+            eraseAlong(event, index)
+          } else {
+            continueLaser(event, index)
+          }
+          return true
+        }
         if (liveRubberLine != null) {
           updateRubberLine(event, index)
           return true
@@ -1886,7 +1981,8 @@ class InkCanvasView(
     projectorPublishPending.set(false)
     publishProjector()
     // Keep publishing while a line is live or still waiting for its committed stroke.
-    if (liveMirror.needsFrames) requestProjectorPublish()
+    // ...and while the laser trail is still fading (it is drawn by the projector's own thread from the copy in each snapshot).
+    if (liveMirror.needsFrames || (laserOverlay != null && laserTrail.isVisible(SystemClock.uptimeMillis()))) requestProjectorPublish()
   }
 
   /** Publishes a snapshot at the next animation frame (coalesced). Any thread. */
@@ -2005,6 +2101,8 @@ class InkCanvasView(
     // Lines waiting for their committed stroke go out with every snapshot until one built from
     // history at or after their commit has been published (that snapshot carries the real stroke).
     val pendingLines = liveMirror.dropCommitted(projectorBuiltVersion, SystemClock.uptimeMillis())
+    val laserNow = SystemClock.uptimeMillis()
+    val laser = if (laserOverlay != null && laserTrail.isVisible(laserNow)) laserTrail.copy() else null
     val accent = pageEdgeAccent
     val edgePx = (if (accent != null) 1.5f * resources.displayMetrics.density else 1f) * zoom /
       pageToScreen.mapRadius(1f).coerceAtLeast(1e-6f)
@@ -2033,6 +2131,8 @@ class InkCanvasView(
         edgeColor = if (layout == null) 0 else (accent ?: InkColors.pageEdgeOnScreen(darkPage)),
         edgeWidthPx = edgePx.coerceAtLeast(1f),
         sceneVersion = projectorSceneVersion,
+        laser = laser,
+        laserWidth = LASER_WIDTH_DP * resources.displayMetrics.density / pageToScreen.mapRadius(1f).coerceAtLeast(1e-6f),
       ),
     )
   }
@@ -2941,6 +3041,11 @@ class InkCanvasView(
   }
 
   private fun endPenGesture(event: MotionEvent) {
+    if (laserGesture) {
+      laserGesture = false
+      laserTrail.lift(event.eventTime) // the trail goes on fading by itself
+      laserChanged()
+    }
     erasingGesture = false
     resetEraserVelocity()
     // The erase drag becomes an undo step only here, after the last report of the drag saw an empty
@@ -2964,7 +3069,7 @@ class InkCanvasView(
 
   /** Erasing when the eraser tool is picked, the side button is held, or the pen is flipped. */
   private fun isErasing(event: MotionEvent, index: Int): Boolean =
-    tool.isEraser ||
+    (tool.isEraser && !laserActive) ||
       event.getToolType(index) == MotionEvent.TOOL_TYPE_ERASER ||
       event.buttonState and MotionEvent.BUTTON_STYLUS_PRIMARY != 0
 
@@ -5073,6 +5178,9 @@ class InkCanvasView(
 
     /** An end drag shorter than this (screen dp) is a tap, not an edit. */
     const val MIN_LINE_DRAG_DP = 2f
+
+    /** The laser pointer's line width (a dot a little bigger than a pen's tip, readable from the back of a classroom). */
+    const val LASER_WIDTH_DP = 4f
 
     const val MIN_ZOOM = BASE_MIN_ZOOM
     const val MAX_ZOOM = BASE_MAX_ZOOM

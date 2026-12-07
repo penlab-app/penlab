@@ -142,6 +142,9 @@ sealed class DockItem(val key: Int) {
 
   data object Layers : DockItem(LAYERS_CELL)
 
+  /** The laser pointer: only on the bar while it is available (Present, Projector view, screen recording). Not a tool slot: it is never saved. */
+  data object Laser : DockItem(-13)
+
   data object More : DockItem(MORE_CELL)
 }
 
@@ -170,6 +173,7 @@ internal fun collapsedToolbarItems(
 ): List<DockItem> {
   val essential =
     items.filter { item ->
+      item is DockItem.Laser ||
       item is DockItem.Tool &&
         tools.getOrNull(item.index)?.let {
           it.kind == InkTool.Kind.PEN || it.isEraser || item.index == selectedIndex
@@ -590,6 +594,8 @@ fun DockedToolbar(
   /** Height the bottom bar covers (px; 0 when it is not docked at the bottom), so the page's end clears it. */
   onBottomCovered: (Float) -> Unit = {},
   instrumentsActive: Boolean = false,
+  /** The laser pointer is switched on: its cell shows as active and no tool does (pass `selectedIndex = -1`). */
+  laserOn: Boolean = false,
   /**
    * The pen rings for the tool in slot `toolIndex`, shown in place of [panel] when the dock is a
    * corner wheel, the open panel belongs to a pen or highlighter and the rings fit on the screen
@@ -641,6 +647,7 @@ fun DockedToolbar(
       canRedo = canRedo,
       canClear = canClear,
       instrumentsActive = instrumentsActive,
+      laserOn = laserOn,
       moreHoldsTool = moreHoldsTool,
       openPanelKey = panelKey,
       round = round,
@@ -713,7 +720,7 @@ fun DockedToolbar(
   ) {
     when {
       side.isVertical -> Rail(dock, side, shownItems, tools, insets, startGrip, endGrip, onDragStart, isPalm, cell, shapeLayer.align(if (side == DockSide.LEFT) Alignment.CenterStart else Alignment.CenterEnd))
-      side.isCorner -> Wheel(dock, side, items, tools, selectedIndex, darkPage, mmPerDp, insets, scope, onDragStart, onItem, isPalm, cell, shapeLayer)
+      side.isCorner -> Wheel(dock, side, items, tools, selectedIndex, laserOn, darkPage, mmPerDp, insets, scope, onDragStart, onItem, isPalm, cell, shapeLayer)
       else -> Bar(dock, side, shownItems, tools, insets, startGrip, endGrip, onDragStart, isPalm, cell, shapeLayer)
     }
     if (dock.dragging) DragBall(dock, tools.getOrNull(selectedIndex), darkPage, mmPerDp)
@@ -976,7 +983,7 @@ internal fun wheelRingItems(items: List<DockItem>, tools: List<InkTool>): Pair<L
         InkTool.Kind.PEN -> inner.add(item)
         else -> outer.add(item)
       }
-      DockItem.Instruments, DockItem.Paper, DockItem.Clear, DockItem.More, DockItem.Undo, DockItem.Redo -> outer.add(item)
+      DockItem.Instruments, DockItem.Paper, DockItem.Clear, DockItem.More, DockItem.Undo, DockItem.Redo, DockItem.Laser -> outer.add(item)
       DockItem.Layers -> {}
     }
   }
@@ -1012,6 +1019,7 @@ private fun Wheel(
   items: List<DockItem>,
   tools: List<InkTool>,
   selectedIndex: Int,
+  laserOn: Boolean,
   darkPage: Boolean,
   mmPerDp: Float,
   insets: DockInsets,
@@ -1474,6 +1482,9 @@ private fun Wheel(
       ) {
         // The tool sample leans a little towards the finger while pulling.
         val pull = dock.pull
+        if (laserOn) {
+          Icon(PenLabIcons.Laser, contentDescription = null, tint = PenLabColors.icon, modifier = Modifier.size(PenLabLayout.iconMedium))
+        }
         tools.getOrNull(selectedIndex)?.let {
           ToolGlyph(
             it, darkPage, mmPerDp,
@@ -1575,6 +1586,7 @@ private fun dockLabel(item: DockItem, tools: List<InkTool>): String =
     DockItem.Clear -> "Clear page"
     DockItem.Layers -> "Layers"
     DockItem.More -> "More tools"
+    DockItem.Laser -> "Laser pointer"
   }
 
 private const val HOLD_TO_MOVE_MS = 650L // was 450: a slow hub pull turned into toolbar-move (QA 26 Nov)
@@ -1925,6 +1937,7 @@ private fun DockCell(
   canRedo: Boolean,
   canClear: Boolean,
   instrumentsActive: Boolean,
+  laserOn: Boolean,
   moreHoldsTool: Boolean,
   openPanelKey: Int?,
   round: Boolean,
@@ -1952,6 +1965,7 @@ private fun DockCell(
     DockItem.Instruments -> ActionCell(PenLabIcons.Ruler, "Tools: ruler, protractor, shape snap", enabled = true, active = openPanelKey == INSTRUMENTS_CELL || instrumentsActive, showActiveDot = instrumentsActive, round = round, compactHorizontal = compactHorizontal, modifier = track) { onItem(item) }
     DockItem.More -> ActionCell(PenLabIcons.ChevronDown, if (moreHoldsTool) "More tools, a tool from here is active" else "More tools", enabled = true, active = openPanelKey == MORE_CELL || moreHoldsTool, showActiveDot = moreHoldsTool, round = round, compactHorizontal = compactHorizontal, modifier = track) { onItem(item) }
     DockItem.Clear -> ActionCell(PenLabIcons.Clear, "Clear page", enabled = canClear, active = false, showActiveDot = false, round = round, compactHorizontal = compactHorizontal, modifier = track) { onItem(item) }
+    DockItem.Laser -> ActionCell(PenLabIcons.Laser, if (laserOn) "Laser pointer, on" else "Laser pointer", enabled = true, active = laserOn, showActiveDot = laserOn, round = round, compactHorizontal = compactHorizontal, modifier = track) { onItem(item) }
     DockItem.Layers -> ActionCell(PenLabIcons.Layers, "Layers", enabled = true, active = openPanelKey == LAYERS_CELL, showActiveDot = false, round = round, compactHorizontal = compactHorizontal, modifier = track) { onItem(item) }
   }
 }

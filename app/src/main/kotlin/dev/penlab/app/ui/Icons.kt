@@ -31,6 +31,7 @@ import com.adamglin.phosphoricons.duotone.ClipboardText
 import com.adamglin.phosphoricons.duotone.CloudArrowUp
 import com.adamglin.phosphoricons.duotone.CompassTool
 import com.adamglin.phosphoricons.duotone.Copy
+import com.adamglin.phosphoricons.duotone.Crosshair
 import com.adamglin.phosphoricons.duotone.CopySimple
 import com.adamglin.phosphoricons.duotone.CornersIn
 import com.adamglin.phosphoricons.duotone.CornersOut
@@ -100,6 +101,8 @@ object PenLabIcons {
   val Redo: ImageVector get() = PhosphorIcons.Duotone.ArrowArcRight
   val Clear: ImageVector get() = PhosphorIcons.Duotone.Broom
   val Eraser: ImageVector get() = PhosphorIcons.Duotone.Eraser
+  /** The laser pointer (Present mode, Projector view, screen recording). */
+  val Laser: ImageVector get() = PhosphorIcons.Duotone.Crosshair
   val Lasso: ImageVector get() = PhosphorIcons.Duotone.Lasso
   val Pen: ImageVector get() = PhosphorIcons.Duotone.PenNib
   val Hand: ImageVector get() = PhosphorIcons.Duotone.Hand

@@ -75,6 +75,10 @@ class ProjectorSnapshot(
   val edgeWidthPx: Float = 1f,
   /** Monotonic version bumped whenever static scene contents change on the main thread. */
   val sceneVersion: Long = 0L,
+  /** The laser pointer's trail in page units (an independent copy, never changed), or null when none is visible. */
+  val laser: dev.penlab.app.ink.LaserTrail? = null,
+  /** The laser line's width in page units (the same size on screen as on the tablet). */
+  val laserWidth: Float = 0f,
 )
 
 /** A committed stroke for the projector: the immutable ink, drawn as a round polyline in its screen colour. */
@@ -198,6 +202,8 @@ internal class ProjectorSurfaceView(context: Context) : SurfaceView(context), Su
   private val paint = Paint()
   private val rect = RectF()
   private val liveStroke = android.graphics.Path()
+  private val laserPainter = dev.penlab.app.ink.LaserPainter()
+  private var laserShown = false // render thread only: the last frame drew a laser, so one more frame must clear it
   private val livePaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
     style = Paint.Style.STROKE
     strokeCap = Paint.Cap.ROUND
@@ -227,9 +233,11 @@ internal class ProjectorSurfaceView(context: Context) : SurfaceView(context), Su
     scheduled = false
     val s = snapshot ?: return@FrameCallback
     val surf = surface ?: return@FrameCallback
-    val live = s.livePoints != null
-    if (!live && s === lastDrawn) return@FrameCallback
-    draw(surf, s)
+    val now = android.os.SystemClock.uptimeMillis()
+    val laserVisible = s.laser?.isVisible(now) == true
+    val live = s.livePoints != null || laserVisible
+    if (!live && s === lastDrawn && !laserShown) return@FrameCallback
+    draw(surf, s, now, laserVisible)
     lastDrawn = s
     if (live) schedule()
   }
@@ -292,7 +300,7 @@ internal class ProjectorSurfaceView(context: Context) : SurfaceView(context), Su
     canvas.restore()
   }
 
-  private fun draw(surf: Surface, s: ProjectorSnapshot) {
+  private fun draw(surf: Surface, s: ProjectorSnapshot, now: Long, laserVisible: Boolean) {
     val canvas: Canvas = try {
       surf.lockHardwareCanvas()
     } catch (e: Exception) {
@@ -305,7 +313,7 @@ internal class ProjectorSurfaceView(context: Context) : SurfaceView(context), Su
         return
       }
       val pts = s.livePoints
-      val hasLive = (pts != null && s.liveCount > 0) || s.pendingLines.isNotEmpty()
+      val hasLive = (pts != null && s.liveCount > 0) || s.pendingLines.isNotEmpty() || laserVisible
       val mode =
         if (maxCacheDimensionOk(canvas.width, canvas.height)) {
           cacheTracker.decide(canvas.width, canvas.height, s.sceneVersion, m, hasLive)
@@ -344,6 +352,15 @@ internal class ProjectorSurfaceView(context: Context) : SurfaceView(context), Su
         // Lines the pen has lifted from but the page has not committed yet, oldest first, then the live one.
         for (line in s.pendingLines) drawLine(canvas, line.points, line.count, line.color, line.size)
         if (pts != null && s.liveCount > 0) drawLine(canvas, pts, s.liveCount, s.liveColor, s.liveSize)
+        canvas.restore()
+      }
+      laserShown = laserVisible
+      val laser = s.laser
+      if (laserVisible && laser != null) {
+        matrix.setValues(m)
+        canvas.save()
+        canvas.concat(matrix)
+        laserPainter.draw(canvas, null, laser, now, s.laserWidth)
         canvas.restore()
       }
     } finally {

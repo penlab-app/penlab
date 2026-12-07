@@ -60,6 +60,7 @@ The **⋮** menu has an **In class** section with two tools.
 - Two faint buttons sit in the bottom-right corner: **Show pen tools / Hide pen tools** (the pencil) and **Exit present mode** (the cross). Show the pen tools when you want to change pen or colour, and hide them again.
 - The screen stays awake while you present.
 - Pressing **Back** leaves Present mode first.
+- **Laser pointer.** Show the pen tools and tap the **Laser** button (the crosshair) next to them: the pen now leaves a short red trail that fades out in under a second, in Present mode and on a connected projector too. It draws nothing on the page: it is not saved, not part of undo and not in exports. The S Pen side button still erases, and tapping any other tool turns the laser off. The Laser button is also offered while your screen is being recorded (Android 15 or newer), and it is hidden the rest of the time.
 - When you leave, the page goes back to the zoom and position it had before you started.
 
 ### Projector view

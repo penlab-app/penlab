@@ -48,8 +48,20 @@ A plugin decides where its features go. Typical places are:
 - The **More** menu of the selection bar, when something is selected.
 - The **⋮** file menu.
 - A button of its own at the right of the top bar.
+- A folder's **⋮** menu and the header inside a folder, with the plugin's own icon.
 
 Importers also show up in the library's **Import** menu, which then lists the formats you can bring in.
+
+## When a plugin gives you a result
+
+A result that is new (a picture, a drawing, typed text) lands on the page as a **preview**. It is selected, so you can move, resize or turn it at once, and two buttons sit on its box:
+
+- The **tick** keeps it.
+- The **cross** discards it, and the page goes back to how it was.
+
+When the result is a new version of something you selected, such as handwriting turned into typed maths, a **Replace handwriting** switch sits beside the tick. It is off by default. Switch it on and the tick also removes the handwriting the result was made from. Undo brings it back. Doing anything else on the page keeps the result as it is.
+
+A plugin can also take a long job off your hands. The plugin's screen closes, and a small pill at the top shows what is being made, a timer and a **stop** button. The keyboard and text boxes work meanwhile. When the work is done, PenLab places the result as a preview. Tap **stop** to cancel.
 
 ## Install a plugin from a file
 

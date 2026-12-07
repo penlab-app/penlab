@@ -7,8 +7,8 @@ How to get new versions of PenLab, what the version numbers mean, and how to tel
 1. Open **Settings › Updates**.
 2. Tap **Check for updates**. PenLab asks GitHub for the newest release.
 3. The row then says one of:
-    - **Up to date: PenLab 0.1.1**
-    - **v0.2.0 is available (you have 0.1.1)**, and the button becomes **Install the update**.
+    - **Up to date: PenLab 0.1.2**
+    - **v0.2.0 is available (you have 0.1.2)**, and the button becomes **Install the update**.
     - **No updates published yet.**
     - **Couldn't check (no internet?).**
 4. Tap **Install the update**. PenLab downloads the new APK (you see the percentage) and hands it to Android's own installer.
@@ -24,9 +24,13 @@ The first time you update this way, Android needs permission for PenLab to insta
 
 Switch it on, then go back to PenLab. **The install continues by itself**; you do not have to tap anything again.
 
+### Automatic check
+
+About once a day, when you open the app, PenLab looks for a newer release and tells you with a message that has an **Install** action. Each release is announced once. Switch this off with **Settings › Updates › Check for updates automatically**.
+
 ### What PenLab sends
 
-PenLab only checks when you tap **Check for updates**. It makes one anonymous request to GitHub's public release list and sends nothing about you or your notes.
+Both the automatic check and **Check for updates** make one anonymous request to GitHub's public release list. Nothing about you or your notes is sent. This and the one-time handwriting model download are the only network use in the app.
 
 !!! note "Only real releases"
     The updater follows GitHub's **latest** release. Pre-release versions (those with a dash, such as `0.2.0-beta.1`) are not offered by **Check for updates**.
@@ -37,15 +41,15 @@ If you installed with [Obtainium](install.md#option-2-obtainium), it checks for 
 
 ## Version numbers
 
-PenLab uses **semantic versions**: `MAJOR.MINOR.PATCH`, for example `0.1.1`.
+PenLab uses **semantic versions**: `MAJOR.MINOR.PATCH`, for example `0.1.2`.
 
 - **PATCH** (the last number) goes up for fixes.
 - **MINOR** goes up when features are added.
 - **MAJOR** goes up for big changes.
-- A version that starts with **0** (like `0.1.1`) means **early**: it works and the developers use it, but things can still change.
+- A version that starts with **0** (like `0.1.2`) means **early**: it works and the developers use it, but things can still change.
 - A dash adds a pre-release label: `0.2.0-beta.1` comes *before* `0.2.0`.
 
-The version you are running is shown under **Settings › Updates** ("PenLab 0.1.1"). A build made by a developer between releases looks like `0.1.1+3.abc1234`: the part after the `+` says how many changes came after the release and is ignored when versions are compared.
+The version you are running is shown under **Settings › Updates** ("PenLab 0.1.2"). A build made by a developer between releases looks like `0.1.2+3.abc1234`: the part after the `+` says how many changes came after the release and is ignored when versions are compared.
 
 !!! warning "Updates must be signed by the same key"
     Android only lets an app be updated by a file signed with the same key. Official releases are all signed with the PenLab key, so they update each other. A copy someone built themselves is signed differently and cannot be updated over an official one (or the other way round). See [Troubleshooting](troubleshooting.md).

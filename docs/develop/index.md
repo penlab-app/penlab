@@ -9,8 +9,8 @@ PenLab is a Kotlin and Jetpack Compose app. The ink canvas itself is a classic A
 | Module | What it is |
 |---|---|
 | `:app` | The PenLab app (application id `dev.penlab.app`). |
-| `:plugin-api` | The in-process plugin API: plain data types and interfaces (`dev.penlab.plugin`). See [`plugin-api-spec.md`](../plugin-api-spec.md). |
-| `:plugin-sdk` | What a plugin **app** and PenLab share: the AIDL interface, the JSON wire format, the service base class (`dev.penlab.sdk`). See [`plugin-bridge.md`](../plugin-bridge.md). |
+| `:plugin-api` | The in-process plugin API: plain data types and interfaces (`dev.penlab.plugin`). See the [plugin developer guide](../plugins/index.md) and [capabilities](../plugins/capabilities.md). |
+| `:plugin-sdk` | What a plugin **app** and PenLab share: the AIDL interface, the JSON wire format, the service base class (`dev.penlab.sdk`). See the [bridge](../plugins/bridge.md). |
 | `:sample-plugin` | A complete, tiny plugin app to copy from. |
 
 ## The one rule: nothing on the ink path
@@ -91,7 +91,7 @@ A notebook folder holds, among other things: `notebook.properties` (title, folde
 - `plugins/host/` is what plugin apps can call back into (media hosting).
 - `PluginConvert.kt`, `PluginStrokes.kt` and `PluginItemMaterialiser.kt` convert between page objects and the API's plain data (page units versus millimetres).
 
-The contracts are in [`plugin-api-spec.md`](../plugin-api-spec.md) and [`plugin-bridge.md`](../plugin-bridge.md).
+The contracts are in the [plugin developer guide](../plugins/index.md): the [data model](../plugins/data-model.md) and the [bridge](../plugins/bridge.md).
 
 ### `update/`
 
@@ -135,5 +135,5 @@ The detailed reference for each area:
 Also:
 
 - [Building and releasing](building.md)
-- [`plugin-api-spec.md`](../plugin-api-spec.md) and [`plugin-bridge.md`](../plugin-bridge.md) for the plugin contracts
+- The [plugin developer guide](../plugins/index.md) for the plugin contracts
 - [`DESIGN.md`](https://github.com/penlab-app/penlab/blob/main/DESIGN.md) for UI rules and the reasons behind them

@@ -59,11 +59,23 @@ hide:
 
     Present mode shows only the page; projector view keeps your tools on the tablet and puts the page on the big screen.
 
+-   :material-folder-search-outline: **Find and organise**
+
+    ---
+
+    Courses and folders with a sidebar, grid or list view, and one search box for notebook names, folder names and your handwriting.
+
+-   :material-puzzle-outline: **Plugins**
+
+    ---
+
+    Extra features come from separate plugin apps you switch on yourself. A plugin's result lands as a preview you keep or discard. [Learn more](guide/plugins.md).
+
 -   :material-shield-lock-outline: **Private by design**
 
     ---
 
-    No account, no tracking. Your notes stay on your tablet. Handwriting search runs on the device.
+    No account, no tracking. Your notes stay on your tablet and handwriting search runs on the device. Lock a folder behind your fingerprint or PIN, and encrypt it if you like. PenLab only contacts GitHub to look for updates, and you can switch that off.
 
 </div>
 

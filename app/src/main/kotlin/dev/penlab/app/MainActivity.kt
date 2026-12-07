@@ -564,7 +564,10 @@ class MainActivity : ComponentActivity() {
     Thread {
       val apk = java.io.File(dev.penlab.app.update.Updates.apkDir(this), "penlab-${release.version}.apk")
       val ok = runCatching {
-        if (!apk.exists()) dev.penlab.app.update.Updates.download(release.apkUrl, apk) { p -> runOnUiThread { updateStatus = "Downloading ${release.tag}… ${(p * 100).toInt()}%" } }
+        // Always download afresh: a file left by an earlier attempt may be a different build of the same
+        // version (0.1.3's APK was re-signed on 8 Dec), and Android then refuses it as "package conflicts".
+        apk.delete()
+        dev.penlab.app.update.Updates.download(release.apkUrl, apk) { p -> runOnUiThread { updateStatus = "Downloading ${release.tag}… ${(p * 100).toInt()}%" } }
       }.isSuccess
       runOnUiThread {
         if (!ok) {

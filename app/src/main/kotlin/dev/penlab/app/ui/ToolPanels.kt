@@ -746,6 +746,11 @@ fun MoreToolsPanel(
   modifier: Modifier = Modifier,
   /** Screens that plugin apps placed in this panel; the "Plugins" group is not drawn when empty. */
   pluginItems: List<MenuAction> = emptyList(),
+  /**
+   * Opens "Get plugins". Shown only while no plugin has put anything here, which is where someone looking
+   * for more tools ends up; once a plugin fills the panel, the catalog stays one step away in Settings.
+   */
+  onGetPlugins: (() -> Unit)? = null,
 ) {
   val scheme = MaterialTheme.colorScheme
   PenLabPopoverSurface(
@@ -771,7 +776,12 @@ fun MoreToolsPanel(
       PenLabMenuSectionTitle("Canvas")
       PenLabMenuItem(label = "Layers", icon = PenLabIcons.Layers, onClick = onOpenLayers, iconWell = true)
 
-      if (pluginItems.isNotEmpty()) PluginActionGroups(pluginItems)
+      if (pluginItems.isNotEmpty()) {
+        PluginActionGroups(pluginItems)
+      } else if (onGetPlugins != null) {
+        PenLabMenuSectionTitle("Plugins")
+        PenLabMenuItem(label = "Get plugins", icon = PenLabIcons.Plugin, onClick = onGetPlugins, iconWell = true)
+      }
 
       HorizontalDivider(
         color = scheme.outlineVariant,

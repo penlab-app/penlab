@@ -176,6 +176,16 @@ class ExternalPluginManager(
     rescan()
   }
 
+  /**
+   * Switches [pkg] off whatever its signature says: the catalog installed it, but its certificate is not
+   * the one the catalog lists, so it must not start on its own (a Trusted plugin otherwise would, and an
+   * old consent kept by package name would too). The user can still switch it on in Settings.
+   */
+  fun holdOff(pkg: String) {
+    consent.apply(pkg, false)
+    apply()
+  }
+
   /** The user accepted [pkg]'s consent dialog. */
   fun accept(pkg: String) {
     consent.accept(pkg)

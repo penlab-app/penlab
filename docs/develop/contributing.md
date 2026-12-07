@@ -12,7 +12,7 @@ PenLab is free software under the [GNU GPL v3.0](https://github.com/penlab-app/p
 4. **Documentation moves with the code.** If you change behaviour a user sees, update the page in `docs/guide/`; if you change a format, a package or a flow, update the matching page in `docs/develop/`. The docs site is built from `docs/` with `mkdocs build --strict` by `.github/workflows/docs.yml` on every push to `main` that touches the docs, so a broken link fails the build.
 5. **Releases** are cut by the maintainers with `tools/release.sh` (see [Building](building.md)). Do not commit signing keys, ever.
 
-Do not add anything that sends data off the device without a clear need and an explicit user action. At the moment the app's network use is the update check (only when asked) and the one-time handwriting model download.
+Do not add anything that sends data off the device without a clear need and an explicit user action. At the moment the app's network use is the update check (when asked, and once a day if that switch is on), the plugin catalog (only while **Get plugins** is open, and the downloads the user starts there) and the one-time handwriting model download.
 
 ## What to protect
 

@@ -1,6 +1,6 @@
 # Publishing your plugin
 
-PenLab has no plugin store. A plugin is an APK that you hand to people, usually through GitHub Releases. This page covers building a release, signing it, how users install and update it, and what you can and cannot rely on when PenLab changes.
+A plugin is an APK. You can hand it to people yourself, usually through GitHub Releases, or have it listed in PenLab's catalog (**Settings › Plugins › Get plugins**), which installs and updates it with a tap. This page covers building a release, signing it, how users install and update it, the catalog, and what you can and cannot rely on when PenLab changes.
 
 ## Build a release APK
 
@@ -69,6 +69,7 @@ In your README, state which PenLab version(s) you tested, what the plugin sends 
 
 ## How users install it
 
+- **From the catalog, inside PenLab.** **Settings › Plugins › Get plugins** lists the plugins of the `penlab-app/plugins` repository and installs one with a tap. See [The catalog](#the-catalog) below.
 - **From a file, inside PenLab.** **Settings › Plugins › Install a plugin from a file**: pick the APK (from Downloads, Drive, a chat) and confirm Android's installer. The first time, Android asks the user to allow **Install unknown apps** for PenLab. PenLab copies the file into its cache and hands it to Android's own installer; Android asks before every install.
 - **Like any APK.** Open the file, or `adb install`.
 - **With Obtainium.** Obtainium is a third-party app that tracks GitHub releases and updates APKs from them. A user adds your repository's URL in Obtainium, and it installs and updates the plugin from your releases. PenLab does not integrate with Obtainium; it simply finds the plugin once it is installed. This works best when each release has a single `.apk` asset.
@@ -83,9 +84,56 @@ Publish a new release with a higher `versionCode`, signed with the **same key**,
 - makes PenLab rescan while it is open (it listens for package replacement),
 - needs no change in PenLab.
 
-PenLab checks only **its own** releases for updates; it does not look for plugin updates. Users update a plugin by installing a newer APK (by hand, or automatically through Obtainium).
+PenLab's daily update check looks only at **its own** releases. For plugins listed in the catalog, **Get plugins** shows **Update** when the catalog lists a higher `versionCode` than the installed one (checked when the user opens the page; there is no background check). Other plugins are updated by installing a newer APK (by hand, or automatically through Obtainium).
 
 If your update changes the manifest, PenLab reads the new one at the next scan. Capabilities you remove disappear from the menus. Anything your plugin already placed on a page stays: it is ordinary page content.
+
+## The catalog
+
+**Get plugins** reads one file, `index.json`, from the newest release of the `penlab-app/plugins` repository:
+
+```
+https://github.com/penlab-app/plugins/releases/latest/download/index.json
+```
+
+That repository's CI builds each plugin, attaches the APKs to a release and writes the index. Its format (format version 1):
+
+```json
+{"formatVersion": 1, "generatedAt": "2026-12-07T10:00:00Z", "release": "<tag>",
+ "plugins": [{"packageName": "org.example.wordcount", "pluginId": "wordcount", "name": "Word count",
+   "summary": "Counts the words you wrote.", "versionCode": 12, "versionName": "0.3.0",
+   "apk": "wordcount.apk", "url": "https://github.com/penlab-app/plugins/releases/download/<tag>/wordcount.apk",
+   "sha256": "<hex>", "sizeBytes": 1234567, "signingCertSha256": "<hex>", "minHostApi": 2}]}
+```
+
+What PenLab does with it (code: `app/.../plugins/catalog/`):
+
+- **Addresses.** The index and every `url` must be `https://github.com/penlab-app/plugins/...`. Redirects are followed by hand and only to that repository or to GitHub's file hosts (`release-assets.githubusercontent.com`, `objects.githubusercontent.com`). Anything else is refused. An entry with another address is left out.
+- **Sizes.** The index may be at most 256 KB, an APK at most 150 MB, enforced while downloading.
+- **Checks before installing.** The download must have exactly `sizeBytes` bytes and the given `sha256`; the file must be the app `packageName`, signed with the certificate `signingCertSha256` (SHA-256 of the signing certificate, as `apksigner verify --print-certs` prints it; colons and upper case are accepted). If not, nothing is installed. After installing, the certificate is checked again; a plugin that fails is kept off.
+- **Compatibility.** Entries with `minHostApi` above the bridge version PenLab speaks (now **2**) are not shown (the page says how many need a newer PenLab). A `formatVersion` above 1 makes the page ask the user to update PenLab.
+- **Leniency.** Unknown fields are ignored. A malformed entry is left out; the others are still listed. `summary`, `versionName`, `pluginId` and `minHostApi` are optional (`minHostApi` defaults to 1). The `apk` field is informational: PenLab names the downloaded file by its SHA-256.
+- **Install.** Android's PackageInstaller session API, with the expected package name, so Android itself refuses another app. Android asks the user to confirm; PenLab holds `UPDATE_PACKAGES_WITHOUT_USER_ACTION`, so Android may skip the prompt for an update of a plugin PenLab installed.
+- **Privacy.** One anonymous GET for the index when the user opens the page, and one per install; User-Agent `PenLab-Android`, no cookies, nothing about the user.
+
+### Testing the catalog (debug builds)
+
+A **debug** build of PenLab (`./gradlew :app:assembleDebug`) has a field at the bottom of **Get plugins**, "Debug build: test catalog address". Type the address of a test `index.json` and tap **Use**; empty means the real catalog. The test address's origin (scheme, host and port) is then allowed for the index and the APKs it lists, and debug builds accept plain `http`. Release builds have neither the field nor the override (the code lives in `app/src/debug`, with an empty twin in `app/src/release`).
+
+For example, with a plugin APK on a laptop and the tablet on `adb`:
+
+```sh
+mkdir catalog-test && cp my-plugin.apk catalog-test/ && cd catalog-test
+sha256sum my-plugin.apk                     # -> "sha256"
+stat -c %s my-plugin.apk                    # -> "sizeBytes"
+apksigner verify --print-certs my-plugin.apk | grep SHA-256   # -> "signingCertSha256"
+aapt2 dump badging my-plugin.apk | head -1  # -> packageName, versionCode, versionName
+# write index.json with "url": "http://localhost:8765/my-plugin.apk", then:
+adb reverse tcp:8765 tcp:8765
+python3 -m http.server 8765
+```
+
+and use `http://localhost:8765/index.json` as the test address.
 
 ## Uninstalling
 
@@ -124,5 +172,5 @@ PenLab is free software under the GNU General Public License v3.0. The plugin SD
 - [ ] Release variant tested on a device, with shrinking if you use it.
 - [ ] `permissions` in the JSON match what you use; README says what is sent where.
 - [ ] Source available under a GPL-compatible licence.
-- [ ] GitHub release with one APK and its SHA-256.
+- [ ] GitHub release with one APK and its SHA-256 (or the plugin added to the `penlab-app/plugins` catalog).
 - [ ] Tested on the current PenLab release, with the version noted in the README.

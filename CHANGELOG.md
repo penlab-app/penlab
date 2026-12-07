@@ -15,6 +15,7 @@ Work in progress, not released yet.
 - Plugins can contribute their own stroke family and layer (in progress).
 - Plugin screens can hand long work to PenLab (`background-work`): the screen closes, PenLab shows a pill with a timer and stop, and places the result when it is ready, so text boxes and the keyboard work meanwhile.
 - A clear message when two plugins try to use the same plugin id.
+- **Get plugins** (Settings › Plugins, and the toolbar's More panel while it has no plugins): lists the PenLab plugins collection and installs or updates a plugin with one tap. Downloads come only from the `penlab-app/plugins` GitHub releases and are checked (size, SHA-256, package, signing certificate) before Android is asked; one anonymous request, nothing about you is sent.
 - A daily check for a new PenLab release (in progress).
 - Stroke smoothing setting (Off / Light / Strong) under Pressure sensitivity. Light is how strokes were always drawn and stays the default; the tip of the line never lags the pen.
 - Open-source project files: CI, contributing guide, code of conduct, security policy, issue and

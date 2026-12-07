@@ -6,6 +6,11 @@
     <uses-permission android:name="android.permission.INTERNET" />
     <!-- Updates and plugins are installed from APKs (no store): Android still asks the user each time. -->
     <uses-permission android:name="android.permission.REQUEST_INSTALL_PACKAGES" />
+    <!--
+      Settings › Plugins › Get plugins: lets Android update a plugin that PenLab itself installed from the
+      catalog without asking again (Android 12+ decides; a first install always asks). Normal permission.
+    -->
+    <uses-permission android:name="android.permission.UPDATE_PACKAGES_WITHOUT_USER_ACTION" />
     <!-- Settings › Plugins › Uninstall: opens Android's own uninstall prompt for a plugin app. -->
     <uses-permission android:name="android.permission.REQUEST_DELETE_PACKAGES" />
     <!-- Locked folders: the system fingerprint/face/PIN prompt (a normal permission, granted at install). -->
@@ -127,6 +132,14 @@
         <service
             android:name=".plugins.host.MediaHostService"
             android:exported="true" />
+
+        <!--
+          Get plugins (plugins/catalog): Android reports each install session's progress here (through a
+          PendingIntent PenLab made, so it need not be exported).
+        -->
+        <receiver
+            android:name=".plugins.catalog.InstallResultReceiver"
+            android:exported="false" />
 
         <!-- Share PDF: hands a finished export (in cache/exports) to the share sheet. -->
         <provider

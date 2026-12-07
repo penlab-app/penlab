@@ -29,7 +29,7 @@ object PluginConvert {
     // a fountain pen a fountain pen on the same layer (before, every stroke went out as "pressure", layer -1).
     return PluginStroke(
       xs, ys, pressures, s.times.copyOf(), if (s.isHighlighter) Tool.HIGHLIGHTER else Tool.PEN, s.brush.colorIntArgb, s.brush.size / unitsPerMm,
-      family = if (s.isHighlighter) "highlighter" else dev.penlab.app.ink.PenBrushes.idOf(s.brush.family),
+      family = if (s.isHighlighter) "highlighter" else dev.penlab.app.ink.PenBrushes.baseIdOf(s.brush.family),
       layer = s.layer,
     )
   }

@@ -7,7 +7,9 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import dev.penlab.app.ink.PressureSensitivity
+import dev.penlab.app.ink.StrokeSmoothing
 import dev.penlab.app.ink.pressureSensitivityFromStorage
+import dev.penlab.app.ink.strokeSmoothingFromStorage
 import dev.penlab.app.ui.theme.PageThemeMode
 
 /**
@@ -92,6 +94,17 @@ class ViewSettings(context: Context) {
   fun setPressureSensitivity(sensitivity: PressureSensitivity) {
     _pressureSensitivity = sensitivity
     prefs.edit().putString(KEY_PRESSURE_SENSITIVITY, sensitivity.name).apply()
+  }
+
+  /** Stroke smoothing for new pen strokes (Light by default: Ink's own default, how every stroke was drawn before). */
+  private var _strokeSmoothing by mutableStateOf(strokeSmoothingFromStorage(prefs.getString(KEY_STROKE_SMOOTHING, null)))
+
+  val strokeSmoothing: StrokeSmoothing
+    get() = _strokeSmoothing
+
+  fun setStrokeSmoothing(smoothing: StrokeSmoothing) {
+    _strokeSmoothing = smoothing
+    prefs.edit().putString(KEY_STROKE_SMOOTHING, smoothing.name).apply()
   }
 
   /** Speed-scaled eraser preference (on by default). */
@@ -187,6 +200,7 @@ class ViewSettings(context: Context) {
     const val KEY_FINGER_DRAW = "finger_draw"
     const val KEY_SHAPE_SNAPPING = "shape_snapping"
     const val KEY_PRESSURE_SENSITIVITY = "pressure_sensitivity"
+    const val KEY_STROKE_SMOOTHING = "stroke_smoothing"
     const val KEY_LIBRARY_SORT = "library_sort"
     const val KEY_LIBRARY_LIST = "library_list"
     const val KEY_ERASER_VELOCITY_SCALING = "eraser_velocity_scaling"

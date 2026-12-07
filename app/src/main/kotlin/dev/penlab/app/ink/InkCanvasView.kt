@@ -975,6 +975,12 @@ class InkCanvasView(
   /** Stylus pressure sensitivity preset applied to newly started pressure/fountain strokes. */
   var pressureSensitivity: PressureSensitivity = DEFAULT_PRESSURE_SENSITIVITY
 
+  /** How much newly started pen strokes are smoothed (see [StrokeSmoothing]); the highlighter keeps Ink's default. */
+  var strokeSmoothing: StrokeSmoothing = DEFAULT_STROKE_SMOOTHING
+
+  /** `adb logcat -s PenStart`: how each pen stroke began (diagnostic, off in release builds; see [PenStartLog]). */
+  private val penStartLog = PenStartLog(context)
+
   // Is the pen close to the screen? Used to tell the writing hand's palm from a real finger.
   private var penHovering = false
   private var lastHoverTime = 0L
@@ -1183,6 +1189,7 @@ class InkCanvasView(
   /** Pen hovering above the glass: no drawing, but it tells us the writing hand is here. */
   override fun dispatchHoverEvent(event: MotionEvent): Boolean {
     if (event.isPen(0)) {
+      penStartLog.hover(event)
       penHovering = event.actionMasked != MotionEvent.ACTION_HOVER_EXIT
       lastHoverTime = event.eventTime
       lastPenEventTime = event.eventTime
@@ -1261,6 +1268,7 @@ class InkCanvasView(
           onPageTouched()
           if (onlyCloses) {
             // This press closed a panel or the wheel: it does not also leave a dot of ink.
+            penStartLog.down(event, index, "closed-panel")
             shapeSnapped = true
             return true
           }
@@ -1268,9 +1276,15 @@ class InkCanvasView(
           requestUnbufferedDispatch(event)
           predictor.record(event)
           when {
-            isErasing(event, index) -> startErasing(event, index)
+            isErasing(event, index) -> {
+              penStartLog.down(event, index, "erase")
+              startErasing(event, index)
+            }
             // A selection (from the lasso or a paste) can be moved or resized with any tool.
-            tool.isLasso || isOnSelection(event, index) -> startLasso(event, index)
+            tool.isLasso || isOnSelection(event, index) -> {
+              penStartLog.down(event, index, "lasso")
+              startLasso(event, index)
+            }
             tool.isText -> {
               clearSelection()
               textToolAt(event.getX(index), event.getY(index))
@@ -1284,6 +1298,7 @@ class InkCanvasView(
             else -> {
               clearSelection() // writing elsewhere lets go of the selection
               val edge = instrumentEdgeAt(event, index)
+              penStartLog.down(event, index, if (edge != null) "ruler" else "stroke")
               if (edge != null) startRulerStroke(event, index, edge.first, edge.second) else startStroke(event)
             }
           }
@@ -1293,6 +1308,7 @@ class InkCanvasView(
       MotionEvent.ACTION_MOVE -> {
         val index = event.findPointerIndex(penPointerId)
         if (index < 0) return true
+        if (!event.isPen(index)) penStartLog.foreignPointer() else penStartLog.move(event, index)
         predictor.record(event)
         if (liveRubberLine != null) {
           updateRubberLine(event, index)
@@ -1333,11 +1349,13 @@ class InkCanvasView(
             if (projectorSink != null) liveMirror.lift(id, SystemClock.uptimeMillis()) else liveMirror.end(id)
           }
           if (lassoGesture != LassoGesture.NONE) finishLasso()
+          penStartLog.end(event, cancelled = false, snapped = shapeSnapped)
           endPenGesture(event)
         }
       }
 
       MotionEvent.ACTION_CANCEL -> {
+        penStartLog.end(event, cancelled = true, snapped = shapeSnapped)
         cancelRubberLine()
         cancelStroke(event)
         cancelLasso()
@@ -2392,7 +2410,7 @@ class InkCanvasView(
   }
 
   private fun paperBrush(tool: InkTool, detail: Float): Brush =
-    Brushes.get(PenBrushes.familyFor(tool, pressureSensitivity), tool.paperColor, tool.sizeDp * strokeUnitsPerDp, detail)
+    Brushes.get(PenBrushes.familyFor(tool, pressureSensitivity, strokeSmoothing), tool.paperColor, tool.sizeDp * strokeUnitsPerDp, detail)
 
   /** Puts a stroke the pen just finished onto the page. */
   private fun store(drawn: Stroke, pending: PendingStroke?) {
@@ -2634,9 +2652,11 @@ class InkCanvasView(
   }
 
   private fun continueStroke(event: MotionEvent) {
-    // Pen came down erasing and the button was released: start drawing from here.
     eraserCursor.hide()
-    val strokeId = activeStrokeId ?: return startStroke(event)
+    // No stroke although the pen is down: only after something dropped it mid-gesture (e.g. Clear
+    // pressed while writing). Ink starts a stroke from the newest sample of an event only, so the
+    // stroke begins here, without what the pen drew so far; the PenStart log reports it.
+    val strokeId = activeStrokeId ?: return startStroke(event).also { penStartLog.startedLate(event) }
     trackForShape(event)
     val predicted = predictor.predict()
     try {

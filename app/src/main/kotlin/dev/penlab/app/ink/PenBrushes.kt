@@ -15,11 +15,30 @@ internal object PenBrushes {
   /** Round tip, same width however you press: a ballpoint or fineliner. */
   private val ballpoint = StockBrushes.marker()
 
+  /**
+   * The input model for a [StrokeSmoothing] level, or null for [StrokeSmoothing.LIGHT], which
+   * keeps Ink's default model (so the Light families are exactly the ones used before smoothing
+   * was a setting, and old strokes look the same).
+   */
+  @OptIn(ExperimentalInkCustomBrushApi::class)
+  private fun inputModelFor(smoothing: StrokeSmoothing): BrushFamily.InputModel? =
+    if (smoothing == StrokeSmoothing.LIGHT) null
+    else BrushFamily.SlidingWindowModel(smoothing.windowMs, StrokeSmoothing.UPSAMPLING_HZ)
+
+  @OptIn(ExperimentalInkCustomBrushApi::class)
+  private fun withSmoothing(family: BrushFamily, smoothing: StrokeSmoothing): BrushFamily =
+    inputModelFor(smoothing)?.let { family.toBuilder().setInputModel(it).build() } ?: family
+
+  /** One ballpoint family per smoothing level, indexed by [StrokeSmoothing.ordinal]. */
+  private val ballpoints: Array<BrushFamily> =
+    Array(StrokeSmoothing.entries.size) { withSmoothing(ballpoint, StrokeSmoothing.entries[it]) }
+
   val highlighter = StockBrushes.highlighter()
 
   /**
    * Calibrated pressure-pen and fountain-pen brush families, one pre-allocated [BrushFamily] per
-   * [PressureSensitivity] preset so switching sensitivity or starting a stroke never allocates.
+   * [PressureSensitivity] preset and [StrokeSmoothing] level, so switching either or starting a
+   * stroke never allocates.
    *
    * Built with Ink's custom-brush API, which is still marked experimental (it may change in a
    * later Ink version; the stock brushes above will not). Lint flags the constructors as
@@ -43,8 +62,9 @@ internal object PenBrushes {
 
   @OptIn(ExperimentalInkCustomBrushApi::class)
   @android.annotation.SuppressLint("RestrictedApi")
-  private fun buildPressureFamily(spec: PressureCurveSpec): BrushFamily =
+  private fun buildPressureFamily(spec: PressureCurveSpec, inputModel: BrushFamily.InputModel?): BrushFamily =
     BrushFamily(
+      inputModel = inputModel ?: BrushFamily.DEFAULT_INPUT_MODEL,
       tip =
         BrushTip(
           scaleX = 1f,
@@ -56,8 +76,9 @@ internal object PenBrushes {
 
   @OptIn(ExperimentalInkCustomBrushApi::class)
   @android.annotation.SuppressLint("RestrictedApi")
-  private fun buildFountainFamily(spec: PressureCurveSpec): BrushFamily =
+  private fun buildFountainFamily(spec: PressureCurveSpec, inputModel: BrushFamily.InputModel?): BrushFamily =
     BrushFamily(
+      inputModel = inputModel ?: BrushFamily.DEFAULT_INPUT_MODEL,
       tip =
         BrushTip(
           scaleX = 1f,
@@ -68,43 +89,72 @@ internal object PenBrushes {
         )
     )
 
-  private val pressureFamilies: Map<PressureSensitivity, BrushFamily> =
-    PressureSensitivity.entries.associateWith { sensitivity ->
-      buildPressureFamily(requireNotNull(pressureCurveFor(PenStyle.PRESSURE, sensitivity)))
+  /**
+   * Pressure and fountain families, `[smoothing.ordinal][sensitivity.ordinal]`: arrays rather
+   * than maps keyed by a pair, so picking one when a stroke starts allocates nothing.
+   */
+  @OptIn(ExperimentalInkCustomBrushApi::class)
+  private val pressureFamilies: Array<Array<BrushFamily>> =
+    Array(StrokeSmoothing.entries.size) { smoothing ->
+      Array(PressureSensitivity.entries.size) { sensitivity ->
+        val spec = requireNotNull(pressureCurveFor(PenStyle.PRESSURE, PressureSensitivity.entries[sensitivity]))
+        buildPressureFamily(spec, inputModelFor(StrokeSmoothing.entries[smoothing]))
+      }
     }
 
-  private val fountainFamilies: Map<PressureSensitivity, BrushFamily> =
-    PressureSensitivity.entries.associateWith { sensitivity ->
-      buildFountainFamily(requireNotNull(pressureCurveFor(PenStyle.FOUNTAIN, sensitivity)))
+  @OptIn(ExperimentalInkCustomBrushApi::class)
+  private val fountainFamilies: Array<Array<BrushFamily>> =
+    Array(StrokeSmoothing.entries.size) { smoothing ->
+      Array(PressureSensitivity.entries.size) { sensitivity ->
+        val spec = requireNotNull(pressureCurveFor(PenStyle.FOUNTAIN, PressureSensitivity.entries[sensitivity]))
+        buildFountainFamily(spec, inputModelFor(StrokeSmoothing.entries[smoothing]))
+      }
     }
 
   /**
-   * Names for the families, used in saved pages. Never rename one: files on the tablet use
-   * these names. Strokes always hold one of the exact objects above, so comparing by identity
-   * is enough.
+   * Every pen family's saved name. Strokes always hold one of the exact objects above, so
+   * looking up by identity is enough.
    */
-  fun idOf(family: BrushFamily): String =
-    when {
-      family === ballpoint -> "ballpoint"
-      fountainFamilies.values.any { it === family } -> "fountain"
-      family === highlighter -> "highlighter"
-      else -> "pressure"
+  private val ids: java.util.IdentityHashMap<BrushFamily, String> =
+    java.util.IdentityHashMap<BrushFamily, String>().apply {
+      for (smoothing in StrokeSmoothing.entries) {
+        put(ballpoints[smoothing.ordinal], StrokeSmoothing.familyId("ballpoint", smoothing))
+        for (family in fountainFamilies[smoothing.ordinal]) put(family, StrokeSmoothing.familyId("fountain", smoothing))
+        for (family in pressureFamilies[smoothing.ordinal]) put(family, StrokeSmoothing.familyId("pressure", smoothing))
+      }
+      put(highlighter, "highlighter")
     }
 
-  fun familyById(id: String): BrushFamily =
-    when (id) {
-      "ballpoint" -> ballpoint
-      "fountain" -> fountainFamilies.getValue(DEFAULT_PRESSURE_SENSITIVITY)
+  /**
+   * Names for the families, used in saved pages: `ballpoint`, `pressure`, `fountain`,
+   * `highlighter`, plus `:off` / `:strong` for the smoothing levels other than Light (see
+   * [StrokeSmoothing.familyId]). Never rename one: files on the tablet use these names.
+   */
+  fun idOf(family: BrushFamily): String = ids[family] ?: "pressure"
+
+  /** The plain family name without the smoothing level: what plugins see (their API has only the four names). */
+  fun baseIdOf(family: BrushFamily): String = StrokeSmoothing.baseOf(idOf(family))
+
+  fun familyById(id: String): BrushFamily {
+    val smoothing = StrokeSmoothing.ofFamilyId(id).ordinal
+    return when (StrokeSmoothing.baseOf(id)) {
+      "ballpoint" -> ballpoints[smoothing]
+      "fountain" -> fountainFamilies[smoothing][DEFAULT_PRESSURE_SENSITIVITY.ordinal]
       "highlighter" -> highlighter
-      else -> pressureFamilies.getValue(DEFAULT_PRESSURE_SENSITIVITY)
+      else -> pressureFamilies[smoothing][DEFAULT_PRESSURE_SENSITIVITY.ordinal]
     }
+  }
 
-  fun familyFor(tool: InkTool, sensitivity: PressureSensitivity = DEFAULT_PRESSURE_SENSITIVITY): BrushFamily =
+  fun familyFor(
+    tool: InkTool,
+    sensitivity: PressureSensitivity = DEFAULT_PRESSURE_SENSITIVITY,
+    smoothing: StrokeSmoothing = DEFAULT_STROKE_SMOOTHING,
+  ): BrushFamily =
     when {
       tool.isHighlighter -> highlighter
-      tool.style == PenStyle.BALLPOINT -> ballpoint
-      tool.style == PenStyle.FOUNTAIN -> fountainFamilies.getValue(sensitivity)
-      else -> pressureFamilies.getValue(sensitivity)
+      tool.style == PenStyle.BALLPOINT -> ballpoints[smoothing.ordinal]
+      tool.style == PenStyle.FOUNTAIN -> fountainFamilies[smoothing.ordinal][sensitivity.ordinal]
+      else -> pressureFamilies[smoothing.ordinal][sensitivity.ordinal]
     }
 
   /** Nib thickness as a share of its width: smaller = more contrast between thick and thin. */

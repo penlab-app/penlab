@@ -2313,6 +2313,7 @@ class MainActivity : ComponentActivity() {
     canvas.rotationLocked = viewSettings.rotationLocked
     canvas.shapeSnappingEnabled = viewSettings.shapeSnapping
     canvas.pressureSensitivity = viewSettings.pressureSensitivity
+    canvas.strokeSmoothing = viewSettings.strokeSmoothing
     canvas.eraserVelocityScalingEnabled = viewSettings.eraserVelocityScaling
     canvas.fingerDrawEnabled = { viewSettings.drawWithFinger }
     canvas.pageStyle = info.pageStyle
@@ -4919,6 +4920,7 @@ private fun NoteScreen(
     canvas.rotationLocked = viewSettings.rotationLocked
     canvas.shapeSnappingEnabled = viewSettings.shapeSnapping
     canvas.pressureSensitivity = viewSettings.pressureSensitivity
+    canvas.strokeSmoothing = viewSettings.strokeSmoothing
     canvas.eraserVelocityScalingEnabled = viewSettings.eraserVelocityScaling
 
     colorWheelFor?.let { slot ->

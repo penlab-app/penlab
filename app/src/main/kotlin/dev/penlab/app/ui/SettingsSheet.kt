@@ -58,6 +58,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
 import dev.penlab.app.ink.PressureSensitivity
+import dev.penlab.app.ink.StrokeSmoothing
 import dev.penlab.app.plugins.external.PluginRow
 import dev.penlab.app.ui.components.PenLabDialog
 import dev.penlab.app.ui.components.PenLabIconButton
@@ -286,6 +287,22 @@ fun SettingsSheet(
           Spacer(Modifier.height(PenLabSpacing.xs))
           Text(
             text = "How strongly pen width responds to stylus pressure.",
+            color = scheme.onSurfaceVariant,
+            style = MaterialTheme.typography.bodySmall,
+          )
+
+          Spacer(Modifier.height(PenLabSpacing.md))
+          SettingFieldLabel("Stroke smoothing")
+          Spacer(Modifier.height(PenLabSpacing.xs))
+          PenLabSegmentedControl(
+            options = StrokeSmoothing.entries,
+            selected = viewSettings.strokeSmoothing,
+            onSelect = viewSettings::setStrokeSmoothing,
+            label = { it.label },
+          )
+          Spacer(Modifier.height(PenLabSpacing.xs))
+          Text(
+            text = "Evens out shaky lines in new strokes. The tip of the line stays under the pen.",
             color = scheme.onSurfaceVariant,
             style = MaterialTheme.typography.bodySmall,
           )

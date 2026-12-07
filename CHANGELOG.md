@@ -16,6 +16,7 @@ Work in progress, not released yet.
 - Plugin screens can hand long work to PenLab (`background-work`): the screen closes, PenLab shows a pill with a timer and stop, and places the result when it is ready, so text boxes and the keyboard work meanwhile.
 - A clear message when two plugins try to use the same plugin id.
 - A daily check for a new PenLab release (in progress).
+- Stroke smoothing setting (Off / Light / Strong) under Pressure sensitivity. Light is how strokes were always drawn and stays the default; the tip of the line never lags the pen.
 - Open-source project files: CI, contributing guide, code of conduct, security policy, issue and
   pull request templates.
 

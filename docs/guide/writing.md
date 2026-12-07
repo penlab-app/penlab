@@ -47,7 +47,7 @@ Drag the toolbar by its grip (the small handle at its end). While you drag, it s
 | A **corner** | A **wheel**: a round button that fans out the tools when you tap it |
 | Anywhere else | A small **floating** bar |
 
-With the wheel, tap the round button to open it. You can also press and pull towards a tool and let go to pick it. Press and hold the button for about two thirds of a second, without moving, to pick the toolbar up and move it again.
+With the wheel, tap the round button to open it. Tap a pen again, or rest on it, to open its options as four **rings** round the button: **size**, **colour**, **pen** and **line**. Spin a ring with a finger along it; the item that rests on the diagonal band is the choice, and the centre shows a live preview. Tap the centre to close the rings. (If the screen is too small for the rings, the usual options panel opens instead.) You can also press and pull towards a tool and let go to pick it. Press and hold the button for about two thirds of a second, without moving, to pick the toolbar up and move it again.
 
 You can also choose the position without dragging: **Settings › Toolbar › Dock position** (**Top**, **Bottom**, **Left**, **Right**, **Float**, **Corner**). A collapse button on the bar shrinks it to the pens and the eraser; tap it again to expand.
 

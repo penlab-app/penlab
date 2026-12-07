@@ -9,6 +9,8 @@ The library is the first screen. It shows your notebooks as cards with a picture
 - **Tap a card** to open the notebook.
 - **Tap the ⋮ button on a card, or press and hold the card**, for its menu: **Rename**, **Move to folder**, **Export PDF**, **Share PDF**, **Turn to landscape / portrait** and **Delete**.
 - The buttons at the top are: the search field, **Import**, **New folder**, **Settings** and **New notebook**.
+- **Grid view** and **List view** switch between cover cards and a list grouped by course.
+- On a wide screen (a tablet held sideways) a **sidebar** at the left lists **All notebooks** and each course, with its colour, so any course is one tap away. **Trash** and **New folder** are in the sidebar too. On a narrower screen the sidebar is hidden.
 
 ### Continue
 
@@ -31,11 +33,20 @@ Use a folder for each subject. Folders can sit inside other folders, for example
 - **New folder** (the folder icon at the top) makes a folder inside the one you are in. Type a name such as *Mechanics*.
 - At the top level, each folder appears as a **Courses** shelf: a row with the folder's name, its notebooks and an **Open** button. A term folder that only contains course folders opens up into those courses.
 - Inside a folder you see its sub-folders as cards, then its notebooks. The trail at the top (*Notebooks › Mechanics › Lectures*) takes you back up; tap any earlier name.
-- A folder's ⋮ menu has **Open folder**, **Rename**, **Colour**, **Move to folder** and **Delete (if empty)**.
+- A folder's ⋮ menu has **Open folder**, **Rename**, **Colour**, **Move to folder**, **Lock folder** (see below) and **Delete (if empty)**. A plugin that adds a folder action shows it in this menu with its own icon.
 
 ### Folder colours
 
 Choose **Colour** from a folder's menu and tap one of nine colours, or **No colour**. A folder's notebooks show that colour, and folders inside it take the same colour unless you give them their own.
+
+### Locked folders
+
+**Lock folder** keeps a folder private behind your fingerprint or device PIN. Locking a folder locks the folders inside it too. PenLab asks Android to confirm (**Confirm with your fingerprint or device PIN**), so the tablet needs a screen lock set up first.
+
+- A locked folder shows **Locked** and an **Unlock** button; its notebooks stay hidden until you unlock it.
+- Folders lock again by themselves when you leave PenLab, and after 5 minutes without use. **Lock now** does it at once.
+- **Encrypt folder…** (in the menu of a locked folder) also encrypts its notebooks on the tablet's storage, so a copy of **Documents/PenLab** made over USB cannot be read. PenLab first shows a **24-character recovery code**, and encryption only starts after you confirm you have saved it. The code is what lets you open the folder again on another install, so keep it somewhere safe. **Disable encryption…** turns it off again.
+- **Remove lock** takes the lock off a folder.
 
 ### Deleting a folder
 
@@ -98,7 +109,7 @@ To manage the Trash later, open **Settings › Storage › Trash**. For each not
 PenLab can read your handwriting on the tablet and find words you wrote.
 
 - **Inside a notebook**: tap the **magnifier** at the top right (**Search handwriting**), type a word, and use the arrows to step through the matches. The page jumps to each one.
-- **From the library**: the search field at the top searches **every notebook**. It finds notebook titles first, then lines of handwriting, with the matched word in bold. Tap a result to open that notebook at that line.
+- **From the library**: the search field at the top searches **everything**. Results come in three groups: **Notebooks** (a title matches), **Folders** (a folder name matches) and **In your notes** (typed text or handwriting, with the notebook, the page and the matched words in bold). Each group shows the first few results and **Show all** for the rest. Tap a result to open it.
 
 Good to know:
 

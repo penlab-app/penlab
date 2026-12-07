@@ -10,7 +10,7 @@ PenLab is not in an app store. You install it from an APK file, and Android asks
 ## Option 1: the GitHub release
 
 1. On the tablet, open the [latest release](https://github.com/penlab-app/penlab/releases/latest).
-2. Under **Assets**, tap the file that ends in `.apk` (for example `penlab-0.1.1.apk`). Your browser downloads it.
+2. Under **Assets**, tap the file that ends in `.apk` (for example `penlab-0.1.2.apk`). Your browser downloads it.
 3. Open the downloaded file from the browser's download notice or from your **Files** app.
 4. Follow the prompts below, then tap **Install**.
 

@@ -27,6 +27,28 @@ apk=app/build/outputs/apk/release/app-release.apk
 bt=$(ls -d "$ANDROID_HOME"/build-tools/* | sort -V | tail -1)
 signer=$("$bt"/apksigner verify --print-certs "$apk" | grep -m1 'certificate DN' || true)
 case "$signer" in *"CN=PenLab"*) ;; *) echo "Not signed with the PenLab key: $signer" >&2; false;; esac
+# Two keys, one history. 0.1.0-0.1.2 were signed with the first key (26 Nov 2026); 0.1.3 with a second one (5 Dec,
+# also used by the plugins' CI). Both say CN=PenLab, and Android refuses an update signed by a different key
+# ("package conflicts with an existing package"). The fix is Android's key rotation: the APK is signed with the new
+# key AND carries a proof, signed by the old key, that the key changed. Phones with either version then update.
+# Needs the old key's keystore.properties and the rotation proof (made once with `apksigner rotate`), both outside git.
+old_props="${PENLAB_OLD_KEYSTORE:-$HOME/.config/penlab/old-2026-11-26/keystore.properties}"
+new_props="${PENLAB_KEYSTORE:-$HOME/.config/penlab/keystore.properties}"
+lineage="${PENLAB_LINEAGE:-$HOME/.config/penlab/lineage-2026-11-26-to-2026-12-05.bin}"
+[ -f "$old_props" ] && [ -f "$lineage" ] || { echo "Missing the old key ($old_props) or the rotation proof ($lineage)." >&2; false; }
+prop() { sed -n "s/^$2=//p" "$1"; }
+OLD_SP=$(prop "$old_props" storePassword) OLD_KP=$(prop "$old_props" keyPassword) \
+NEW_SP=$(prop "$new_props" storePassword) NEW_KP=$(prop "$new_props" keyPassword) \
+"$bt"/apksigner sign --lineage "$lineage" --rotation-min-sdk-version 28 \
+  --ks "$(prop "$old_props" storeFile)" --ks-key-alias "$(prop "$old_props" keyAlias)" --ks-pass env:OLD_SP --key-pass env:OLD_KP \
+  --next-signer --ks "$(prop "$new_props" storeFile)" --ks-key-alias "$(prop "$new_props" keyAlias)" --ks-pass env:NEW_SP --key-pass env:NEW_KP "$apk"
+# Check the exact certificates, not the name: current signer = the new key, and the proof starts at the old key.
+new_key=f67d57255a50ebaa28296b70e3b94446ab879937c4dab121203e8dd809be11f5
+old_key=357ee52900e5deb6b1e24d0bf71ae80124383ab79ff10d78b9a4a5f50f772f33
+got=$("$bt"/apksigner verify --print-certs "$apk" | sed -n 's/.*certificate SHA-256 digest: //p' | head -1)
+[ "$got" = "$new_key" ] || { echo "Signed with key $got, expected $new_key: users could not update." >&2; false; }
+"$bt"/apksigner lineage --in "$apk" --print-certs | grep -q "$old_key" || { echo "The APK carries no rotation proof from the old key: 0.1.2 users could not update." >&2; false; }
+
 built=$("$bt"/aapt2 dump badging "$apk" | sed -n "s/.*versionName='\([^']*\)'.*/\1/p" | head -1)
 [ "$built" = "$ver" ] || { echo "APK says versionName '$built', expected '$ver'" >&2; false; }
 

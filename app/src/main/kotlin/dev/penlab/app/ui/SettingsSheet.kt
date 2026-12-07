@@ -59,6 +59,7 @@ import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
 import dev.penlab.app.ink.PressureSensitivity
 import dev.penlab.app.ink.StrokeSmoothing
+import dev.penlab.app.plugins.catalog.CatalogController
 import dev.penlab.app.plugins.external.PluginRow
 import dev.penlab.app.ui.components.PenLabDialog
 import dev.penlab.app.ui.components.PenLabIconButton
@@ -111,6 +112,10 @@ fun SettingsSheet(
   onInstallPlugin: (() -> Unit)? = null,
   /** Opens Android's uninstall prompt for a plugin app (null hides the button). */
   onUninstallPlugin: ((String) -> Unit)? = null,
+  /** "Get plugins": the catalog of plugins to install with one tap (null hides the row). */
+  catalog: CatalogController? = null,
+  /** Open the catalog on top of Settings right away (the More panel's "Get plugins"). */
+  openCatalogAtStart: Boolean = false,
   /** This build's version, shown in Updates ("1.0.81 (9496cd9)"). */
   appVersion: String = "",
   /** What the last update check found (null before any check). */
@@ -128,6 +133,16 @@ fun SettingsSheet(
   var customizeToolbarExpanded by remember { mutableStateOf(false) }
   var consentFor by remember { mutableStateOf<PluginRow?>(null) }
   LaunchedEffect(Unit) { onPluginsShown() }
+  var catalogOpen by remember { mutableStateOf(openCatalogAtStart && catalog != null) }
+  // A plugin the catalog just installed: once its row appears, ask PenLab's usual consent for it here, so
+  // installing from the catalog ends with the plugin switched on. Trusted, already consented or unusable
+  // plugins are not asked about. Installed with the wrong certificate, it never gets here (kept off).
+  val consentWanted = catalog?.consentWanted
+  LaunchedEffect(pluginRows, consentWanted) {
+    val row = pluginRows.firstOrNull { it.packageName == consentWanted } ?: return@LaunchedEffect
+    catalog?.consentHandled()
+    if (row.problem == null && !row.trusted && !row.enabled) consentFor = row
+  }
 
   Dialog(
     onDismissRequest = onDismiss,
@@ -519,7 +534,9 @@ fun SettingsSheet(
           PenLabSectionHeader(title = "Plugins", topPadding = PenLabSpacing.lg, bottomPadding = PenLabSpacing.sm)
           if (pluginRows.isEmpty()) {
             Text(
-              text = "No plugins installed. A plugin is a separate app; PenLab finds it by itself and lists it here.",
+              text =
+                if (catalog != null) "No plugins installed yet. Get plugins below, or install one from a file; PenLab finds it by itself and lists it here."
+                else "No plugins installed. A plugin is a separate app; PenLab finds it by itself and lists it here.",
               color = scheme.onSurfaceVariant,
               style = MaterialTheme.typography.bodySmall,
             )
@@ -541,6 +558,16 @@ fun SettingsSheet(
             }
           }
 
+          if (catalog != null) {
+            PenLabMenuItem(
+              label = "Get plugins",
+              subtitle = "Browse the PenLab plugins collection and install one with a tap.",
+              icon = PenLabIcons.Download,
+              horizontalPadding = 0.dp,
+              showChevron = true,
+              onClick = { catalogOpen = true },
+            )
+          }
           if (onInstallPlugin != null) {
             PenLabMenuItem(
               label = "Install a plugin from a file",
@@ -623,6 +650,16 @@ fun SettingsSheet(
         }
       }
     }
+  }
+
+  if (catalogOpen && catalog != null) {
+    PluginCatalogSheet(
+      catalog = catalog,
+      pluginRows = pluginRows,
+      onInstallFromFile = onInstallPlugin,
+      onCheckUpdates = onCheckUpdates,
+      onDismiss = { catalogOpen = false },
+    )
   }
 
   consentFor?.let { row ->

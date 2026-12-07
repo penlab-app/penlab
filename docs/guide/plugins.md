@@ -18,7 +18,7 @@ If a plugin crashes or takes too long, PenLab switches it off for that session a
 
 ## Settings › Plugins
 
-Open **Settings** and scroll to **Plugins**. If there are none, it says "No plugins installed. A plugin is a separate app; PenLab finds it by itself and lists it here."
+Open **Settings** and scroll to **Plugins**. If there are none, it says "No plugins installed yet. Get plugins below, or install one from a file; PenLab finds it by itself and lists it here." Under the list are **Get plugins** (see below) and **Install a plugin from a file**.
 
 Each plugin has a row with:
 
@@ -90,6 +90,34 @@ When the result is a new version of something you selected, such as handwriting 
 
 A plugin can also take a long job off your hands. The plugin's screen closes, and a small pill at the top shows what is being made, a timer and a **stop** button. The keyboard and text boxes work meanwhile. When the work is done, PenLab places the result as a preview. Tap **stop** to cancel.
 
+## Get plugins
+
+The easiest way to add a plugin. PenLab lists the plugins of the PenLab plugins collection (the `penlab-app/plugins` repository on GitHub) and installs one with a tap.
+
+1. Open **Settings › Plugins › Get plugins**. In a notebook, the toolbar's **More** panel also has **Get plugins** while no plugin has put anything there.
+2. Each plugin shows its name, one line about what it adds, its version and download size, and one button:
+
+    | Button | Meaning |
+    |---|---|
+    | **Install** | Not on the tablet yet. |
+    | **Update** | A newer version is listed than the one installed. |
+    | **Open** | Installed and up to date; opens the plugin's own screen (only for plugins that have one). |
+    | **Installed** (with a tick) | Installed and up to date; nothing to open. |
+
+3. Tap **Install**. The first time, PenLab explains that Android must allow it to install apps and opens that switch (**Allow from this source**). Switch it on and go back: the install carries on by itself.
+4. PenLab downloads the plugin (a progress bar with **Cancel**), checks that the file is exactly the one the list names (size and SHA-256 fingerprint) and that it is signed with the key the list names, then hands it to Android. Nothing is installed if a check fails; the row says why.
+5. Android shows its own install prompt. Confirm. (Play Protect may also ask, as in [Install PenLab](install.md#play-protect-app-scan-recommended).)
+6. A plugin from the PenLab team (Trusted) is on at once. Any other plugin then shows the usual consent dialog once (see [The consent dialog](#the-consent-dialog)); tap **Switch on**.
+
+**Update** works the same way, without the consent dialog (your choice is kept). Android may install an update without asking again when PenLab installed the first version.
+
+If the installed plugin turns out not to be signed with the key the list names, PenLab says so on its row and leaves it **off**. Check it in **Settings › Plugins** before switching it on.
+
+If the list cannot be loaded (no internet, GitHub down, or the collection has not published a list yet), the page says so calmly with **Try again**; **Install a plugin from a file** is right below it. If the list is in a newer format than your PenLab reads, it asks you to update PenLab.
+
+!!! info "What Get plugins sends"
+    Opening the page makes one anonymous request to GitHub for the list; installing downloads the plugin file from GitHub. PenLab sends a generic app name ("PenLab-Android") and nothing about you, your notes or your device. Nothing is fetched until you open the page.
+
 ## Install a plugin from a file
 
 If someone sends you a plugin as an `.apk` file:
@@ -108,7 +136,7 @@ Android asks before every install, and **Play Protect** may show its "App scan r
 !!! warning "Only install plugins you trust"
     A plugin is a full app. Install files only from people and places you trust.
 
-<p class="pl-planned" markdown><strong>In-app catalog: planned.</strong> Today you install from a file.</p>
+<p class="pl-planned" markdown><strong>Or use Get plugins.</strong> In Settings › Plugins, PenLab can download and install a plugin from the PenLab collection for you (see [Get plugins](#get-plugins)).</p>
 
 ## Uninstall a plugin
 

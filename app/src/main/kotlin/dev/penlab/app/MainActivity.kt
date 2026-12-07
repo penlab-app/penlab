@@ -584,6 +584,25 @@ class MainActivity : ComponentActivity() {
     }
   }
 
+  /**
+   * "Get plugins" (plugins/catalog): the catalog list and the install running from it. Android's screens it
+   * needs (install prompt, "Install unknown apps", a plugin's own screen) open through launchForOwnResult, so
+   * locked folders do not lock while the user is there. A plugin whose certificate is not the one the catalog
+   * lists is kept off; for the others Settings asks PenLab's usual one-time consent (CatalogController).
+   */
+  private val catalog by lazy {
+    dev.penlab.app.plugins.catalog.CatalogController(
+      this,
+      launch = { intent ->
+        runCatching { launchForOwnResult { startActivity(intent) } }.onFailure { Log.w("PluginCatalog", "Could not open $intent", it) }
+      },
+      onInstalled = { pkg, signerOk, _ ->
+        if (!signerOk) externalPlugins.holdOff(pkg)
+        externalPlugins.rescan()
+      },
+    )
+  }
+
   /** Shown when an export finishes or fails. */
   private var exportMessage by mutableStateOf<String?>(null)
 
@@ -897,6 +916,8 @@ class MainActivity : ComponentActivity() {
           )
         }
         var settingsOpen by remember { mutableStateOf(false) }
+        // Settings opened from the More panel's "Get plugins" starts with the catalog open on top of it.
+        var catalogAtStart by remember { mutableStateOf(false) }
         if (settingsOpen) {
           SettingsSheet(
             viewSettings = viewSettings,
@@ -904,8 +925,13 @@ class MainActivity : ComponentActivity() {
             toolDock = toolDock,
             storageShared = !needsStorageAccess,
             onAllowStorage = ::requestStorageAccess,
-            onDismiss = { settingsOpen = false },
+            onDismiss = {
+              settingsOpen = false
+              catalogAtStart = false
+            },
             pluginRows = externalPlugins.rows,
+            catalog = catalog,
+            openCatalogAtStart = catalogAtStart,
             onPluginsShown = externalPlugins::rescan,
             onPluginEnabled = externalPlugins::setEnabled,
             onPluginConsent = externalPlugins::accept,
@@ -1164,6 +1190,10 @@ class MainActivity : ComponentActivity() {
               onExport = { startExport(current.info, false) },
               onShare = { startExport(current.info, true) },
               onOpenSettings = { settingsOpen = true },
+              onGetPlugins = {
+                catalogAtStart = true
+                settingsOpen = true
+              },
               onReport = { where -> reportingFrom = where },
               onInsertImage = { launchForOwnResult { pickImage.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly)) } },
               onAddFromPdf = { launchForOwnResult { pickPdfFromCanvas.launch(arrayOf("application/pdf")) } },
@@ -1372,6 +1402,7 @@ class MainActivity : ComponentActivity() {
     checkStorage()
     externalPlugins.rescan()
     checkForUpdatesQuietly()
+    catalog.onResume()
     // Back from "Install unknown apps": carry on with the APK that was waiting for it.
     val waiting = apkAwaitingPermission
     if (waiting != null && packageManager.canRequestPackageInstalls()) {
@@ -3517,6 +3548,8 @@ private fun NoteScreen(
   onExport: () -> Unit,
   onShare: () -> Unit,
   onOpenSettings: () -> Unit,
+  /** Opens Settings straight at "Get plugins" (offered in the More panel while it has no plugin entries). */
+  onGetPlugins: () -> Unit,
   onReport: (where: String) -> Unit,
   onInsertImage: () -> Unit,
   onAddFromPdf: () -> Unit,
@@ -4191,6 +4224,10 @@ private fun NoteScreen(
               openPanel = LAYERS_CELL
             },
             onClearPage = { clearPageWithUndo() },
+            onGetPlugins = {
+              openPanel = null
+              onGetPlugins()
+            },
             pluginItems =
               moreMenuActions().map { entry ->
                 MenuAction(

@@ -171,6 +171,7 @@ object PenLabIcons {
 
   // Files, folders, export & settings
   val Save: ImageVector get() = PhosphorIcons.Duotone.DownloadSimple
+  val Download: ImageVector get() = PhosphorIcons.Duotone.DownloadSimple
   val Export: ImageVector get() = PhosphorIcons.Duotone.Export
   val CloudSync: ImageVector get() = PhosphorIcons.Duotone.CloudArrowUp
   val Folder: ImageVector get() = PhosphorIcons.Duotone.FolderSimple

@@ -36,6 +36,9 @@ object PluginTimeouts {
   /** Importers read whole files: longer. */
   const val IMPORT_MS = 180_000L
 
+  /** Work a screen handed over (`penlab:work-result`): a long drawing with a check and a repair can take minutes. */
+  const val WORK_MS = 300_000L
+
   /** Recording controls and seeks: a recorder answers at once; a plugin that does not is not worth waiting for. */
   const val MEDIA_MS = 10_000L
 }

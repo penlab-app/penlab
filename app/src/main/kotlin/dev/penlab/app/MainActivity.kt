@@ -286,10 +286,31 @@ class MainActivity : ComponentActivity() {
    */
   private var pendingScreen: PendingScreen? = null
     set(value) {
-      field?.notebook?.canvas?.pluginRunning = false
+      field?.notebook?.canvas?.let { it.pluginRunning = runningWork?.pending?.notebook?.canvas === it }
       field = value
       value?.notebook?.canvas?.pluginRunning = true
     }
+
+  /**
+   * A screen's work PenLab waits for in the background (the screen closed with a "working" result, see
+   * [dev.penlab.sdk.PenLabBridge.FEATURE_BACKGROUND_WORK]); one at a time. [pending] is the screen's context, kept until the result is placed.
+   */
+  private class RunningWork(val task: String, val pending: PendingScreen, val pill: dev.penlab.app.ui.BackgroundWork) {
+    @Volatile var stopped = false
+  }
+
+  private var runningWorkState = mutableStateOf<RunningWork?>(null)
+
+  /** Like [pendingScreen]: while the work runs, fingers on the selection pan the page instead of dragging what the plugin works on. */
+  private var runningWork: RunningWork?
+    get() = runningWorkState.value
+    set(value) {
+      // A screen opened meanwhile on the same page keeps it in that state.
+      runningWorkState.value?.pending?.notebook?.canvas?.let { it.pluginRunning = pendingScreen?.notebook?.canvas === it }
+      runningWorkState.value = value
+      value?.pending?.notebook?.canvas?.pluginRunning = true
+    }
+
   private val screenResult = registerForActivityResult(ActivityResultContracts.StartActivityForResult()) { result -> onScreenResult(result.resultCode, result.data) }
 
   /** The plugin's recording start activity ([startMedia]): started for a result only so it can check the caller; nothing to read back. */
@@ -1153,6 +1174,8 @@ class MainActivity : ComponentActivity() {
               onPluginAction = ::runPluginAction,
               mediaEntries = { externalPlugins.version.let { plugins.mediaPlugins() } },
               mediaSession = mediaSession,
+              backgroundWork = runningWork?.pill,
+              onStopBackgroundWork = ::stopBackgroundWork,
               onMediaStart = ::startMedia,
               onMediaControl = ::controlMedia,
               exportMessage = exportMessage,
@@ -1912,6 +1935,7 @@ class MainActivity : ComponentActivity() {
         notebookDraw = written?.second,
         folderRoot = folderRoot,
         folderNotebooksJson = folderNotebooksJson,
+        backgroundWork = runningWork == null && screen.canHandOverWork,
       )
     io.execute {
       val staged =
@@ -2013,6 +2037,17 @@ class MainActivity : ComponentActivity() {
       pending.staged.session.delete()
       return
     }
+    val working = dev.penlab.sdk.WorkingResult.parse(data.getStringExtra(dev.penlab.sdk.PenLabScreenContract.EXTRA_RESULT_JSON))
+    if (working != null) {
+      // Only a screen offered background work may answer "working" (one job at a time, page screens only).
+      if (runningWork == null && pending.notebook != null && pending.screen.canHandOverWork) {
+        startBackgroundWork(pending, working)
+      } else {
+        pending.staged.session.delete()
+        exportMessage = "“$label” could not finish."
+      }
+      return
+    }
     pluginBusy = true
     exportMessage = "Placing “$label”…"
     lifecycleScope.launch {
@@ -2027,6 +2062,43 @@ class MainActivity : ComponentActivity() {
       pluginBusy = false
       handleOutcome(outcome, pending.notebook, pending.selectionEmpty, label, pending.selectionBoundsMm, pending.sourceStrokes)
     }
+  }
+
+  /**
+   * The screen closed and left its work running ([working]): PenLab shows the work pill and asks the plugin's service for the
+   * result, then places it as if the screen had returned it (the tick-and-cross preview). Nothing waits on the main thread, so the
+   * page, its text boxes and the keyboard work meanwhile. A result for a notebook that was closed in the meantime is not placed
+   * anywhere else.
+   */
+  private fun startBackgroundWork(pending: PendingScreen, working: dev.penlab.sdk.WorkingResult) {
+    val work = RunningWork(working.task, pending, dev.penlab.app.ui.BackgroundWork(working.label, android.os.SystemClock.elapsedRealtime()))
+    runningWork = work
+    val label = pending.screen.label
+    lifecycleScope.launch {
+      val outcome =
+        try {
+          plugins.outcome(pending.entry.plugin) { pending.screen.collectWork(working.task, pending.staged.replaceable) }
+        } catch (e: kotlinx.coroutines.CancellationException) {
+          null // stopped by the user (or the screen is going away)
+        }
+      pending.staged.session.delete()
+      if (runningWork === work) runningWork = null
+      if (outcome == null || work.stopped) return@launch
+      val notebook = pending.notebook
+      if (outcome is PluginRegistry.ActionOutcome.Place && notebook != null && open !== notebook) {
+        exportMessage = "“${working.label}” finished after its notebook was closed; nothing was placed."
+        return@launch
+      }
+      handleOutcome(outcome, notebook, pending.selectionEmpty, label, pending.selectionBoundsMm, pending.sourceStrokes)
+    }
+  }
+
+  /** The work pill's stop: the waiting call ends, the plugin is told to cancel, and a late result is dropped. */
+  private fun stopBackgroundWork() {
+    val work = runningWork ?: return
+    work.stopped = true
+    runningWork = null
+    io.execute { work.pending.screen.cancelWork() }
   }
 
   /** Copies the finished PDF to the place the user picked. A failed copy removes the empty file. */
@@ -3457,6 +3529,9 @@ private fun NoteScreen(
   /** The media plugins (lecture recording) in use, and the live recording (null when none). */
   mediaEntries: () -> List<PluginRegistry.Entry<ExternalMedia>>,
   mediaSession: MediaSession?,
+  /** A plugin screen's work PenLab waits for (its pill), or null; and the pill's stop. */
+  backgroundWork: dev.penlab.app.ui.BackgroundWork?,
+  onStopBackgroundWork: () -> Unit,
   onMediaStart: (PluginRegistry.Entry<ExternalMedia>) -> Unit,
   /** `start`-less controls: [dev.penlab.sdk.PenLabBridge.MEDIA_PAUSE], MEDIA_RESUME or MEDIA_STOP. */
   onMediaControl: (String) -> Unit,
@@ -4727,6 +4802,21 @@ private fun NoteScreen(
           }
         }
       }
+    }
+    backgroundWork?.let { work ->
+      // Top centre, between the islands, where a plugin screen's own working pill sat.
+      dev.penlab.app.ui.WorkPill(
+        work = work,
+        onStop = onStopBackgroundWork,
+        isPalm = isPalm,
+        modifier =
+          Modifier
+            .align(Alignment.TopCenter)
+            .zIndex(2f)
+            .graphicsLayer { alpha = topChromeAlpha }
+            .windowInsetsPadding(topStatusInsets)
+            .padding(top = PenLabSpacing.md),
+      )
     }
     jumpBack?.takeIf { chrome.messages }?.let { (view, page) ->
       val label = if (canvas.pageLayout != null) "Back to page ${page + 1}" else "Back to where I was"

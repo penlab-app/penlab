@@ -97,6 +97,21 @@ object PenLabBridge {
   /** [PenLabScreenContract.EXTRA_HOST_FEATURES] value: this PenLab supports the `folderMenu` screen placement and `folderNotebooks` input. */
   const val FEATURE_FOLDER_MENU = "folder-menu"
 
+  /**
+   * [PenLabScreenContract.EXTRA_HOST_FEATURES] value: this PenLab takes over a screen's long-running work. The screen may close
+   * with a "working" result ([PenLabScreenContract.workingIntent]); PenLab then shows the progress itself, asks the plugin's
+   * service for the finished result ([CAP_WORK_RESULT]) and places it as if the screen had returned it. Absent while PenLab is
+   * already waiting for another screen's work: keep that screen open then.
+   */
+  const val FEATURE_BACKGROUND_WORK = "background-work"
+
+  /**
+   * `run` capability id PenLab calls after a "working" result: the request's `task` is the screen's task id
+   * ([PluginCall.workTask]). Answer with the finished result once it is ready (PenLab waits up to five minutes), or
+   * [PluginResult.Error]. PenLab calls `cancel` with this id when the user stops the work.
+   */
+  const val CAP_WORK_RESULT = "penlab:work-result"
+
   /** Request file of an importer: the file the user picked. */
   const val FILE_SOURCE = "source"
 

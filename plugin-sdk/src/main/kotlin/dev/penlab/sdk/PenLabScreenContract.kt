@@ -188,6 +188,14 @@ object PenLabScreenContract {
     )
 
   /**
+   * The Intent for `setResult(RESULT_OK, ...)` when the screen hands its work to PenLab ([PenLabBridge.FEATURE_BACKGROUND_WORK]):
+   * PenLab shows [label] (for example "Drawing the diagram") and calls [PenLabBridge.CAP_WORK_RESULT] with [task] for the result.
+   * Keep the work going in your process after `finish()`; PenLab's call keeps the process alive.
+   */
+  fun workingIntent(task: String, label: String): Intent =
+    Intent().putExtra(EXTRA_RESULT_JSON, WorkingResult(task, label).toJson()).putExtra(EXTRA_RESULT_FILES, Bundle())
+
+  /**
    * The Intent to pass to `setResult(RESULT_OK, ...)`: the result as JSON, and its files as content
    * Uris PenLab may read (one-time grant, served by [PenLabResultProvider]).
    */

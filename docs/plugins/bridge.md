@@ -149,6 +149,7 @@ The caller is allowed when one of the packages of the calling UID is `dev.penlab
 | `pageAction` | 60 seconds (`PluginTimeouts.ACTION_MS`) |
 | `importer` | 180 seconds (`IMPORT_MS`) |
 | `media:command`, `media:seek` | 10 seconds (`MEDIA_MS`) |
+| `penlab:work-result` (work a screen handed over) | 5 minutes (`WORK_MS`) |
 
 ```text
  PenLab worker                      pool thread                    plugin service
@@ -176,7 +177,7 @@ Only the media capabilities are bound with `BIND_INCLUDE_CAPABILITIES`; other pl
 
 ### Cancelling from the UI
 
-While a page action runs, PenLab shows "Running “Label”…" with a **Cancel** action. Cancel stops waiting, calls `cancel(capabilityId)` on you and unbinds. It leaves your plugin switched on. There is no progress API: for long jobs, show your own progress in a [screen](capabilities.md#screens).
+While a page action runs, PenLab shows "Running “Label”…" with a **Cancel** action. Cancel stops waiting, calls `cancel(capabilityId)` on you and unbinds. It leaves your plugin switched on. For long jobs, show your own progress in a [screen](capabilities.md#screens), or let PenLab show it ([Handing long work to PenLab](#handing-long-work-to-penlab)).
 
 PenLab runs one page action or screen at a time; other taps are ignored while one is running. Importers run per file and are not cancellable from the UI.
 
@@ -304,7 +305,7 @@ Read everything with `PenLabScreenContract.readRequest(intent)`, which returns a
 | `pageImage` | `EXTRA_PAGE_IMAGE` | Uri of the page as a JPEG; only with the `page` input. |
 | `notebookImages`, `notebookPages` | `EXTRA_NOTEBOOK_IMAGES`, `EXTRA_NOTEBOOK_PAGES` | Uris of the written pages as JPEGs and their 1-based page numbers; only with the `notebook` input. |
 | `selectionItemsJson`, `selectionItemFiles` | `EXTRA_SELECTION_ITEMS`, `EXTRA_SELECTION_ITEM_FILES` | The selected items as JSON and their picture Uris; only with the `items` input. Decode the JSON with `PluginRequest.readSelectionItemsJson`. |
-| `hostFeatures` | `EXTRA_HOST_FEATURES` | What this PenLab does for screens: `screen-inputs`, `rename`, `open-target`, `folder-menu`. Empty from an older PenLab. |
+| `hostFeatures` | `EXTRA_HOST_FEATURES` | What this PenLab does for screens: `screen-inputs`, `rename`, `open-target`, `folder-menu`, `background-work`. Empty from an older PenLab. |
 | `folderRoot` | `EXTRA_FOLDER_ROOT` | The locked root folder containing `notebookFolder` when there is one, otherwise `notebookFolder` itself. |
 | `folderNotebooksJson` | `EXTRA_FOLDER_NOTEBOOKS` | Read-only JSON array of `{"id","title","folder","pageCount","modified"}` for notebooks under `folderRoot`; only with the `folderNotebooks` input. |
 
@@ -354,6 +355,25 @@ PenLab follows only URIs whose content provider belongs to **your** package (`Sc
 
 A screen's answer is mapped exactly like a page action's (including `Text`, `Message`, `Error`, `Rename`). A `Notebook` answer is malformed. A screen's `strokes` and `items` land where their millimetres say, and are scaled if too large (see [Where the result lands](#where-the-result-lands)).
 
+### Handing long work to PenLab
+
+While your screen is open it is the top activity of PenLab's task, so Android gives the keyboard to none of PenLab's text boxes until it closes. For work that takes a while and ends in something to place (a drawing, a picture), let PenLab wait for it instead:
+
+1. Check `PenLabBridge.FEATURE_BACKGROUND_WORK` (`"background-work"`) in `hostFeatures`. PenLab leaves it out while it already waits for another screen's work (one at a time); keep your screen open then.
+2. Read everything you need from the screen's inputs **first**: the URI grants end when the screen closes.
+3. Start the work in your process, then answer with a task id and a short label, and finish:
+
+```kotlin
+setResult(RESULT_OK, PenLabScreenContract.workingIntent(taskId, "Drawing the diagram"))
+finish()
+```
+
+4. PenLab shows a pill with your label, a timer and a stop button, and calls your service's `run` with `PenLabBridge.CAP_WORK_RESULT` (`"penlab:work-result"`). `PluginCall.workTask` is your task id. Block until the work is done and return its result (`Items`, `Error`, ...); PenLab waits up to five minutes. The bound call also keeps your process alive meanwhile.
+5. PenLab places the result exactly as if the screen had returned it (an `Items` result lands as the usual preview). If the user closed the notebook meanwhile, nothing is placed anywhere else; they are told.
+6. The pill's stop calls `cancel("penlab:work-result")` on your service: end the work in `onCancel`. A result that arrives later is dropped.
+
+The task id is at most 64 characters and the label at most 60 (`WorkingResult.MAX_TASK`, `MAX_LABEL`); a working result with blank or longer fields, or one sent to a PenLab that did not offer the feature, counts as a failed answer.
+
 ### Checking the caller
 
 An exported activity can be started by any app. Start every screen with:
@@ -384,5 +404,6 @@ The bridge version stays 2 while changes are additive, so a plugin built with a 
 | `"rename" in ScreenRequest.hostFeatures` | Screens | PenLab understands a `Rename` result (an older one treats it as malformed and switches your plugin off). |
 | `"open-target" in ScreenRequest.hostFeatures` | Screens | PenLab understands an `OpenNotebook` (`"type": "open"`) result. |
 | `"folder-menu" in ScreenRequest.hostFeatures` | Screens | PenLab supports `folderMenu` screen placement and `folderNotebooks` input. |
+| `"background-work" in ScreenRequest.hostFeatures` | Screens | PenLab takes over a screen's long work: a `"working"` result, then `penlab:work-result` (see [Handing long work to PenLab](#handing-long-work-to-penlab)). |
 
 See [versioning](index.md#versioning) for how these relate to `API_VERSION`.

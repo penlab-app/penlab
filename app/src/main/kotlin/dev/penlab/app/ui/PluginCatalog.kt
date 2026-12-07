@@ -393,11 +393,13 @@ private fun CatalogProgress(phase: Phase, name: String, onCancel: () -> Unit, mo
       LinearProgressIndicator(modifier = Modifier.fillMaxWidth(), color = scheme.primary, trackColor = PenLabComponentTokens.chipIdleBg)
     }
     Row(verticalAlignment = Alignment.CenterVertically) {
+      // Not a live region: it changes at every percent, which TalkBack would read out one by one. The
+      // bar carries the percentage; the outcome line under the row is announced instead.
       Text(
         status,
         color = scheme.onSurfaceVariant,
         style = PenLabTextStyles.tabularSmall,
-        modifier = Modifier.weight(1f).semantics { liveRegion = LiveRegionMode.Polite },
+        modifier = Modifier.weight(1f),
       )
       TextButton(
         onClick = onCancel,

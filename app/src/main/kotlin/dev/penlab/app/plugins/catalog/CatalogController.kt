@@ -133,18 +133,8 @@ class CatalogController(
     }
     policy = chosen
     worker.execute {
-      val state =
-        when (val fetched = CatalogDownloader(chosen).fetchIndex(url)) {
-          IndexFetch.NotPublished -> ListState.NotPublished
-          is IndexFetch.Failed -> ListState.Unavailable(fetched.reason)
-          is IndexFetch.Ok ->
-            when (val parsed = CatalogIndex.parse(fetched.json, chosen, ownPackage = app.packageName)) {
-              is CatalogParse.Ok -> ListState.Loaded(parsed.plugins, parsed.needNewerPenLab)
-              CatalogParse.NeedsNewerPenLab -> ListState.NeedsNewerPenLab
-              is CatalogParse.Rejected -> ListState.Unavailable("The plugin list could not be read (${parsed.reason}).")
-            }
-        }
-      val inst = (state as? ListState.Loaded)?.let { installedOf(it.plugins) }
+      val state = runCatching { readList(chosen, url) }.getOrElse { ListState.Unavailable(it.message ?: "unexpected error") }
+      val inst = (state as? ListState.Loaded)?.let { runCatching { installedOf(it.plugins) }.getOrNull() }
       main.post {
         if (token != listToken) return@post
         list = state
@@ -153,11 +143,24 @@ class CatalogController(
     }
   }
 
+  /** Background: fetch and read the catalog file. */
+  private fun readList(chosen: UrlPolicy, url: String): ListState =
+    when (val fetched = CatalogDownloader(chosen).fetchIndex(url)) {
+      IndexFetch.NotPublished -> ListState.NotPublished
+      is IndexFetch.Failed -> ListState.Unavailable(fetched.reason)
+      is IndexFetch.Ok ->
+        when (val parsed = CatalogIndex.parse(fetched.json, chosen, ownPackage = app.packageName)) {
+          is CatalogParse.Ok -> ListState.Loaded(parsed.plugins, parsed.needNewerPenLab)
+          CatalogParse.NeedsNewerPenLab -> ListState.NeedsNewerPenLab
+          is CatalogParse.Rejected -> ListState.Unavailable("The plugin list could not be read (${parsed.reason}).")
+        }
+    }
+
   /** Re-reads what is installed (after an install, an uninstall, coming back to PenLab). */
   fun refreshInstalled() {
     val plugins = (list as? ListState.Loaded)?.plugins ?: return
     worker.execute {
-      val inst = installedOf(plugins)
+      val inst = runCatching { installedOf(plugins) }.getOrNull() ?: return@execute
       main.post { installed = inst }
     }
   }
@@ -225,7 +228,17 @@ class CatalogController(
     val o = Op(plugin, update = installed.containsKey(plugin.packageName))
     op = o
     busy = Busy(plugin.packageName, Phase.Downloading(0f))
-    Thread({ run(o) }, "plugin-download").start()
+    Thread(
+      {
+        // Anything unexpected ends this install with a message instead of taking PenLab down.
+        try {
+          run(o)
+        } catch (e: Exception) {
+          fail(o, Note("Something went wrong while installing. Try again.", NoteKind.ERROR))
+        }
+      },
+      "plugin-download",
+    ).start()
   }
 
   /** Background: download, check, hand to Android. Every way out ends in [finish] (on the main thread) or a committed session. */

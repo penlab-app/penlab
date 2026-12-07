@@ -73,7 +73,9 @@ class CatalogDownloader(private val policy: UrlPolicy) {
    * as it goes, and keeps it only if size and SHA-256 match the catalog. [onProgress] gets 0..1.
    */
   fun downloadApk(plugin: CatalogPlugin, dir: File, onProgress: (Float) -> Unit): ApkDownload {
-    cancelled.set(false)
+    // No reset of [cancelled] here: one downloader per install, and a Cancel that lands before this
+    // thread starts must still count.
+    if (cancelled.get()) return ApkDownload.Cancelled
     dir.mkdirs()
     val dest = File(dir, "${plugin.sha256}.apk")
     val part = File(dir, "${plugin.sha256}.part")

@@ -105,6 +105,11 @@ import dev.penlab.app.notes.syncNotebookMetadata
 import dev.penlab.app.notes.turnNotebookInfo
 import dev.penlab.app.notes.turnShiftDy
 import dev.penlab.app.ui.BarHeight
+import dev.penlab.app.ui.laserAfterTap
+import dev.penlab.app.ui.laserAvailable
+import dev.penlab.app.ui.nextLaserOn
+import dev.penlab.app.ui.rememberScreenRecording
+import dev.penlab.app.ui.withLaserCell
 import dev.penlab.app.ui.FileChromePill
 import dev.penlab.app.ui.ImportFailure
 import dev.penlab.app.ui.importFailureMessage
@@ -3601,6 +3606,14 @@ private fun NoteScreen(
   var toolsPeeking by remember { mutableStateOf(false) }
   var presentHintVisible by remember { mutableStateOf(false) }
   val chrome = ScreenChrome(fullScreen = fullScreen, present = present, toolsPeeking = toolsPeeking, wheelDocked = dock.side.isCorner)
+  // Laser pointer: a switch beside the tools, not a tool slot (never saved, so the pen, eraser... underneath is untouched
+  // and "the previous tool comes back" by itself). Available only while someone else sees the page live.
+  val screenRecording = rememberScreenRecording()
+  val laserAvailable = laserAvailable(present, projector.active, screenRecording)
+  var laserWanted by remember { mutableStateOf(false) }
+  val laserOn = nextLaserOn(laserWanted, laserAvailable)
+  LaunchedEffect(laserAvailable) { laserWanted = nextLaserOn(laserWanted, laserAvailable) }
+  androidx.compose.runtime.SideEffect { canvas.laserActive = laserOn }
   val view = androidx.compose.ui.platform.LocalView.current
   // Present mode and Projector view both keep the screen on: the class is looking at it.
   DisposableEffect(chrome.keepScreenOn || projector.active) {
@@ -4024,7 +4037,7 @@ private fun NoteScreen(
     val highlighterIndex = tools.indexOfFirst { it.isHighlighter }
     val textIndex = tools.indexOfFirst { it.isText }
 
-    val dockItems = buildList {
+    val dockItems = withLaserCell(buildList {
       for (item in toolbarConfig.visibleOrderedItems) {
         when (item) {
           ToolbarItem.PENS -> penIndices.forEach { add(DockItem.Tool(it)) }
@@ -4043,7 +4056,7 @@ private fun NoteScreen(
           ToolbarItem.CLEAR -> add(DockItem.Clear)
         }
       }
-    }
+    }, laserAvailable)
 
     val onDockItem: (DockItem) -> Unit = { item ->
       canvas.onColorSampled = null
@@ -4051,9 +4064,21 @@ private fun NoteScreen(
       closeTopBarOverlays()
       pasteMenuAt = null
       when (item) {
+        DockItem.Laser -> {
+          laserWanted = laserAfterTap(laserWanted, laserAvailable)
+          openPanel = null
+          dock.wheelOpen = false
+        }
         is DockItem.Tool -> {
           val index = item.index
-          if (index == selected) {
+          if (laserOn) {
+            // Any tool ends the laser and is simply the tool in use again (a first tap does not also open its panel).
+            laserWanted = false
+            selected = index
+            openPanel = null
+            dock.wheelOpen = false
+            sendToolsToCanvas()
+          } else if (index == selected) {
             if (!tools[index].isLasso) togglePanel(index)
           } else {
             selected = index
@@ -4094,7 +4119,8 @@ private fun NoteScreen(
       dock = dock,
       items = dockItems,
       tools = tools,
-      selectedIndex = selected,
+      selectedIndex = if (laserOn) -1 else selected,
+      laserOn = laserOn,
       darkPage = darkPage,
       mmPerDp = mmPerDp,
       canUndo = canUndo,

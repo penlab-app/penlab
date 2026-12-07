@@ -10,6 +10,7 @@ Work in progress, not released yet.
 
 ### Added
 
+- Laser pointer: a Laser button next to the tools, only while the page is being shown live (Present mode, Projector view, or while the app's window is being screen-recorded on Android 15+). The pen leaves a short red trail that fades out in under a second; it is never saved, never part of undo, and never in exports or sent to plugins. The S Pen side button still erases. Needs the normal permission `DETECT_SCREEN_RECORDING`.
 - Pen options as spinning rings round the corner wheel (size, colour, pen, line), in place of the options panel in the wheel shape.
 - Library sidebar and a list view for the library, next to the cover grid.
 - Plugins can contribute their own stroke family and layer (in progress).

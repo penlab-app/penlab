@@ -24,6 +24,8 @@ Work in progress, not released yet.
 
 ### Fixed
 
+- Turning an A4 notebook to landscape no longer adds a page: ink near the bottom of a portrait page used to spill onto a new page (3 pages became 4). Each page's writing now stays on its own page, scaled down only if it does not fit the turned page, and turning back puts every stroke and item exactly where it was.
+
 - Laser pointer: the trail is one smooth, continuous line instead of a string of dots (each joint drew the see-through glow twice).
 
 - A plugin you switched on stays covered by your consent only as long as it is the same: if an update adds something sensitive (page recording, reading notebook names, a new permission) or it comes signed by another certificate, it is switched off until you agree again. A key change the plugin proves with Android's signing lineage does not ask. Plugins you allowed before this version are not asked again.

@@ -1,6 +1,5 @@
 package dev.penlab.app.notes
 
-import dev.penlab.app.ink.PageLayout
 import dev.penlab.app.ink.PageStyle
 import dev.penlab.plugin.ImportedNotebook
 import dev.penlab.plugin.ImportedPage
@@ -137,17 +136,14 @@ class NotebookInvariantsTest {
   }
 
   @Test
-  fun turnShiftDyKeepsStrokesAtSameOffsetFromEachPageTop() {
-    val mm = PageLayout.UNITS_PER_MM
-    val portraitPitch = 297f * mm + 12f * mm
-    val landscapePitch = 210f * mm + 12f * mm
-
-    // Page 0: top stays 0 -> dy = 0.
-    assertEquals(0f, turnShiftDy(centerY = 100f * mm, oldHeightMm = 297f, newHeightMm = 210f, pageCount = 3), 1e-3f)
-
-    // Page 2 (index 2): centerY at 2 * portraitPitch + 40mm moves to 2 * landscapePitch + 40mm.
-    val oldY = 2 * portraitPitch + 40f * mm
-    val dy = turnShiftDy(centerY = oldY, oldHeightMm = 297f, newHeightMm = 210f, pageCount = 3)
-    assertEquals(2 * landscapePitch + 40f * mm, oldY + dy, 1e-3f)
+  fun turnRecordIsSavedWithTheNotebookAndKeptByMetadataSync() {
+    val store = newStore()
+    val made = store.create("Turned", "", NotebookKind.A4, PageStyle.LINED)
+    val record = TurnRecord(2100f, 2970f, listOf(TurnedPage(PagePlacement(0.75f, 0f, 0f), PagePlacement(1f / 0.75f, 0f, 0f), TurnBox(0f, 0f, 2000f, 2800f))))
+    store.write(made.copy(pageWidthMm = 297f, pageHeightMm = 210f, turn = record))
+    val read = store.list().single { it.id == made.id }
+    assertEquals(record, read.turn)
+    val synced = syncNotebookMetadata(read, PageStyle.LINED, 0f, listOf("Layer 1"), emptySet(), 0, 1, emptySet(), emptyList(), 5L)
+    assertEquals(record, synced.turn)
   }
 }

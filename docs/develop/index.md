@@ -68,7 +68,7 @@ Pure Kotlin helpers sit apart from the `View` on purpose (`InkCanvasHelpers.kt`,
 | `TrashLogic.kt`, `TrashGuard.kt` | Restore rules, and the only code allowed to delete notebook files for good (refuses anything outside `.trash/`, never follows symlinks). |
 | `PdfExporter.kt` | Writes a notebook as a PDF with vector ink and real page sizes. |
 | `IncomingPdf.kt` | Decides which PDF another app handed to PenLab ("Open with", "Share"). |
-| `NotebookTurn.kt`, `CoverMaker.kt` | Portrait and landscape turning; library cover images. |
+| `NotebookTurn.kt`, `PageTurn.kt`, `CoverMaker.kt` | Portrait and landscape turning (`PageTurn.kt` holds the rules and their reasons: each page fitted on its own page, exact turn back); library cover images. |
 | `RequestList.kt` | The Bug / idea list (`requests.md`) and the share text. |
 
 A notebook folder holds, among other things: `notebook.properties` (title, folder, kind, page count, layers, ...), the strokes file, `notebook.history` (undo), `search.txt` (handwriting index), `images/`, and `document.pdf` for PDF notebooks. The strokes file and a few other formats keep legacy names (`notebook.graphite`, magic bytes `GRPH`) for compatibility with existing notebooks. The page file is plain bytes (older files were gzip-compressed; both still read), currently format version 5, and every older version still reads. The exact layouts are in [Storage](storage.md).

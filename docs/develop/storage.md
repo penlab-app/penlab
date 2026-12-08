@@ -110,6 +110,7 @@ Standard `java.util.Properties` text with a `#PenLab notebook` comment, written 
 | `hiddenLayers` | Comma-separated hidden layer indices | none |
 | `currentLayer` | The layer the pen draws on | 0 |
 | `recordings` | A list kept for media plugins (U+001F-joined, append-only; see the plugin docs) | none |
+| `turn` | What the last portrait/landscape turn did to each page (`TurnRecord.encode` in `notes/PageTurn.kt`: `v1;fromWidth;fromHeight;` then per page `scale,dx,dy,undoScale,undoDx,undoDy[,left,top,right,bottom]`, `|`-separated, empty for an untouched page), so turning back is exact | none (the next turn just fits) |
 
 `PageStyle` and `LineType` and other enums are stored **by name** (or, for `LineType`, by ordinal, with entries only ever appended). Never rename or reorder them.
 

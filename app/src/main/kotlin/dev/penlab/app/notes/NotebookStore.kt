@@ -41,6 +41,11 @@ data class NotebookInfo(
   val recordings: List<String> = emptyList(),
   val hiddenLayers: List<Int> = emptyList(),
   val currentLayer: Int = 0,
+  /**
+   * What the last portrait/landscape turn did to each page, so turning back puts everything where it
+   * was (see PageTurn.kt). Null if the notebook was never turned.
+   */
+  val turn: TurnRecord? = null,
 )
 
 /**
@@ -206,6 +211,7 @@ class NotebookStore(
       setProperty("recordings", dev.penlab.app.plugins.host.RecordingRefs.encode(info.recordings))
       setProperty("hiddenLayers", info.hiddenLayers.joinToString(","))
       setProperty("currentLayer", info.currentLayer.toString())
+      info.turn?.let { setProperty("turn", it.encode()) }
     }
     val targetFile = File(File(library, info.id), META)
     val nbCrypto = cryptoFor(info)
@@ -414,6 +420,7 @@ class NotebookStore(
         recordings = dev.penlab.app.plugins.host.RecordingRefs.decode(props.getProperty("recordings")),
         hiddenLayers = props.getProperty("hiddenLayers", "").split(",").mapNotNull { it.trim().toIntOrNull() },
         currentLayer = props.getProperty("currentLayer")?.toIntOrNull() ?: 0,
+        turn = TurnRecord.decode(props.getProperty("turn")),
       )
     } catch (_: dev.penlab.app.security.NotebookDecryptionException) {
       // Encrypted with a key not yet recovered on this device: skip cleanly without touching the folder.

@@ -152,6 +152,22 @@ class InkStroke(
     return mapped(matrix, sqrt(abs(scaleX * scaleY)))
   }
 
+  /**
+   * A copy with each point's x and y passed through [mapX] and [mapY] and the line width scaled by
+   * [widthScale]. For exact arithmetic where a float [Matrix] would round (turning a notebook back
+   * and forth must give the same strokes).
+   */
+  inline fun remapped(widthScale: Float, mapX: (Float) -> Float, mapY: (Float) -> Float): InkStroke {
+    val moved = points.copyOf()
+    for (i in 0 until pointCount) {
+      val b = i * FLOATS_PER_POINT
+      moved[b] = mapX(moved[b])
+      moved[b + 1] = mapY(moved[b + 1])
+    }
+    val newBrush = if (widthScale == 1f) brush else Brushes.scaled(brush, widthScale)
+    return InkStroke(newBrush, moved, times, toolType, unitLengthCm, isHighlighter, layer, mediaMark, group, lineType)
+  }
+
   /** The same stroke in another group (a pasted copy must not stay tied to the original's dashes). */
   fun withGroup(newGroup: Long) = InkStroke(brush, points, times, toolType, unitLengthCm, isHighlighter, layer, mediaMark, newGroup, lineType)
 

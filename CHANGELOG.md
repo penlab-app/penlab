@@ -6,6 +6,8 @@ All notable changes to PenLab are listed here. The format follows
 
 ## [Unreleased]
 
+## [0.1.7] - 2026-12-09
+
 Work in progress, not released yet.
 
 ### Added
@@ -121,6 +123,10 @@ First public test release.
 - Bug / idea form that sends a report through the share sheet.
 - Updates from inside the app (Settings › Updates) and plugins installed from a file.
 
-[Unreleased]: https://github.com/penlab-app/penlab/compare/v0.1.1...HEAD
+[Unreleased]: https://github.com/penlab-app/penlab/compare/v0.1.7...HEAD
+[0.1.7]: https://github.com/penlab-app/penlab/compare/v0.1.6...v0.1.7
+[0.1.6]: https://github.com/penlab-app/penlab/compare/v0.1.5...v0.1.6
+[0.1.5]: https://github.com/penlab-app/penlab/compare/v0.1.4...v0.1.5
+[0.1.4]: https://github.com/penlab-app/penlab/compare/v0.1.1...v0.1.4
 [0.1.1]: https://github.com/penlab-app/penlab/compare/v0.1.0...v0.1.1
 [0.1.0]: https://github.com/penlab-app/penlab/releases/tag/v0.1.0

@@ -46,6 +46,13 @@ Work in progress, not released yet.
 
 ### Changed
 
+- A4 notebooks: a faint blank page now always waits after the last page. Writing on it (or pasting,
+  dropping a selection, adding a text box or photo) makes it a real page, in one undo step with
+  what was placed; a new faint page then appears after it. The faint page is never saved, counted,
+  exported or shown to plugins. This replaces "pull to add a page", which needed about 400 dp of
+  finger travel and a hold, and the page that appeared when writing in the bottom fifth of the last
+  page (it left an empty page at the end of every notebook). Scrolling now stops when the faint page
+  is fully in view.
 - The eraser grows sooner and more (up to 3x) when swept quickly.
 - Notebook covers on the canvas are cropped to fill the cover (in progress).
 - General cleanup of the code base.

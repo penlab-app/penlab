@@ -87,9 +87,9 @@ A4 notebooks have a **Pages** tab. Open it with the page settings button at the 
 
 Inserting or deleting a page is one step you can undo with a two-finger tap. Deleting a page removes its ink and items too. You cannot delete the only page.
 
-Pages also appear on their own: write in the bottom fifth of the last page and a new page is added below it. The page and your stroke are one undo step.
+Pages also appear on their own: a faint blank page always waits after the last one, and writing on it (or pasting, dropping a selection, or adding a text box or photo there) makes it a real page. The page and your stroke are one undo step. Until then it is not part of the notebook: not counted, not in this panel, not exported.
 
-In a PDF notebook, inserted pages are blank pages between the PDF pages.
+In a PDF notebook, inserted pages are blank pages between the PDF pages, and the faint page after the last one is a blank page of the same size.
 
 ## Delete, Trash and restore
 

@@ -513,7 +513,7 @@ capture.release()
 - **Frames only when something changes.** While the user writes, pans or the laser fades, PenLab draws at the display's rate (up to 120 a second); on a still page it draws nothing. Repeat the last frame yourself if your encoder needs a steady rate (the Screen recorder's GL relay does).
 - **A first frame at once.** Right after `start`, PenLab draws the open page, or an empty desk when the library is open, so you can tell "PenLab draws" from "nothing arrives".
 - **No notebook.** When the notebook is closed or PenLab is left (home, another app), the last frame stays. A notebook opened later, or PenLab's screen recreated (rotation), is followed from its first frame.
-- **How it looks.** Committed ink is drawn as round lines of the brush's base width, as on the projector: pressure-varying width, tilt and brush textures are not reproduced. The lasso and its handles, rulers, the eraser circle, menus and panels are not drawn; a text box shows its text once it is committed.
+- **How it looks.** Committed ink is drawn as round lines of the brush's base width, as on the projector: pressure-varying width, tilt and brush textures are not reproduced. The lasso and its handles, rulers and protractors, the eraser circle, menus, panels and chips are not drawn. A selection being dragged or resized shows at its new place when it is dropped (selected pictures are hidden during the drag); lines drawn along the ruler and straight lines show once finished; a text box shows its text once it is committed.
 
 ### What PenLab guarantees
 

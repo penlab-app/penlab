@@ -1,6 +1,9 @@
-{#- Home page: a Product Stage layout. Selected by `template: home.html` in docs/index.md.
+{#- Home page, "Blueprint Drafting" design. Selected by `template: home.html` in docs/index.md.
     It replaces only the content block, so the Material header, tabs, search, palette toggle and footer stay.
-    Styles: assets/home.css. Script: assets/home.js (sticky device stage; plain list on phones and with reduced motion). -#}
+    Styles: assets/home.css (scoped to .pl-home). Script: assets/home.js (only the Redraw button).
+    The hero figure is the real screenshot (assets/hero-pdf.webp, 1600 x 955) in an SVG with dimension lines and
+    numbered leaders. Coordinates are in screenshot pixels; the lines draw in once on load (CSS, see penlab.css
+    .pl-draw / .pl-fade) and appear at once with reduced motion. Keep the copy in step with docs/index.md. -#}
 {% extends "main.html" %}
 {% block extrahead %}
   {{ super() }}
@@ -9,101 +12,129 @@
   <style>.md-main__inner{max-width:none;margin:0}.md-content{max-width:none}</style>
 {% endblock %}
 {% block container %}
+{% set dl = '<svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><path d="m7 10 5 5 5-5"/><path d="M12 15V3"/></svg>' %}
+{% set ic = 'width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false"' %}
 <div class="md-content pl-home" data-md-component="content">
+
 <section class="hero">
-  <div class="wrap">
-    <h1 class="fade-up">A handwriting notebook that keeps up with your pen</h1>
-    <p class="lede fade-up" style="--d:.08s">PenLab is a free, open-source notebook for Android tablets. Write on A4 pages, endless canvases and PDFs, with ink that feels instant and a page that stays out of your way.</p>
-    <div class="cta fade-up" style="--d:.16s">
-      <a class="btn primary" href="https://github.com/penlab-app/penlab/releases/latest"><svg class="ic" width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><path d="m7 10 5 5 5-5"/><path d="M12 15V3"/></svg>Download the latest APK</a>
-      <a class="btn" href="{{ 'guide/install/' | url }}">Install guide</a>
+  <div class="wrap hero-grid">
+    <div>
+      {# The id matches the heading in docs/index.md, so Material's "Skip to content" link lands here. #}
+      <h1 id="a-handwriting-notebook-that-keeps-up-with-your-pen" tabindex="-1">A handwriting notebook that keeps up with your pen</h1>
+      <p class="lede">PenLab is a free, open-source notebook for Android tablets. Write on A4 pages, endless canvases and PDFs, with ink that feels instant and a page that stays out of your way.</p>
+      <div class="cta">
+        <a class="btn primary" href="https://github.com/penlab-app/penlab/releases/latest">{{ dl }}Download the latest APK</a>
+        <a class="btn" href="{{ 'guide/install/' | url }}">Install guide</a>
+      </div>
+      <p class="note">Android 11 or newer, made for tablets with a stylus. Or add <code>https://github.com/penlab-app/penlab</code> in Obtainium to get updates automatically.</p>
     </div>
-    <p class="note fade-up" style="--d:.2s">Android 11 or newer, made for tablets with a stylus. Or add <code>https://github.com/penlab-app/penlab</code> in Obtainium to get updates automatically.</p>
-  </div>
-  <div class="hero-stage fade-up" style="--d:.28s">
-    <div class="device hero-device"><div class="screen"><img src="{{ 'assets/hero-pdf.webp' | url }}" width="1600" height="955" alt="A PDF problem sheet in PenLab with handwritten notes and a sketched graph"></div></div>
+    <div class="fig-wrap">
+      <svg class="hero-fig" viewBox="-150 -150 1790 1262" role="img" aria-labelledby="hero-fig-t">
+        <title id="hero-fig-t">A PDF problem sheet in PenLab with handwritten notes and a sketched graph, annotated like a drawing: dimension lines mark the toolbar, the zoom controls and the PDF page; numbered leaders point at the pens, the lasso and undo and redo.</title>
+        <image href="{{ 'assets/hero-pdf.webp' | url }}" x="0" y="0" width="1600" height="955" class="shot"/>
+        <rect x="0" y="0" width="1600" height="955" class="shotline"/>
+        <g aria-hidden="true">
+          <line class="pl-draw ext" pathLength="1" x1="375" y1="158" x2="375" y2="214" style="--d:.5s"/>
+          <line class="pl-draw ext" pathLength="1" x1="1225" y1="158" x2="1225" y2="214" style="--d:.5s"/>
+          <line class="pl-draw dim" pathLength="1" x1="375" y1="195" x2="1225" y2="195" style="--d:.85s"/>
+          <polygon class="pl-fade arr" points="375,195 409,186 409,204" style="--d:1.5s"/>
+          <polygon class="pl-fade arr" points="1225,195 1191,186 1191,204" style="--d:1.5s"/>
+          <text class="pl-fade lab halo" x="800" y="195" dy=".36em" text-anchor="middle" style="--d:1.6s">TOOLBAR</text>
+          <line class="pl-draw ext" pathLength="1" x1="1150" y1="4" x2="1150" y2="-86" style="--d:.9s"/>
+          <line class="pl-draw ext" pathLength="1" x1="1585" y1="4" x2="1585" y2="-86" style="--d:.9s"/>
+          <line class="pl-draw dim" pathLength="1" x1="1150" y1="-62" x2="1585" y2="-62" style="--d:1.25s"/>
+          <polygon class="pl-fade arr" points="1150,-62 1184,-71 1184,-53" style="--d:1.9s"/>
+          <polygon class="pl-fade arr" points="1585,-62 1551,-71 1551,-53" style="--d:1.9s"/>
+          <text class="pl-fade lab" x="1367.5" y="-80" text-anchor="middle" style="--d:2s">ZOOM</text>
+          <line class="pl-draw ext" pathLength="1" x1="32" y1="962" x2="32" y2="1054" style="--d:1.2s"/>
+          <line class="pl-draw ext" pathLength="1" x1="1567" y1="962" x2="1567" y2="1054" style="--d:1.2s"/>
+          <line class="pl-draw dim" pathLength="1" x1="32" y1="1032" x2="1567" y2="1032" style="--d:1.55s"/>
+          <polygon class="pl-fade arr" points="32,1032 66,1023 66,1041" style="--d:2.2s"/>
+          <polygon class="pl-fade arr" points="1567,1032 1533,1023 1533,1041" style="--d:2.2s"/>
+          <text class="pl-fade lab" x="799.5" y="1014" text-anchor="middle" style="--d:2.3s">PDF PAGE</text>
+          <line class="pl-draw ldr" pathLength="1" x1="-54" y1="118" x2="404" y2="118" style="--d:1.7s"/>
+          <circle class="pl-fade pt" cx="404" cy="118" r="8" style="--d:2.4s"/>
+          <g class="pl-fade" style="--d:2.3s"><circle class="bal" cx="-88" cy="118" r="34"/><text class="balnum" x="-88" y="118" dy=".36em" text-anchor="middle">1</text></g>
+          <line class="pl-draw ldr" pathLength="1" x1="768" y1="-36" x2="768" y2="104" style="--d:1.95s"/>
+          <circle class="pl-fade pt" cx="768" cy="104" r="8" style="--d:2.65s"/>
+          <g class="pl-fade" style="--d:2.55s"><circle class="bal" cx="768" cy="-70" r="34"/><text class="balnum" x="768" y="-70" dy=".36em" text-anchor="middle">2</text></g>
+          <line class="pl-draw ldr" pathLength="1" x1="1034" y1="-36" x2="1034" y2="104" style="--d:2.2s"/>
+          <circle class="pl-fade pt" cx="1034" cy="104" r="8" style="--d:2.9s"/>
+          <g class="pl-fade" style="--d:2.8s"><circle class="bal" cx="1034" cy="-70" r="34"/><text class="balnum" x="1034" y="-70" dy=".36em" text-anchor="middle">3</text></g>
+        </g>
+      </svg>
+      <div class="fig-foot">
+        <ol class="notes" aria-label="Notes on the drawing">
+          <li><span><strong>Pens.</strong> Pressure-sensitive pens, a highlighter and two erasers.</span></li>
+          <li><span><strong>Lasso.</strong> Select, move, resize, copy and fill ink.</span></li>
+          <li><span><strong>Undo and redo,</strong> or a two-finger and three-finger tap.</span></li>
+        </ol>
+        <button class="redraw" type="button" id="pl-redraw"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false"><path d="M3 12a9 9 0 1 0 9-9 9.75 9.75 0 0 0-6.74 2.74L3 8"/><path d="M3 3v5h5"/></svg>Redraw</button>
+      </div>
+    </div>
   </div>
 </section>
 
-<section class="stage" id="features" aria-labelledby="stage-h">
+<section class="sec" id="features" aria-labelledby="features-h">
   <div class="wrap">
-    <h2 class="h2 center stage-title" id="stage-h">What it does</h2>
-    <div class="stage-grid">
-      <div class="steps">
-<article class="step" data-i="0" id="s-pen">
-  <div class="step-text"><h3>Pen first</h3><p>Pressure-sensitive pens, a highlighter and two erasers. Fingers only pan and zoom, so your palm never draws. Two-finger tap undoes, three-finger tap redoes.</p></div>
-  <div class="device inline"><div class="screen" data-art="pen"><img class="base" src="{{ 'assets/hero-pdf.webp' | url }}" width="1600" height="955" alt="A PDF problem sheet in PenLab with handwritten notes and a sketched graph"></div></div>
-</article>
-<article class="step" data-i="1" id="s-pdf">
-  <div class="step-text"><h3>Write on PDFs</h3><p>Import a problem sheet or slides, write on them, and export the whole notebook as a PDF with sharp vector ink.</p></div>
-  <div class="device inline"><div class="screen" data-art="pdf"><img class="base dim" src="{{ 'assets/hero-pdf.webp' | url }}" width="1600" height="955" alt=""><img class="pop" src="{{ 'assets/menu-toolbar-more.webp' | url }}" width="590" height="785" alt="The toolbar's More menu with Insert tiles for PDF, image and text box" loading="lazy"></div></div>
-</article>
-<article class="step" data-i="2" id="s-paper">
-  <div class="step-text"><h3>A4 pages or endless canvas</h3><p>True-size A4 notebooks with lined, dotted, grid, engineering, graph, Cornell and isometric paper, or a canvas with no edges.</p></div>
-  <div class="device inline"><div class="screen" data-art="paper"><div class="papers" aria-hidden="true"><div class="paper"><i class="p-lined"></i><span>Lined</span></div><div class="paper"><i class="p-dot"></i><span>Dotted</span></div><div class="paper"><i class="p-grid"></i><span>Grid</span></div><div class="paper"><i class="p-graph"></i><span>Graph</span></div><div class="paper"><i class="p-eng"></i><span>Engineering</span></div><div class="paper"><i class="p-cornell"></i><span>Cornell</span></div><div class="paper"><i class="p-iso"></i><span>Isometric</span></div><div class="paper"><i class="p-endless"></i><span>Endless</span></div></div><span class="tagill">Illustration</span></div></div>
-</article>
-<article class="step" data-i="3" id="s-lasso">
-  <div class="step-text"><h3>Lasso and shapes</h3><p>Select, move, resize, copy and fill ink. Drag a selection to the edge and the page scrolls with you. Hold the pen still to snap a shape.</p></div>
-  <div class="device inline"><div class="screen" data-art="lasso"><svg class="lasso-art" viewBox="0 0 1600 955" preserveAspectRatio="xMidYMid slice" aria-hidden="true">
-<rect width="1600" height="955" fill="#f4f5f8"/>
-<path class="snap" style="--w:path('M752 470 C770 610 640 722 515 708 C380 695 275 600 292 470 C300 345 400 236 525 254 C660 268 760 360 762 492');--p:path('M750 480 C750 607 647 710 520 710 C393 710 290 607 290 480 C290 353 393 250 520 250 C647 250 750 353 750 480')" fill="none" stroke="#2563eb" stroke-width="14" stroke-linecap="round" stroke-linejoin="round"/>
-<g>
-<rect x="940" y="250" width="500" height="450" fill="rgba(37,99,235,.06)" stroke="#2563eb" stroke-width="4" stroke-dasharray="18 14"/>
-<g fill="#fff" stroke="#2563eb" stroke-width="4"><rect x="926" y="236" width="28" height="28"/><rect x="1426" y="236" width="28" height="28"/><rect x="926" y="686" width="28" height="28"/><rect x="1426" y="686" width="28" height="28"/></g>
-<path d="M1000 300 V640 H1390" fill="none" stroke="#2563eb" stroke-width="12" stroke-linecap="round" stroke-linejoin="round"/>
-<path d="M1008 340 C1050 520 1140 600 1385 632" fill="none" stroke="#2563eb" stroke-width="12" stroke-linecap="round"/>
-</g></svg><span class="tagill">Illustration</span></div></div>
-</article>
-<article class="step" data-i="4" id="s-class">
-  <div class="step-text"><h3>Made for class</h3><p>Present mode shows only the page; projector view keeps your tools on the tablet and puts the page on the big screen.</p></div>
-  <div class="device inline"><div class="screen" data-art="class"><img class="base dim" src="{{ 'assets/hero-pdf.webp' | url }}" width="1600" height="955" alt=""><img class="pop" src="{{ 'assets/menu-file.webp' | url }}" width="648" height="785" alt="The notebook menu with Export PDF, Share, Present mode, Settings and Bug / idea" loading="lazy"></div></div>
-</article>
-<article class="step" data-i="5" id="s-find">
-  <div class="step-text"><h3>Find and organise</h3><p>Courses and folders with a sidebar, grid or list view, and one search box for notebook names, folder names and your handwriting.</p></div>
-  <div class="device inline"><div class="screen" data-art="find"><img class="base dim" src="{{ 'assets/hero-pdf.webp' | url }}" width="1600" height="955" alt=""><img class="pop" src="{{ 'assets/menu-switcher.webp' | url }}" width="720" height="550" alt="Recent files, with Rename and Move to folder for the current file" loading="lazy"></div></div>
-</article>
-<article class="step" data-i="6" id="s-plug">
-  <div class="step-text"><h3>Plugins</h3><p>Extra features come from separate plugin apps you switch on yourself. A plugin's result lands as a preview you keep or discard. <a href="{{ 'guide/plugins/' | url }}">Learn more</a>.</p></div>
-  <div class="device inline"><div class="screen" data-art="plug"><img class="base dim" src="{{ 'assets/hero-pdf.webp' | url }}" width="1600" height="955" alt=""><img class="pop" src="{{ 'assets/settings-plugin.webp' | url }}" width="1320" height="660" alt="Settings, Plugins: Sample plugin, trusted, with a switch and Details" loading="lazy"></div></div>
-</article>
-<article class="step" data-i="7" id="s-priv">
-  <div class="step-text"><h3>Private by design</h3><p>No account, no tracking. Your notes stay on your tablet and handwriting search runs on the device. Lock a folder behind your fingerprint or PIN, and encrypt it if you like. PenLab only contacts GitHub to look for updates, and you can switch that off.</p></div>
-  <div class="device inline"><div class="screen" data-art="priv"><div class="priv" aria-hidden="true"><div class="side">
-<div class="prow"><svg class="pic" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false"><path d="M10.7 20H4a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h3.9a2 2 0 0 1 1.69.9l.81 1.2a2 2 0 0 0 1.67.9H20a2 2 0 0 1 2 2v4.1"/><path d="m21 21-1.9-1.9"/><circle cx="17" cy="17" r="3"/></svg>All notebooks</div><div class="prow"><svg class="pic" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false"><path d="M10.7 20H4a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h3.9a2 2 0 0 1 1.69.9l.81 1.2a2 2 0 0 0 1.67.9H20a2 2 0 0 1 2 2v4.1"/><path d="m21 21-1.9-1.9"/><circle cx="17" cy="17" r="3"/></svg>Courses</div><div class="prow on"><svg class="pic" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false"><rect width="18" height="11" x="3" y="11" rx="2" ry="2"/><path d="M7 11V7a5 5 0 0 1 10 0v4"/></svg>Locked folder</div></div>
-<div class="pmain"><div class="pcard"><svg class="pfp" width="40" height="40" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false"><path d="M12 10a2 2 0 0 0-2 2c0 1.02-.1 2.51-.26 4"/><path d="M14 13.12c0 2.38 0 6.38-1 8.88"/><path d="M17.29 21.02c.12-.6.43-2.3.5-3.02"/><path d="M2 12a10 10 0 0 1 18-6"/><path d="M2 16h.01"/><path d="M21.8 16c.2-2 .131-5.354 0-6"/><path d="M5 19.5C5.5 18 6 15 6 12a6 6 0 0 1 .34-2"/><path d="M8.65 22c.21-.66.45-1.32.57-2"/><path d="M9 6.8a6 6 0 0 1 9 5.2v2"/></svg><b>Locked folder</b><span>Unlock with your fingerprint or PIN.</span></div></div></div><span class="tagill">Illustration</span></div></div>
-</article>
-      </div>
-      <div class="stage-visual" aria-hidden="true">
-        <div class="stage-inner">
-          <div class="device"><div class="screen layers"></div></div>
-          <div class="dots"><button type="button" class="dot" data-go="0" aria-label="Pen first"><span></span></button><button type="button" class="dot" data-go="1" aria-label="Write on PDFs"><span></span></button><button type="button" class="dot" data-go="2" aria-label="A4 pages or endless canvas"><span></span></button><button type="button" class="dot" data-go="3" aria-label="Lasso and shapes"><span></span></button><button type="button" class="dot" data-go="4" aria-label="Made for class"><span></span></button><button type="button" class="dot" data-go="5" aria-label="Find and organise"><span></span></button><button type="button" class="dot" data-go="6" aria-label="Plugins"><span></span></button><button type="button" class="dot" data-go="7" aria-label="Private by design"><span></span></button></div>
+    <div class="sec-head"><h2 id="features-h">What it does</h2></div>
+    <table class="bom">
+      <caption>Parts list</caption>
+      <thead><tr><th scope="col">No.</th><th scope="col">Feature</th><th scope="col">What it does</th></tr></thead>
+      <tbody>
+        <tr><td class="no">1</td><th class="feat" scope="row"><span><svg {{ ic }}><path d="M12 20h9"/><path d="M16.376 3.622a1 1 0 0 1 3.002 3.002L7.368 18.635a2 2 0 0 1-.855.506l-2.872.838a.5.5 0 0 1-.62-.62l.838-2.872a2 2 0 0 1 .506-.854z"/></svg>Pen first</span></th><td class="desc">Pressure-sensitive pens, a highlighter and two erasers. Fingers only pan and zoom, so your palm never draws. Two-finger tap undoes, three-finger tap redoes.</td></tr>
+        <tr><td class="no">2</td><th class="feat" scope="row"><span><svg {{ ic }}><path d="M15 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V7Z"/><path d="M14 2v4a2 2 0 0 0 2 2h4"/><path d="M10 9H8"/><path d="M16 13H8"/><path d="M16 17H8"/></svg>Write on PDFs</span></th><td class="desc">Import a problem sheet or slides, write on them, and export the whole notebook as a PDF with sharp vector ink.</td></tr>
+        <tr><td class="no">3</td><th class="feat" scope="row"><span><svg {{ ic }}><rect width="14" height="18" x="3" y="3" rx="2"/><path d="M17 7h2a2 2 0 0 1 2 2v10a2 2 0 0 1-2 2h-9a2 2 0 0 1-2-2v-1"/></svg>A4 pages or endless canvas</span></th><td class="desc">True-size A4 notebooks with lined, dotted, grid, engineering, graph, Cornell and isometric paper, or a canvas with no edges.</td></tr>
+        <tr><td class="no">4</td><th class="feat" scope="row"><span><svg {{ ic }}><path d="M5 3a2 2 0 0 0-2 2"/><path d="M19 3a2 2 0 0 1 2 2"/><path d="M21 19a2 2 0 0 1-2 2"/><path d="M5 21a2 2 0 0 1-2-2"/><path d="M9 3h1"/><path d="M9 21h1"/><path d="M14 3h1"/><path d="M14 21h1"/><path d="M3 9v1"/><path d="M21 9v1"/><path d="M3 14v1"/><path d="M21 14v1"/></svg>Lasso and shapes</span></th><td class="desc">Select, move, resize, copy and fill ink. Drag a selection to the edge and the page scrolls with you. Hold the pen still to snap a shape.</td></tr>
+        <tr><td class="no">5</td><th class="feat" scope="row"><span><svg {{ ic }}><path d="M2 3h20"/><path d="M21 3v11a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V3"/><path d="m7 21 5-5 5 5"/></svg>Made for class</span></th><td class="desc">Present mode shows only the page; projector view keeps your tools on the tablet and puts the page on the big screen.</td></tr>
+        <tr><td class="no">6</td><th class="feat" scope="row"><span><svg {{ ic }}><path d="M10.7 20H4a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h3.9a2 2 0 0 1 1.69.9l.81 1.2a2 2 0 0 0 1.67.9H20a2 2 0 0 1 2 2v4.1"/><path d="m21 21-1.9-1.9"/><circle cx="17" cy="17" r="3"/></svg>Find and organise</span></th><td class="desc">Courses and folders with a sidebar, grid or list view, and one search box for notebook names, folder names and your handwriting.</td></tr>
+        <tr><td class="no">7</td><th class="feat" scope="row"><span><svg {{ ic }}><path d="M15.39 4.39a1 1 0 0 0 1.68-.474 2.5 2.5 0 1 1 3.014 3.015 1 1 0 0 0-.474 1.68l1.683 1.682a2.414 2.414 0 0 1 0 3.414L19.61 15.39a1 1 0 0 1-1.68-.474 2.5 2.5 0 1 0-3.014 3.015 1 1 0 0 1 .474 1.68l-1.683 1.682a2.414 2.414 0 0 1-3.414 0L8.61 19.61a1 1 0 0 0-1.68.474 2.5 2.5 0 1 1-3.014-3.015 1 1 0 0 0 .474-1.68l-1.683-1.682a2.414 2.414 0 0 1 0-3.414L4.39 8.61a1 1 0 0 1 1.68.474 2.5 2.5 0 1 0 3.014-3.015 1 1 0 0 1-.474-1.68l1.683-1.682a2.414 2.414 0 0 1 3.414 0z"/></svg>Plugins</span></th><td class="desc">Extra features come from separate plugin apps you switch on yourself. A plugin's result lands as a preview you keep or discard. <a href="{{ 'guide/plugins/' | url }}">Learn more</a>.</td></tr>
+        <tr><td class="no">8</td><th class="feat" scope="row"><span><svg {{ ic }}><rect width="18" height="11" x="3" y="11" rx="2" ry="2"/><path d="M7 11V7a5 5 0 0 1 10 0v4"/></svg>Private by design</span></th><td class="desc">No account, no tracking. Your notes stay on your tablet and handwriting search runs on the device. Lock a folder behind your fingerprint or PIN, and encrypt it if you like. PenLab only contacts GitHub to look for updates, and you can switch that off.</td></tr>
+      </tbody>
+    </table>
+  </div>
+</section>
+
+<section class="sec" id="closer-look" aria-labelledby="look-h">
+  <div class="wrap">
+    <div class="sec-head"><h2 id="look-h">A closer look</h2></div>
+    <div class="looks">
+      <figure class="detail d-a">
+        <div class="film"><img src="{{ 'assets/menu-toolbar-more.webp' | url }}" width="590" height="785" alt="The toolbar's More menu with Insert tiles for PDF, image and text box" loading="lazy"></div>
+        <figcaption><span class="tag" aria-hidden="true">A</span><span>Insert a PDF, an image or a text box from the toolbar.</span></figcaption>
+      </figure>
+      <figure class="detail d-b">
+        <div class="film"><img src="{{ 'assets/menu-file.webp' | url }}" width="648" height="785" alt="The notebook menu with Export PDF, Share, Present mode, Settings and Bug / idea" loading="lazy"></div>
+        <figcaption><span class="tag" aria-hidden="true">B</span><span>Export, share and present from one menu.</span></figcaption>
+      </figure>
+      <figure class="detail d-c">
+        <div class="film"><img src="{{ 'assets/zoom-panel.webp' | url }}" width="610" height="510" alt="Zoom and rotation presets with lock switches" loading="lazy"></div>
+        <figcaption><span class="tag" aria-hidden="true">C</span><span>Zoom and rotation presets, with locks.</span></figcaption>
+      </figure>
+      <figure class="detail d-d">
+        <div class="film"><img src="{{ 'assets/trash.webp' | url }}" width="1170" height="630" alt="The trash: a deleted notebook with Restore and delete buttons" loading="lazy"></div>
+        <figcaption><span class="tag" aria-hidden="true">D</span><span>Deleted notebooks wait in the trash until you remove them for good.</span></figcaption>
+      </figure>
+    </div>
+  </div>
+</section>
+
+<section class="sec" id="free-software" aria-labelledby="oss-h">
+  <div class="wrap">
+    <div class="sec-head"><h2 id="oss-h">Free software</h2></div>
+    <div class="oss">
+      <div>
+        <p>PenLab is licensed under the <a href="https://github.com/penlab-app/penlab/blob/main/LICENSE">GNU GPL v3.0</a>. The code, the issue tracker and every release are on <a href="https://github.com/penlab-app/penlab">GitHub</a>. Found a bug? Use <strong>Bug / idea</strong> in the app, or <a href="https://github.com/penlab-app/penlab/issues">open an issue</a>.</p>
+        <div class="cta">
+          <a class="btn primary" href="https://github.com/penlab-app/penlab/releases/latest">{{ dl }}Download the latest APK</a>
+          <a class="btn" href="https://github.com/penlab-app/penlab"><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false"><path d="m16 18 6-6-6-6"/><path d="m8 6-6 6 6 6"/></svg>Read the code</a>
         </div>
       </div>
+      <div class="plate" role="group" aria-label="Revision note">
+        <div class="row"><span class="k">Rev</span><span class="v big">Early version, 0.x</span></div>
+        <div class="row"><span class="k">Note</span><span class="v">PenLab is at version 0.x: it is used every day, but expect rough edges. Updates arrive through <strong>Settings › Updates</strong> in the app.</span></div>
+      </div>
     </div>
-  </div>
-</section>
-
-<section class="sec look" id="closer-look">
-  <div class="wrap">
-    <h2 class="h2 center">A closer look</h2>
-  </div>
-  <div class="strip-wrap"><div class="strip" tabindex="0" role="group" aria-label="Screenshots, scroll sideways">
-    <figure class="tile"><div class="tile-img"><img src="{{ 'assets/menu-toolbar-more.webp' | url }}" width="590" height="785" alt="The toolbar's More menu with Insert tiles for PDF, image and text box" loading="lazy"></div><figcaption>Insert a PDF, an image or a text box from the toolbar.</figcaption></figure>
-    <figure class="tile"><div class="tile-img"><img src="{{ 'assets/menu-file.webp' | url }}" width="648" height="785" alt="The notebook menu with Export PDF, Share, Present mode, Settings and Bug / idea" loading="lazy"></div><figcaption>Export, share and present from one menu.</figcaption></figure>
-    <figure class="tile"><div class="tile-img"><img src="{{ 'assets/zoom-panel.webp' | url }}" width="610" height="510" alt="Zoom and rotation presets with lock switches" loading="lazy"></div><figcaption>Zoom and rotation presets, with locks.</figcaption></figure>
-    <figure class="tile"><div class="tile-img"><img src="{{ 'assets/trash.webp' | url }}" width="1170" height="630" alt="The trash: a deleted notebook with Restore and delete buttons" loading="lazy"></div><figcaption>Deleted notebooks wait in the trash until you remove them for good.</figcaption></figure>
-  </div></div>
-</section>
-
-<section class="sec oss" id="free-software">
-  <div class="wrap center">
-    <h2 class="h2">Free software</h2>
-    <p class="oss-p">PenLab is licensed under the <a href="https://github.com/penlab-app/penlab/blob/main/LICENSE">GNU GPL v3.0</a>. The code, the issue tracker and every release are on <a href="https://github.com/penlab-app/penlab">GitHub</a>. Found a bug? Use <strong>Bug / idea</strong> in the app, or <a href="https://github.com/penlab-app/penlab/issues">open an issue</a>.</p>
-    <div class="cta center-cta">
-      <a class="btn primary" href="https://github.com/penlab-app/penlab/releases/latest"><svg class="ic" width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><path d="m7 10 5 5 5-5"/><path d="M12 15V3"/></svg>Download the latest APK</a>
-      <a class="btn" href="https://github.com/penlab-app/penlab"><svg class="ic" width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false"><path d="m16 18 6-6-6-6"/><path d="m8 6-6 6 6 6"/></svg>Read the code</a>
-    </div>
-    <p class="early"><b>Early version.</b> PenLab is at version 0.x: it is used every day, but expect rough edges. Updates arrive through <strong>Settings › Updates</strong> in the app.</p>
   </div>
 </section>
 </div>

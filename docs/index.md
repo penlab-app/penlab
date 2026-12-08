@@ -5,6 +5,7 @@ template: home.html
 hide:
   - navigation
   - toc
+  - footer
 ---
 
 <!-- The page you see is overrides/home.html (assets/home.css, assets/home.js). This text is only the

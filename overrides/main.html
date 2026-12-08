@@ -1,5 +1,8 @@
-{#- Base override: only adds the two extra Hanken Grotesk weights the design uses (Material loads 400 and 700). -#}
+{#- Base override for the "Blueprint Drafting" design.
+    Material loads IBM Plex Sans 400/700 and IBM Plex Mono 400/700 (mkdocs.yml). This adds the faces the design
+    also uses: Plex Sans 500/600 (labels, buttons), Plex Mono 500 (dimension labels, table heads) and
+    Plex Sans Condensed 500/600 (headings). The footer title block lives in partials/footer.html. -#}
 {% extends "base.html" %}
 {% block extrahead %}
-  <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Hanken+Grotesk:wght@500;600&display=swap">
+  <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=IBM+Plex+Mono:wght@500&family=IBM+Plex+Sans+Condensed:wght@500;600&family=IBM+Plex+Sans:wght@500;600&display=swap">
 {% endblock %}

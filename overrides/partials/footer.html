@@ -1,0 +1,55 @@
+{#- Footer as a drawing title block (Blueprint Drafting design).
+    Top: Material's previous/next links, unchanged (navigation.footer; hidden on pages with `hide: footer`).
+    Below: the title block, with title, licence, version and platform cells and a row of links.
+    Keep the cells factual: change "Version" only when PenLab leaves 0.x. Styles: assets/penlab.css ("Footer"). -#}
+<footer class="md-footer">
+  {% if "navigation.footer" in features %}
+    {% if page.previous_page or page.next_page %}
+      {% if page.meta and page.meta.hide %}
+        {% set hidden = "hidden" if "footer" in page.meta.hide %}
+      {% endif %}
+      <nav class="md-footer__inner md-grid" aria-label="{{ lang.t('footer') }}" {{ hidden }}>
+        {% if page.previous_page %}
+          {% set direction = lang.t("footer.previous") %}
+          <a href="{{ page.previous_page.url | url }}" class="md-footer__link md-footer__link--prev" aria-label="{{ direction }}: {{ page.previous_page.title | e }}">
+            <div class="md-footer__button md-icon">
+              {% include ".icons/material/arrow-left.svg" %}
+            </div>
+            <div class="md-footer__title">
+              <span class="md-footer__direction">{{ direction }}</span>
+              <div class="md-ellipsis">{{ page.previous_page.title }}</div>
+            </div>
+          </a>
+        {% endif %}
+        {% if page.next_page %}
+          {% set direction = lang.t("footer.next") %}
+          <a href="{{ page.next_page.url | url }}" class="md-footer__link md-footer__link--next" aria-label="{{ direction }}: {{ page.next_page.title | e }}">
+            <div class="md-footer__title">
+              <span class="md-footer__direction">{{ direction }}</span>
+              <div class="md-ellipsis">{{ page.next_page.title }}</div>
+            </div>
+            <div class="md-footer__button md-icon">
+              {% include ".icons/material/arrow-right.svg" %}
+            </div>
+          </a>
+        {% endif %}
+      </nav>
+    {% endif %}
+  {% endif %}
+  {% set arrow = '<svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false"><path d="M5 12h14"/><path d="m12 5 7 7-7 7"/></svg>' %}
+  {% set out = '<svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false"><path d="M7 7h10v10"/><path d="M7 17 17 7"/></svg>' %}
+  <div class="pl-tblock">
+    <div class="pl-tb-row">
+      <div class="pl-tb-cell"><span class="pl-tb-label">Title</span><span class="pl-tb-value pl-big">PenLab, a handwriting notebook</span></div>
+      <div class="pl-tb-cell"><span class="pl-tb-label">Licence</span><a class="pl-tb-value" href="{{ config.repo_url }}/blob/main/LICENSE">GPL-3.0</a></div>
+      <div class="pl-tb-cell"><span class="pl-tb-label">Version</span><span class="pl-tb-value">0.x</span></div>
+      <div class="pl-tb-cell"><span class="pl-tb-label">Platform</span><span class="pl-tb-value">Android 11 or newer</span></div>
+    </div>
+    <nav class="pl-tb-links" aria-label="Site">
+      <a href="{{ 'guide/install/' | url }}">User guide {{ arrow }}</a>
+      <a href="{{ 'guide/plugins/' | url }}">Plugins {{ arrow }}</a>
+      <a href="{{ 'develop/' | url }}">Codebase {{ arrow }}</a>
+      <a href="{{ config.repo_url }}">GitHub {{ out }}</a>
+    </nav>
+  </div>
+</footer>

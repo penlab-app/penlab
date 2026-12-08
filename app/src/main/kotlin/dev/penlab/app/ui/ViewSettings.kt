@@ -64,6 +64,17 @@ class ViewSettings(context: Context) {
     prefs.edit().putBoolean(KEY_SHAPE_SNAPPING, enabled).apply()
   }
 
+  /** "Tool demos on hover" (on by default): a short clip when the pen hovers over a tool, or a finger holds one. */
+  private var _toolDemos by mutableStateOf(prefs.getBoolean(KEY_TOOL_DEMOS, DEFAULT_TOOL_DEMOS))
+
+  val toolDemos: Boolean
+    get() = _toolDemos
+
+  fun setToolDemos(enabled: Boolean) {
+    _toolDemos = enabled
+    prefs.edit().putBoolean(KEY_TOOL_DEMOS, enabled).apply()
+  }
+
   /** How the library orders notebooks (Recent, Name, Kind); one choice for the whole library. */
   private var _librarySort by mutableStateOf(librarySortFromStorage(prefs.getString(KEY_LIBRARY_SORT, null)))
 
@@ -199,6 +210,7 @@ class ViewSettings(context: Context) {
     const val KEY_STYLUS_SEEN = "stylus_seen"
     const val KEY_FINGER_DRAW = "finger_draw"
     const val KEY_SHAPE_SNAPPING = "shape_snapping"
+    const val KEY_TOOL_DEMOS = "tool_demos"
     const val KEY_PRESSURE_SENSITIVITY = "pressure_sensitivity"
     const val KEY_STROKE_SMOOTHING = "stroke_smoothing"
     const val KEY_LIBRARY_SORT = "library_sort"
@@ -209,6 +221,9 @@ class ViewSettings(context: Context) {
     const val KEY_ANNOUNCED_UPDATE_TAG = "announced_update_tag"
   }
 }
+
+/** Default for "Tool demos on hover". */
+const val DEFAULT_TOOL_DEMOS = true
 
 /** Default for "Hold to snap shapes" when the user has never changed the switch. */
 const val DEFAULT_SHAPE_SNAPPING = true

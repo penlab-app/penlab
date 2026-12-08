@@ -83,6 +83,7 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.viewinterop.AndroidView
+import dev.penlab.app.demo.DemoHooks
 import dev.penlab.app.ink.InkCanvasView
 import dev.penlab.app.ink.InkColors
 import dev.penlab.app.ink.ViewMemory
@@ -231,6 +232,9 @@ import dev.penlab.app.ui.Motion
 import dev.penlab.app.ui.ColorWheel
 import dev.penlab.app.ui.DockedToolbar
 import dev.penlab.app.ui.DockItem
+import dev.penlab.app.ui.ToolDemoState
+import dev.penlab.app.ui.ToolDemos
+import dev.penlab.app.ui.hoveredCell
 import dev.penlab.app.ui.LAYERS_CELL
 import dev.penlab.app.ui.LayersPanel
 import dev.penlab.app.ui.RenameDialog
@@ -456,6 +460,16 @@ class MainActivity : ComponentActivity() {
   private lateinit var toolbarConfig: ToolbarConfig
   private lateinit var toolDock: ToolDock
 
+  // Tool demos on hover (ui/ToolDemos.kt): fed from the hover and touch hooks below, drawn by the dock.
+  private val toolDemos = ToolDemoState { delayMs, block ->
+    val r = Runnable(block)
+    main.postDelayed(r, delayMs)
+    ({ main.removeCallbacks(r) })
+  }
+  private var demoDownX = 0f
+  private var demoDownY = 0f
+  private var touchSlop = 0
+
   // Library-wide search (titles, folders, typed text, handwriting): the words, the matches, and how far catching up has got.
   private val librarySearch by lazy { LibrarySearch(notebooks, resources.displayMetrics.xdpi / 25.4f) }
   private var libraryQuery by mutableStateOf("")
@@ -667,12 +681,58 @@ class MainActivity : ComponentActivity() {
   // Remembers the first time a pen is used (it turns "Draw with finger" off by default).
   override fun dispatchTouchEvent(ev: MotionEvent): Boolean {
     if (::viewSettings.isInitialized) viewSettings.noteMotionEvent(ev)
+    if (toolDemos.enabled && toolDemoTouch(ev)) return true
     return super.dispatchTouchEvent(ev)
   }
 
   override fun dispatchGenericMotionEvent(ev: MotionEvent): Boolean {
     if (::viewSettings.isInitialized) viewSettings.noteMotionEvent(ev) // pen hover arrives here
+    if (toolDemos.enabled && ev.getToolType(0) == MotionEvent.TOOL_TYPE_STYLUS) {
+      when (ev.actionMasked) {
+        MotionEvent.ACTION_HOVER_ENTER, MotionEvent.ACTION_HOVER_MOVE -> toolDemos.hover(demoCellAt(ev.x, ev.y))
+        MotionEvent.ACTION_HOVER_EXIT -> toolDemos.penLeft()
+      }
+    }
     return super.dispatchGenericMotionEvent(ev)
+  }
+
+  /** The toolbar cell under a window point, for the tool demos (none while the corner wheel is folded). */
+  private fun demoCellAt(x: Float, y: Float): Int? {
+    if (!::toolDock.isInitialized) return null
+    val dock = toolDock
+    if (dock.dragging || (dock.side.isCorner && !dock.wheelOpen)) return null
+    return hoveredCell(x, y, dock.cellCenters, dock.cellReachPx)
+  }
+
+  /**
+   * Tool demos and touch: any touch closes the card; a finger held on a tool opens it. True when
+   * [ev] (the lift that ends such a long press) was replaced by a cancel, so the tool is not picked.
+   */
+  private fun toolDemoTouch(ev: MotionEvent): Boolean {
+    when (ev.actionMasked) {
+      MotionEvent.ACTION_DOWN ->
+        if (ev.getToolType(0) == MotionEvent.TOOL_TYPE_FINGER) {
+          demoDownX = ev.x
+          demoDownY = ev.y
+          toolDemos.fingerDown(demoCellAt(ev.x, ev.y))
+        } else {
+          toolDemos.dismiss()
+        }
+      MotionEvent.ACTION_MOVE ->
+        if (toolDemos.fingerHolding) {
+          val far = kotlin.math.hypot(ev.x - demoDownX, ev.y - demoDownY) > touchSlop
+          toolDemos.fingerMoved(demoCellAt(ev.x, ev.y), far)
+        }
+      MotionEvent.ACTION_POINTER_DOWN, MotionEvent.ACTION_CANCEL -> toolDemos.dismiss()
+      MotionEvent.ACTION_UP ->
+        if (toolDemos.fingerUp()) {
+          val cancel = MotionEvent.obtain(ev).apply { action = MotionEvent.ACTION_CANCEL }
+          super.dispatchTouchEvent(cancel)
+          cancel.recycle()
+          return true
+        }
+    }
+    return false
   }
 
   override fun onUserInteraction() {
@@ -701,11 +761,13 @@ class MainActivity : ComponentActivity() {
     viewSettings = ViewSettings(this)
     toolbarConfig = ToolbarConfig(this)
     toolDock = ToolDock(this)
+    touchSlop = android.view.ViewConfiguration.get(this).scaledTouchSlop
     Motion.load(this)
     firstLaunchDone = getSharedPreferences(LOOK_PREFS, MODE_PRIVATE).getBoolean(FIRST_LAUNCH_DONE_KEY, false)
     folderGuards = folderGuardStore.load()
     tabs = tabPrefs.getString("ids", null)?.split(",")?.filter { it.isNotEmpty() }.orEmpty()
     val toolSettings = ToolSettings(this)
+    DemoHooks.attach(this) { canvas } // debug builds only: the tool-demo player (a no-op in release)
     setContent {
       PenLabTheme {
         val isDarkTheme = LocalPenLabColors.current.isDark
@@ -1253,6 +1315,7 @@ class MainActivity : ComponentActivity() {
               onPageEdited = ::scheduleSave,
               search = current.search,
               projector = projector,
+              toolDemos = toolDemos,
             )
             val cropRequest = pdfCropRequest
             if (cropRequest != null && cropRequest.first === current) {
@@ -3586,12 +3649,15 @@ class MainActivity : ComponentActivity() {
       return true
     }
     val count = intent.getIntExtra("stress_strokes", 0)
-    if (count <= 0) return false // (a throwaway canvas: never saved, so it is safe in release too)
-    val info = NotebookInfo("stress", "Stress test", "", NotebookKind.INFINITE, PageStyle.BLANK, 1, emptyList(), 0, 0)
+    // Debug builds: `--ez demo_canvas true` opens the same throwaway canvas, blank, for recording tool demos.
+    val demo = DemoHooks.opensDemoCanvas(intent)
+    if (count <= 0 && !demo) return false // (a throwaway canvas: never saved, so it is safe in release too)
+    val info = NotebookInfo("stress", if (demo) "Demo" else "Stress test", "", NotebookKind.INFINITE, PageStyle.BLANK, 1, emptyList(), 0, 0)
     val canvas = InkCanvasView(this, darkPage = Accent.isDarkPage, imagesDir = notebooks.imagesDir(info))
     // Its search index lives in the cache (thrown away), to time reading many strokes.
     val notebook = OpenNotebook(info, canvas, pages = null, search = HandwritingIndex(File(cacheDir, "stress-search.txt").apply { delete() }))
     open = notebook
+    if (demo) return true
     canvas.post {
       canvas.addStrokes(handwritingLikeStrokes(count, canvas.brush, canvas.width.toFloat(), canvas.height.toFloat()))
       reindex(notebook)
@@ -3710,6 +3776,7 @@ private fun NoteScreen(
   onPageEdited: () -> Unit,
   search: HandwritingIndex?,
   projector: dev.penlab.app.projector.ProjectorController,
+  toolDemos: ToolDemoState,
 ) {
   // The toolbar's slots, dynamically sized to [toolbarConfig.penCount] pens + utility tools.
   val tools = remember { mutableStateListOf<InkTool>().apply { addAll(toolSettings.loadTools(toolbarConfig.penCount)) } }
@@ -4226,6 +4293,16 @@ private fun NoteScreen(
       }
     }, laserAvailable)
 
+    // Tool demos on hover: what each cell shows and when the card must stay shut. Plain lambdas
+    // read when an event arrives (never during drawing); refreshed with each recomposition.
+    val demosOn = viewSettings.toolDemos
+    androidx.compose.runtime.SideEffect {
+      toolDemos.enabled = demosOn
+      toolDemos.demoFor = { key -> dockItems.firstOrNull { it.key == key }?.let { ToolDemos.forItem(it, tools) } }
+      toolDemos.blocked = { canvas.isPenWriting || dock.dragging || openPanel != null }
+    }
+    DisposableEffect(canvas) { onDispose { toolDemos.dismiss() } }
+
     val onDockItem: (DockItem) -> Unit = { item ->
       canvas.onColorSampled = null
       eyedropperOn = false
@@ -4310,6 +4387,7 @@ private fun NoteScreen(
         if (!present) canvas.setBottomInset(bottom)
       },
       instrumentsActive = rulerOn || protractorOn,
+      toolDemos = toolDemos,
       modifier = Modifier.fillMaxSize().graphicsLayer { alpha = topChromeAlpha }, // raises itself above other chrome while open (inside DockedToolbar)
       penRings =
         if (ringsAsPanel) null

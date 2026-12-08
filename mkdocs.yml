@@ -80,6 +80,7 @@ nav:
       - Security and trust: plugins/security.md
       - Testing and debugging: plugins/testing.md
       - Publishing: plugins/publishing.md
+      - Store clips (proposal): plugins/store-clips.md
       - FAQ: plugins/faq.md
   - Codebase:
       - Overview: develop/index.md

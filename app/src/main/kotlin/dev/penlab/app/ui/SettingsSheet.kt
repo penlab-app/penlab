@@ -294,6 +294,14 @@ fun SettingsSheet(
             onCheckedChange = viewSettings::setShapeSnapping,
             horizontalPadding = 0.dp,
           )
+          Spacer(Modifier.height(PenLabSpacing.xs))
+          PenLabSwitchRow(
+            label = "Tool demos on hover",
+            subtitle = "Show a short demo when the pen hovers over a tool. With a finger, press and hold the tool.",
+            checked = viewSettings.toolDemos,
+            onCheckedChange = viewSettings::setToolDemos,
+            horizontalPadding = 0.dp,
+          )
 
           Spacer(Modifier.height(PenLabSpacing.md))
           SettingFieldLabel("Pressure sensitivity")

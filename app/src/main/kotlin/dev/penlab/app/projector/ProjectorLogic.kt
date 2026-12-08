@@ -92,3 +92,36 @@ class StaticCacheTracker {
     cachedMatrix = null
   }
 }
+
+/**
+ * Where a lasso selection is drawn while it is dragged, resized or turned, as a page-to-page matrix in
+ * android.graphics.Matrix value order (scaleX, skewX, transX, skewY, scaleY, transY, 0, 0, 1).
+ *
+ * The same composition the tablet's selection overlay uses: move by ([dx], [dy]) after scaling by ([sx], [sy]) about
+ * ([ax], [ay]) after turning by [degrees] (clockwise on screen) about ([cx], [cy]); i.e. translate · scale · rotate.
+ * Untouched values (0 move, scale 1, 0 degrees) give the identity. Pure so the projector's copy of the drag can be
+ * tested against the tablet's.
+ */
+fun selectionDragMatrix(
+  dx: Float,
+  dy: Float,
+  sx: Float,
+  sy: Float,
+  ax: Float,
+  ay: Float,
+  degrees: Float,
+  cx: Float,
+  cy: Float,
+): FloatArray {
+  val radians = Math.toRadians(degrees.toDouble())
+  val cos = kotlin.math.cos(radians).toFloat()
+  val sin = kotlin.math.sin(radians).toFloat()
+  // Rotation about (cx, cy).
+  val rotTx = cx - cos * cx + sin * cy
+  val rotTy = cy - sin * cx - cos * cy
+  return floatArrayOf(
+    sx * cos, -sx * sin, sx * rotTx + ax * (1f - sx) + dx,
+    sy * sin, sy * cos, sy * rotTy + ay * (1f - sy) + dy,
+    0f, 0f, 1f,
+  )
+}

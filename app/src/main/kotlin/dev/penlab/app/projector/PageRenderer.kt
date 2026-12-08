@@ -96,6 +96,8 @@ internal class PageRenderer(threadName: String, private val softwareFallback: Bo
     staticCache?.recycle()
     staticCache = null
     staticCacheCanvas = null
+    movingPathCache.clear()
+    movingPathsFor = null
     itemPainter = null
     itemPainterDir = null
   }
@@ -114,8 +116,8 @@ internal class PageRenderer(threadName: String, private val softwareFallback: Bo
     return b
   }
 
-  private fun pathOf(ink: InkStroke): android.graphics.Path {
-    pathCache[ink]?.let { return it }
+  private fun pathOf(ink: InkStroke, cache: IdentityHashMap<InkStroke, android.graphics.Path> = pathCache): android.graphics.Path {
+    cache[ink]?.let { return it }
     val p = android.graphics.Path()
     val n = ink.pointCount
     if (n > 0) {
@@ -123,9 +125,41 @@ internal class PageRenderer(threadName: String, private val softwareFallback: Bo
       if (n == 1) p.lineTo(ink.x(0) + 0.01f, ink.y(0))
       for (i in 1 until n) p.lineTo(ink.x(i), ink.y(i))
     }
-    if (pathCache.size > 4000) pathCache.clear()
-    pathCache[ink] = p
+    if (cache.size > 4000) cache.clear()
+    cache[ink] = p
     return p
+  }
+
+  // Render thread only: paths of the selection being moved, kept apart from [pathCache] because a dragged line end
+  // brings new stroke objects at every step; emptied when the moving list changes.
+  private val movingPathCache = IdentityHashMap<InkStroke, android.graphics.Path>()
+  private var movingPathsFor: List<ProjectorInk>? = null
+  private val movingMatrix = Matrix()
+
+  /** The lasso selection being moved, over the page: page units, moved by the drag. Never its box or handles. */
+  private fun drawMoving(canvas: Canvas, s: ProjectorSnapshot, m: FloatArray) {
+    if (s.movingStrokes !== movingPathsFor) {
+      movingPathCache.clear()
+      movingPathsFor = s.movingStrokes
+    }
+    if (s.movingStrokes.isEmpty() && s.movingItems.isEmpty()) return
+    matrix.setValues(m)
+    canvas.save()
+    canvas.concat(matrix)
+    s.movingMatrix?.let {
+      movingMatrix.setValues(it)
+      canvas.concat(movingMatrix)
+    }
+    if (s.movingItems.isNotEmpty()) {
+      val painter = itemPainterFor(s.imagesDir)
+      for (pi in s.movingItems) painter.draw(canvas, pi.item, if (pi.onDarkPage) DARK_COLOR_MAP else LIGHT_COLOR_MAP)
+    }
+    for (pi in s.movingStrokes) {
+      inkPaint.color = pi.color
+      inkPaint.strokeWidth = pi.size
+      canvas.drawPath(pathOf(pi.ink, movingPathCache), inkPaint)
+    }
+    canvas.restore()
   }
   private val matrix = Matrix()
   private val paint = Paint()
@@ -270,6 +304,7 @@ internal class PageRenderer(threadName: String, private val softwareFallback: Bo
         }
         ProjectorDrawMode.DIRECT -> drawStaticScene(canvas, s)
       }
+      drawMoving(canvas, s, m)
       if (hasLive) {
         matrix.setValues(m)
         canvas.save()

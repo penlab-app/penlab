@@ -108,10 +108,8 @@ object Updates {
     }
   }
 
-  /** Network: downloads [url] to [dest] (through a .part file), reporting 0..1 when the size is known. */
+  /** Network: downloads [url] to [dest] (through a temporary file of its own), reporting 0..1 when the size is known. */
   fun download(url: String, dest: File, onProgress: (Float) -> Unit = {}) {
-    dest.parentFile?.mkdirs()
-    val part = File(dest.path + ".part")
     val c = URL(url).openConnection() as HttpURLConnection
     c.setRequestProperty("User-Agent", UA)
     c.instanceFollowRedirects = true // GitHub sends asset downloads to its CDN
@@ -119,25 +117,54 @@ object Updates {
     c.readTimeout = 30_000
     try {
       if (c.responseCode !in 200..299) error("Download failed (${c.responseCode})")
-      val total = c.contentLengthLong
-      var done = 0L
-      c.inputStream.use { input ->
-        part.outputStream().use { out ->
-          val buf = ByteArray(64 * 1024)
-          while (true) {
-            val n = input.read(buf)
-            if (n < 0) break
-            out.write(buf, 0, n)
-            done += n
-            if (total > 0) onProgress(done.toFloat() / total)
-          }
-        }
-      }
-      if (!part.renameTo(dest)) { dest.delete(); part.renameTo(dest) }
+      c.inputStream.use { saveDownload(it, dest, c.contentLengthLong, onProgress) }
     } finally {
       c.disconnect()
-      part.delete()
     }
+  }
+
+  /**
+   * Writes [input] to [dest] through a temporary file unique to this call, and moves it into place only when complete.
+   * Throws if it cannot be moved: the caller must never hand a missing or half-written APK to the installer. (One shared
+   * `.part` file let two downloads write into each other, and an unchecked rename then deleted the finished APK.)
+   */
+  fun saveDownload(input: java.io.InputStream, dest: File, total: Long, onProgress: (Float) -> Unit = {}) {
+    val dir = dest.absoluteFile.parentFile ?: throw java.io.IOException("No folder for $dest")
+    dir.mkdirs()
+    val part = File.createTempFile(dest.name + ".", ".part", dir)
+    try {
+      var done = 0L
+      part.outputStream().use { out ->
+        val buf = ByteArray(64 * 1024)
+        while (true) {
+          val n = input.read(buf)
+          if (n < 0) break
+          out.write(buf, 0, n)
+          done += n
+          if (total > 0) onProgress(done.toFloat() / total)
+        }
+      }
+      if (!part.renameTo(dest)) {
+        dest.delete()
+        if (!part.renameTo(dest)) throw java.io.IOException("Could not move the download to $dest")
+      }
+    } finally {
+      part.delete() // gone already after a successful move
+    }
+  }
+
+  /**
+   * Lets one job run at a time (the updater's download: a second tap on "Install the update" while it runs does nothing).
+   * [tryStart] is true for the caller that may go ahead, which must call [finish] when done, whatever happened.
+   */
+  class SingleFlight {
+    private val running = java.util.concurrent.atomic.AtomicBoolean(false)
+
+    fun tryStart(): Boolean = running.compareAndSet(false, true)
+
+    fun finish() = running.set(false)
+
+    val isRunning: Boolean get() = running.get()
   }
 
   /** Where downloaded and picked APKs wait for the installer (cache/apks, shared through the FileProvider). */

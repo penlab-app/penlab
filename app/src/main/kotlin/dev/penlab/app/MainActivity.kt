@@ -558,8 +558,12 @@ class MainActivity : ComponentActivity() {
     }.start()
   }
 
+  /** The update download running, if any: a second tap on "Install the update" meanwhile does nothing. */
+  private val updateDownload = dev.penlab.app.update.Updates.SingleFlight()
+
   private fun installUpdate() {
     val release = newerRelease ?: return
+    if (!updateDownload.tryStart()) return
     updateStatus = "Downloading ${release.tag}…"
     Thread {
       val apk = java.io.File(dev.penlab.app.update.Updates.apkDir(this), "penlab-${release.version}.apk")
@@ -568,8 +572,10 @@ class MainActivity : ComponentActivity() {
         // version (0.1.3's APK was re-signed on 8 Dec), and Android then refuses it as "package conflicts".
         apk.delete()
         dev.penlab.app.update.Updates.download(release.apkUrl, apk) { p -> runOnUiThread { updateStatus = "Downloading ${release.tag}… ${(p * 100).toInt()}%" } }
-      }.isSuccess
+      }.isSuccess && apk.isFile
       runOnUiThread {
+        // Let go only here, after the APK is handed over: a tap in between would delete it for a new download.
+        updateDownload.finish()
         if (!ok) {
           updateStatus = "Download failed. Try again."
           return@runOnUiThread

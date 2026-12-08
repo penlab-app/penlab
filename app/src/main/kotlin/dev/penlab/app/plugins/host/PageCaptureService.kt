@@ -92,6 +92,7 @@ object PageCaptureHost {
       when (val r = sessions.start(pluginId, uid, owner, capture)) {
         is PageCaptureSessions.StartResult.Busy -> {
           renderer.shutdown()
+          surface.release() // never hold another app's Surface without drawing into it
           return PenLabBridge.PAGE_CAPTURE_BUSY
         }
         is PageCaptureSessions.StartResult.Started -> replaced = r.replaced
@@ -114,7 +115,7 @@ object PageCaptureHost {
     main.post {
       capturing = true
       // No canvas to follow yet (the library is open): an empty desk, so frames reach the plugin from the start.
-      if (canvas == null) renderer.submit(ProjectorSnapshot(null, InkColors.deskOnScreen(false), 0, emptyList(), emptyList(), emptyList(), null, null, 0, 0, 1f))
+      if (canvas == null && synchronized(this) { sessions.isCurrent(capture) }) renderer.submit(ProjectorSnapshot(null, InkColors.deskOnScreen(false), 0, emptyList(), emptyList(), emptyList(), null, null, 0, 0, 1f))
       follow()
     }
     return PenLabBridge.PAGE_CAPTURE_OK

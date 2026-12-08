@@ -352,17 +352,24 @@ internal class PageRenderer(threadName: String, private val softwareFallback: Bo
     }
   }
 
-  /** Stops for good: lets go of the surface and the caches (waits at most 200 ms) and ends the render thread. */
-  fun shutdown() {
+  /**
+   * Stops for good: lets go of the surface and the caches (waits at most 200 ms) and ends the render thread. [afterLast]
+   * runs on the render thread once no frame can be drawn any more (or right here if the thread is already gone): page
+   * capture releases the Surface there, so a slow last frame can never post into a released Surface.
+   */
+  fun shutdown(afterLast: (() -> Unit)? = null) {
     handler.removeCallbacksAndMessages(null)
     val latch = java.util.concurrent.CountDownLatch(1)
     if (handler.post {
         surface = null
         releaseRenderResources()
+        afterLast?.invoke()
         latch.countDown()
       }
     ) {
       latch.await(200, java.util.concurrent.TimeUnit.MILLISECONDS)
+    } else {
+      afterLast?.invoke()
     }
     thread.quitSafely()
   }

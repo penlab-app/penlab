@@ -32,8 +32,10 @@ import dev.penlab.sdk.PenLabBridge
  *
  * What the video shows when there is no page to follow:
  *  - at start with no notebook open (the library): an empty desk until a notebook opens;
- *  - notebook closed, or PenLab's screen left (home, another app): the last frame stays. The canvas stops changing
- *    while PenLab is not in front, so nothing new could be drawn anyway; the plugin repeats the last frame;
+ *  - notebook closed (back to the library, or a locked folder's notebook closed when PenLab is left): an empty desk,
+ *    after [DESK_DELAY_MS] so a recreated activity (rotation) does not flash it; the closed page is not kept on screen;
+ *  - PenLab's screen left (home, another app) with the notebook still open: the last frame stays. The canvas does not
+ *    change while PenLab is not in front, so nothing new could be drawn anyway; the plugin repeats the last frame;
  *  - another notebook opened, or the activity recreated (rotation): the new canvas is followed from its first frame.
  *
  * PenLab holds the Surface only while capturing: it is let go of on stop, on a replacing start, and when the plugin's
@@ -72,12 +74,21 @@ object PageCaptureHost {
     follow()
   }
 
-  /** The notebook closed: a running capture keeps its last frame. Main thread. */
+  /** The notebook closed: a running capture shows an empty desk unless another canvas comes within [DESK_DELAY_MS]. Main thread. */
   fun detach(canvas: InkCanvasView) {
     if (this.canvas !== canvas) return
     this.canvas = null
     follow()
+    main.removeCallbacks(showDesk)
+    main.postDelayed(showDesk, DESK_DELAY_MS)
   }
+
+  private val showDesk = Runnable {
+    if (canvas != null) return@Runnable
+    synchronized(this) { sessions.current?.payload }?.renderer?.submit(emptyDesk())
+  }
+
+  private fun emptyDesk() = ProjectorSnapshot(null, InkColors.deskOnScreen(false), 0, emptyList(), emptyList(), emptyList(), null, null, 0, 0, 1f)
 
   /** A `PAGE_CAPTURE_*` code for [uid] given the policy's [decision] (only "busy" is decided here). */
   @Synchronized
@@ -91,8 +102,7 @@ object PageCaptureHost {
     synchronized(this) {
       when (val r = sessions.start(pluginId, uid, owner, capture)) {
         is PageCaptureSessions.StartResult.Busy -> {
-          renderer.shutdown()
-          surface.release() // never hold another app's Surface without drawing into it
+          renderer.shutdown(afterLast = surface::release) // never hold another app's Surface without drawing into it
           return PenLabBridge.PAGE_CAPTURE_BUSY
         }
         is PageCaptureSessions.StartResult.Started -> replaced = r.replaced
@@ -115,7 +125,7 @@ object PageCaptureHost {
     main.post {
       capturing = true
       // No canvas to follow yet (the library is open): an empty desk, so frames reach the plugin from the start.
-      if (canvas == null && synchronized(this) { sessions.isCurrent(capture) }) renderer.submit(ProjectorSnapshot(null, InkColors.deskOnScreen(false), 0, emptyList(), emptyList(), emptyList(), null, null, 0, 0, 1f))
+      if (canvas == null && synchronized(this) { sessions.isCurrent(capture) }) renderer.submit(emptyDesk())
       follow()
     }
     return PenLabBridge.PAGE_CAPTURE_OK
@@ -133,12 +143,11 @@ object PageCaptureHost {
     release(gone.payload, null)
   }
 
-  /** Lets go of one capture: off the canvas, renderer stopped (it lets go of the Surface first), Surface released. */
+  /** Lets go of one capture: off the canvas, renderer stopped, Surface released by the render thread after its last frame. */
   private fun release(capture: Capture, owner: IBinder?) {
     capture.sink.closed = true
     if (owner != null) capture.death?.let { runCatching { owner.unlinkToDeath(it, 0) } }
-    capture.renderer.shutdown()
-    capture.surface.release()
+    capture.renderer.shutdown(afterLast = capture.surface::release) // on the render thread, after its last frame
     main.post { follow() }
   }
 
@@ -156,6 +165,9 @@ object PageCaptureHost {
   }
 
   private const val TAG = "PageCapture"
+
+  /** How long a closed notebook's last frame may stay before the desk replaces it (a rotation re-attaches sooner). */
+  private const val DESK_DELAY_MS = 400L
 }
 
 /**

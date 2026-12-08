@@ -106,7 +106,7 @@ class PageCapturePolicyTest {
     assertNull(sessions.ownerDied("owner-a"))
   }
 
-  /** The Screen recorder's res/raw/penlab_plugin.json (penlab-extras), as it is shipped: it must pass the parser AND the policy. */
+  /** A screen recorder plugin's manifest as shipped (two screens plus page capture): it must pass the parser AND the policy. */
   @Test
   fun theScreenRecordersManifestIsAllowed() {
     val json =

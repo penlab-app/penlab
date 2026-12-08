@@ -217,7 +217,11 @@ class InkCanvasView(
       w = h * aspect
     }
     val item = ImageItem(PageItem.newId(), fileName, visible.centerX(), visible.centerY(), w, h, isInk = adaptToDarkPaper)
-    changeItems { it += item }
+    history.grouped {
+      turnGhostRealFor(item.cy) // placed on the ghost page: it becomes real
+      changeItems { it += item }
+    }
+    historyChanged() // after the group is recorded, so Undo lights up
   }
 
   /**
@@ -416,6 +420,7 @@ class InkCanvasView(
     val positionBefore = history.position
     var swapped = emptyMap<String, String>()
     history.grouped {
+      turnGhostRealFor(lowestCentre(ink, made)) // a result landing on the ghost page makes it real
       if (made.isNotEmpty()) {
         val placement = dev.penlab.app.plugins.PluginItemMaterialiser.place(this.items, made.zip(scaledItems.map { it.item.replaces }))
         swapped = placement.swapped
@@ -628,19 +633,25 @@ class InkCanvasView(
   /** Finishes the text form: creates a box where the page was touched, or changes box [id]. Empty text removes it. */
   fun commitText(id: String?, text: String) {
     val clean = text.trimEnd()
+    val newBox =
+      if (clean.isEmpty() || items.any { it.id == id }) null
+      else {
+        val size = tool.sizeDp * itemMm // the text tool's size is in millimetres
+        val boxWidth = TEXT_BOX_WIDTH_MM * itemMm
+        val draft = TextItem(PageItem.newId(), clean, tool.paperColor, size, textAtX + boxWidth / 2, textAtY, boxWidth, size)
+        val measured = draft.copy(height = TextItems.measureHeight(draft))
+        measured.copy(cy = textAtY + measured.height / 2)
+      }
     history.grouped {
+      if (newBox != null) turnGhostRealFor(newBox.cy) // a new box on the ghost page makes it real
       changeItems { list ->
         val index = list.indexOfFirst { it.id == id }
         if (index >= 0) {
           val old = list[index] as TextItem
           if (clean.isEmpty()) list.removeAt(index)
           else list[index] = old.copy(text = clean).let { it.copy(height = TextItems.measureHeight(it)) }
-        } else if (clean.isNotEmpty()) {
-          val size = tool.sizeDp * itemMm // the text tool's size is in millimetres
-          val boxWidth = TEXT_BOX_WIDTH_MM * itemMm
-          val draft = TextItem(PageItem.newId(), clean, tool.paperColor, size, textAtX + boxWidth / 2, textAtY, boxWidth, size)
-          val measured = draft.copy(height = TextItems.measureHeight(draft))
-          list += measured.copy(cy = textAtY + measured.height / 2)
+        } else if (newBox != null) {
+          list += newBox
         }
       }
     }
@@ -879,6 +890,7 @@ class InkCanvasView(
   val canClearCurrentPage: Boolean
     get() {
       val layout = pageLayout
+      if (middleOnGhost()) return false // the blank page after the last one: Clear must not reach the page above
       val top = layout?.top(currentPage) ?: 0f
       val bottom = if (layout != null) top + layout.pitch else 0f
       return canClearPage(
@@ -1134,6 +1146,7 @@ class InkCanvasView(
    * screen, not the whole notebook. Returns true if anything was cleared.
    */
   fun clear(): Boolean {
+    if (middleOnGhost()) return false // looking at the ghost page: there is nothing on it to clear
     clearSelection()
     cancelRubberLine()
     inProgressView.cancelUnfinishedStrokes()
@@ -1228,8 +1241,7 @@ class InkCanvasView(
     invalidateProjectorContent()
     pageChanged()
     viewMoved()
-    // Saved while pulled past the last page: settle back to the end.
-    if (pullDistance > 0f) post { springBackFromPull() }
+    restorePageUnderGhostInk()
     post { warmMeshes() }
   }
 
@@ -1296,9 +1308,6 @@ class InkCanvasView(
     // Any new touch stops a glide in progress, so the page is exactly where the finger finds it.
     if (event.actionMasked == MotionEvent.ACTION_DOWN) {
       stopFling()
-      pullAtDown = pullDistance
-      pullTouching = true
-      pullPastSince = PullToAdd.NOT_PAST
       if (!runningFingerPenCopy) fingerPenActive = false // a new touch starts clean
     }
 
@@ -1457,28 +1466,12 @@ class InkCanvasView(
         endPenGesture(event)
       }
     }
-    // The last finger lifting after pulling past the last page adds a page; otherwise a quick
-    // flick keeps the page gliding.
+    // The last finger lifting: a quick flick keeps the page gliding.
     if (event.actionMasked == MotionEvent.ACTION_UP) {
-      // Only a pull made by this touch adds a page (the view may already have been past the end).
-      if (pullReady && pullDistance > pullAtDown + 8f * density) {
-        addPage()
-      } else if (pullDistance > 0f && event.getToolType(0) == MotionEvent.TOOL_TYPE_FINGER) {
-        springBackFromPull() // not far enough: cancelled
-      } else if (event.getToolType(0) == MotionEvent.TOOL_TYPE_FINGER) {
+      if (event.getToolType(0) == MotionEvent.TOOL_TYPE_FINGER) {
         if (pinchedThisGesture) snapToWidthIfClose() else startFlingIfFast()
       }
       pinchedThisGesture = false
-    }
-    if (event.actionMasked == MotionEvent.ACTION_UP || event.actionMasked == MotionEvent.ACTION_CANCEL) {
-      pullTouching = false
-      removeCallbacks(pullHoldTick)
-      pullPastSince = PullToAdd.NOT_PAST
-      if (pullDistance != 0f) {
-        pullDistance = 0f
-        pullReady = false
-        finishedView.invalidate()
-      }
     }
     return true
   }
@@ -1589,60 +1582,45 @@ class InkCanvasView(
 
   // ---- Notebook pages --------------------------------------------------------------------
 
-  /** How far (screen px) the view is pulled past the end of the last page; 0 when it is not. */
-  private var pullDistance = 0f
-  private var pullReady = false
+  // The blank page waiting after the last one (rules in GhostPage). It is drawn by drawPages and
+  // reached through the pan clamp; it is never in pageLayout, so nothing else sees it.
 
-  /** How far it was already pulled when the current touch began. */
-  private var pullAtDown = 0f
+  /** Where the ghost page's paper ends (page units): the end of the notebook for the pan clamp. */
+  private fun ghostEnd(layout: PageLayout): Float = GhostPage.end(layout.count, layout.pitch, layout.pageHeight)
 
-  /** A touch is down (set at ACTION_DOWN, cleared at UP/CANCEL). */
-  private var pullTouching = false
+  /**
+   * Makes the ghost a real page when content with its middle at [centreY] lands on it (blank
+   * paper, -1 in the PDF pages). Call it inside the history group of the change that places the
+   * content, so the page and the content are one undo step: undo removes both and the ghost is
+   * back. Returns true if a page was added. One comparison when nothing lands on the ghost.
+   */
+  private fun turnGhostRealFor(centreY: Float): Boolean {
+    val layout = pageLayout ?: return false
+    if (!GhostPage.turnsReal(layout.count, layout.pitch, centreY)) return false
+    changePages(layout.count + 1, GhostPage.backgroundsAfter(layout.backgrounds).takeIf { it.isNotEmpty() }) { it }
+    return true
+  }
 
-  /** When this touch's pull went past the threshold and stayed (uptime ms), or [PullToAdd.NOT_PAST]. */
-  private var pullPastSince = PullToAdd.NOT_PAST
-
-  /** The finger may be perfectly still at the threshold (no events), so a timer flips "ready" and redraws. */
-  private val pullHoldTick = Runnable {
-    updatePull()
-    finishedView.invalidate()
+  /** Whether the middle of the screen is on the ghost page (Clear then has nothing to clear). */
+  private fun middleOnGhost(): Boolean {
+    val layout = pageLayout ?: return false
+    if (width == 0) return false
+    val middle = floatArrayOf(width / 2f, height / 2f).also(screenToPage::mapPoints)
+    return GhostPage.turnsReal(layout.count, layout.pitch, middle[1])
   }
 
   /**
-   * Whether the "pull to add" hint belongs on screen: only while a touch is pulling the page past
-   * the end (further than it already was when the touch began), or while the page springs back.
-   * Being past the end by geometry alone (a short notebook, a turned tablet, a fitted page) is
-   * not a pull, so it shows nothing and can never be "ready".
+   * Opening a notebook: ink or items saved on the ghost bring its page back. The strokes and the
+   * page count are written by different threads, so the app stopping in between could leave the
+   * first stroke on a new page past the saved count; without this it would sit on the ghost,
+   * missing from exports and the page grid. Not an undo step: the notebook opens as it was written.
    */
-  private fun pullIsLive(): Boolean =
-    PullToAdd.isLive(pullDistance, pullAtDown, pullTouching, pullBack?.isRunning == true, 8f * density)
-
-  private fun updatePull() {
+  private fun restorePageUnderGhostInk() {
     val layout = pageLayout ?: return
-    val bottom = floatArrayOf(width / 2f, height - bottomInset)
-    screenToPage.mapPoints(bottom)
-    val past = (bottom[1] - layout.totalHeight - layout.gap) * pageToScreen.mapRadius(1f)
-    pullDistance = past.coerceAtLeast(0f)
-    val wasReady = pullReady
-    val now = SystemClock.uptimeMillis()
-    val over = PullToAdd.isPastThreshold(pullIsLive(), pullTouching, pullDistance, PULL_TO_ADD_DP * density)
-    val wasPast = pullPastSince != PullToAdd.NOT_PAST
-    pullPastSince = PullToAdd.heldSince(pullPastSince, over, now)
-    pullReady = PullToAdd.isReady(pullPastSince, now)
-    if (over || wasPast) removeCallbacks(pullHoldTick) // only while a pull is in progress: panning stays cheap
-    if (over && !pullReady) postDelayed(pullHoldTick, PullToAdd.remainingMs(pullPastSince, now))
-    if (pullReady != wasReady) performHapticFeedback(if (pullReady) HapticFeedbackConstants.CLOCK_TICK else HapticFeedbackConstants.TEXT_HANDLE_MOVE)
-  }
-
-  /** Adds a blank page at the end. */
-  fun addPage() {
-    val layout = pageLayout ?: return
-    pullReady = false
-    pullPastSince = PullToAdd.NOT_PAST
-    removeCallbacks(pullHoldTick)
-    pullDistance = 0f
-    performHapticFeedback(HapticFeedbackConstants.CONFIRM)
-    insertPage(layout.count)
+    val centres = history.strokes.asSequence().map { chunkCache.boundsOf(it).centerY() } + items.asSequence().map { it.cy }
+    val count = GhostPage.repairedCount(layout.count, layout.pitch, centres)
+    if (count == layout.count) return
+    applyPages(SavedPages(count, layout.bookmarks.sorted(), GhostPage.backgroundsAfter(layout.backgrounds)))
   }
 
   /**
@@ -1757,17 +1735,15 @@ class InkCanvasView(
     clearThumbnails()
     rasters.invalidateAll() // page numbers moved
     freshInk.clear()
-    // The last page was deleted while showing it: go to the new last page, and let the page
-    // counter catch up (it showed "5 / 4").
-    pageLayout?.let { layout ->
-      if (width > 0) {
-        val middle = floatArrayOf(width / 2f, height / 2f).also(screenToPage::mapPoints)
-        if (middle[1] > layout.totalHeight + layout.gap) post { scrollToPage(layout.count - 1) }
-      }
+    // Fewer pages (the last page deleted while showing it, or undoing the stroke that made the
+    // ghost real): the pan clamp brings the end back up if the view is now past it. A view that is
+    // still within the notebook stays put, so undo leaves the restored ghost where it was. And the
+    // page counter catches up (it showed "5 / 4").
+    pageLayout?.let {
+      if (width > 0) post { viewMoved() }
       reportedPage = -1
       post { reportView() }
     }
-    updatePull()
     finishedView.invalidate()
     onPagesChanged()
     historyChanged() // worth saving
@@ -2191,8 +2167,9 @@ class InkCanvasView(
    *  - page narrower than the screen: it stays centred, so scrolling is straight up and down;
    *  - page wider than the screen: it can move sideways, but its edges never come inside the
    *    screen edges;
-   *  - the first page's top cannot be pulled further down than just below the top buttons.
-   * The bottom is left free so pulling past the last page can add one.
+   *  - the first page's top cannot be pulled further down than just below the top buttons;
+   *  - the end (the blank ghost page after the last one) cannot be scrolled above the bottom of
+   *    the screen, so the ghost can always be reached and written on, and no further.
    */
   /**
    * Screen space taken by the toolbar on the left and right (pixels). Fitting, centring and the
@@ -2231,7 +2208,8 @@ class InkCanvasView(
   /** The screen height of the highest corner of the notebook (any turn of the view). */
   private fun notebookTopY(): Float {
     val layout = pageLayout ?: return 0f
-    val corners = floatArrayOf(0f, 0f, layout.pageWidth, 0f, 0f, layout.totalHeight, layout.pageWidth, layout.totalHeight)
+    val end = ghostEnd(layout)
+    val corners = floatArrayOf(0f, 0f, layout.pageWidth, 0f, 0f, end, layout.pageWidth, end)
     pageToScreen.mapPoints(corners)
     return minOf(corners[1], corners[3], corners[5], corners[7])
   }
@@ -2257,17 +2235,20 @@ class InkCanvasView(
       pageWidth = layout.pageWidth,
       pageHeight = layout.pageHeight,
       activePageTop = layout.top(currentPage),
-      totalHeight = layout.totalHeight,
+      totalHeight = ghostEnd(layout),
       screenWidth = width.toFloat(),
       leftInset = leftInset,
       rightInset = rightInset,
       topLimit = topClearance(),
+      bottomLimit = height - bottomInset,
+      endPadding = layout.gap,
     )
     if (delta.dx != 0f || delta.dy != 0f) {
       matrixValues[Matrix.MTRANS_X] += delta.dx
       matrixValues[Matrix.MTRANS_Y] += delta.dy
       pageToScreen.setValues(matrixValues)
       if (delta.dx != 0f) flingVx = 0f // hit a side: stop gliding sideways
+      if (delta.dy != 0f) flingVy = 0f // hit the top or the end: stop gliding up and down
     }
   }
 
@@ -2316,7 +2297,7 @@ class InkCanvasView(
     stopFling()
     val settled = ViewSettle.afterResize(
       ViewSettle.Level(matrixValues[Matrix.MSCALE_X], matrixValues[Matrix.MTRANS_X], matrixValues[Matrix.MTRANS_Y]),
-      layout.pageWidth, layout.totalHeight + layout.gap,
+      layout.pageWidth, ghostEnd(layout) + layout.gap,
       oldw.toFloat(), oldh.toFloat(), w.toFloat(), h.toFloat(),
       leftInset, rightInset, bottomInset, topClearance(), minZoom, maxZoom,
       fitMargin = FIT_MARGIN_DP * density,
@@ -2370,7 +2351,7 @@ class InkCanvasView(
   private fun strokeBrushes(pageY: Float): Pair<Brush, Brush> {
     val detail = PEN_DETAIL_PX / pageToScreen.mapRadius(1f)
     val paperBrush = paperBrush(tool, detail)
-    val onLight = pageLayout?.let { isLightPage(it.pageAt(pageY)) } ?: false
+    val onLight = pageLayout?.let { isLightPage(GhostPage.pageForLiveInk(it.count, it.pitch, pageY, it.pageAt(pageY))) } ?: false
     val screenBrush = paperBrush.copyWithColorIntArgb(InkColors.onScreen(tool.paperColor, darkPage && !onLight))
     return paperBrush to screenBrush
   }
@@ -2464,7 +2445,7 @@ class InkCanvasView(
     if (shape.kind == RecognizedShape.Kind.LINE && shape.points.size >= 2) {
       val anchor = shape.points.first()
       val end = shape.points.last()
-      val onLight = pageLayout?.let { isLightPage(it.pageAt(anchor.y)) } ?: false
+      val onLight = pageLayout?.let { isLightPage(GhostPage.pageForLiveInk(it.count, it.pitch, anchor.y, it.pageAt(anchor.y))) } ?: false
       val screenColor = InkColors.onScreen(pending.tool.paperColor, darkPage && !onLight)
       liveRubberLine =
         LiveRubberLine(
@@ -2635,16 +2616,13 @@ class InkCanvasView(
 
   /** Puts a stroke (in paper colours) on the page: highlights under the ink, the rest on top. */
   private fun addToPage(stroke: InkStroke, tool: InkTool? = null) {
+    // Writing on the ghost page makes it real: the page and the stroke are one undo step. On the
+    // pen path, so the check is one comparison; the page work happens once per new page.
     val layout = pageLayout
-    val last = (layout?.count ?: 0) - 1
-    val y = stroke.bounds.centerY()
-    // Writing in the bottom of the last page: a fresh page appears below, ready to go on. The
-    // stroke and the new page are one undo step.
-    val needsPage = layout != null && y >= layout.top(last) + layout.pageHeight * AUTO_PAGE_AT && y < layout.top(last) + layout.pitch
-    if (!needsPage) return addToPageOnly(stroke, tool)
+    if (layout == null || !GhostPage.turnsReal(layout.count, layout.pitch, stroke.bounds.centerY())) return addToPageOnly(stroke, tool)
     history.grouped {
+      turnGhostRealFor(stroke.bounds.centerY())
       addToPageOnly(stroke, tool)
-      insertPage(layout!!.count)
     }
   }
 
@@ -3372,12 +3350,6 @@ class InkCanvasView(
       flingVx *= decay
       flingVy *= decay
       viewMoved()
-      if (pullDistance > 0f && flingVy < 0f) {
-        // A glide never adds a page: it stops at the end and settles back.
-        flinging = false
-        springBackFromPull()
-        return
-      }
       if (hypot(flingVx, flingVy) < FLING_STOP_SPEED_DP * density) flinging = false else postOnAnimation(this)
     }
   }
@@ -3385,29 +3357,6 @@ class InkCanvasView(
   private fun stopFling() {
     flinging = false
     panSamples = 0
-    pullBack?.cancel()
-    pullBack = null
-  }
-
-  private var pullBack: android.animation.ValueAnimator? = null
-
-  /** Let go before "release to add": the page slides back to the end of the last page. */
-  private fun springBackFromPull() {
-    val total = pullDistance
-    if (total <= 0f) return
-    var done = 0f
-    pullBack?.cancel()
-    pullBack = android.animation.ValueAnimator.ofFloat(0f, 1f).apply {
-      duration = 260
-      interpolator = android.view.animation.DecelerateInterpolator(1.6f)
-      addUpdateListener {
-        val target = total * (it.animatedValue as Float)
-        pageToScreen.postTranslate(0f, target - done)
-        done = target
-        viewMoved()
-      }
-      start()
-    }
   }
 
   /** True once fingers zoomed during the current touch (then release snaps instead of gliding). */
@@ -3417,11 +3366,7 @@ class InkCanvasView(
     if (scaleFactor != 1f) pinchedThisGesture = true
     followingPlayback = false // the fingers move the page: stop following the playback
     recordPanStep(dx, dy)
-    // Pulling past the last page gets harder the further it goes, like stretching something
-    // (the page moves 1/2.5 as far as the finger at the "release to add" point). Heavier since
-    // 13 Nov (user request: "so sensitive"): about 260 dp of finger travel to add a page.
-    val pulledDy = if (pageLayout != null && dy < 0f && pullDistance > 0f) dy / (1f + PULL_RESISTANCE * pullDistance / (PULL_TO_ADD_DP * density)) else dy
-    pageToScreen.postTranslate(dx, pulledDy)
+    pageToScreen.postTranslate(dx, dy)
     if (!rotationLocked && rotationDegrees != 0f) pageToScreen.postRotate(rotationDegrees, focusX, focusY)
 
     if (!zoomLocked) {
@@ -3454,7 +3399,6 @@ class InkCanvasView(
     keepPagesInView()
     pageToScreen.invert(screenToPage)
     if (ruler != null || protractor != null) instrumentView.invalidate()
-    updatePull()
     lastPanZoomTime = SystemClock.uptimeMillis()
     finishedView.invalidate()
     onViewMoved()
@@ -3506,24 +3450,15 @@ class InkCanvasView(
         style = Paint.Style.STROKE
         color = InkColors.pageEdgeOnScreen(darkPage)
       }
-    private val pullPaint =
-      Paint(Paint.ANTI_ALIAS_FLAG).apply {
-        style = Paint.Style.STROKE
-        color = InkColors.pageEdgeOnScreen(darkPage)
-        pathEffect = DashPathEffect(floatArrayOf(10f, 8f), 0f)
-      }
-    private val pullBar = Paint(Paint.ANTI_ALIAS_FLAG)
-    private val pullText =
-      Paint(Paint.ANTI_ALIAS_FLAG).apply {
-        color = InkColors.onScreen(0xFF5F6670.toInt(), darkPage)
-        textAlign = Paint.Align.CENTER
-      }
+    /** Desk colour laid over the ghost page so it reads as "not a page yet". */
+    private val ghostScrim = Paint().apply { color = ghostScrimColor() }
+
+    private fun ghostScrimColor(): Int = (InkColors.deskOnScreen(darkPage) and 0x00FFFFFF) or (GHOST_SCRIM_ALPHA shl 24)
 
     fun updateDarkPage() {
       paperPaint.color = InkColors.pageOnScreen(darkPage)
       edgePaint.color = InkColors.pageEdgeOnScreen(darkPage)
-      pullPaint.color = InkColors.pageEdgeOnScreen(darkPage)
-      pullText.color = InkColors.onScreen(0xFF5F6670.toInt(), darkPage)
+      ghostScrim.color = ghostScrimColor()
     }
 
     /**
@@ -3548,8 +3483,8 @@ class InkCanvasView(
 
     /**
      * Each page that shows: paper, its ruling (measured from that page's own top edge, so every
-     * page is ruled the same), and a thin edge. Below the last page, while pulled: the outline of
-     * the next page and what letting go will do. Called in page units.
+     * page is ruled the same), and a thin edge. Below the last page: the ghost page. Called in
+     * page units.
      */
     private fun drawPages(canvas: Canvas, layout: PageLayout) {
       val zoom = pageToScreen.mapRadius(1f)
@@ -3578,15 +3513,7 @@ class InkCanvasView(
           }
           if (!stillNow) postInvalidateDelayed(PAN_ZOOM_SETTLE_MS) // ask for a sharper picture once still
         } else {
-          canvas.drawRect(pageRect, paperPaint)
-          canvas.save()
-          canvas.clipRect(pageRect)
-          canvas.translate(0f, pageRect.top)
-          ruled.set(visiblePage)
-          ruled.intersect(pageRect)
-          ruled.offset(0f, -pageRect.top)
-          pageBackground.draw(canvas, pageStyle, ruled, zoom)
-          canvas.restore()
+          drawPlainPaper(canvas, zoom)
         }
         val accent = pageEdgeAccent
         if (accent != null) {
@@ -3606,26 +3533,28 @@ class InkCanvasView(
           pdf.prefetch(pdfPage, wanted, around = inView ?: pdfPage)
         }
       }
-      if (pullIsLive()) {
-        val top = layout.totalHeight + layout.gap
-        val shown = (pullDistance / zoom).coerceAtMost(layout.pageHeight)
-        pullPaint.strokeWidth = 1.5f * density / zoom
-        canvas.drawRect(0f, top, layout.pageWidth, top + shown, pullPaint)
-        pullText.textSize = 15f * density / zoom
-        val message = if (pullReady) "Release to add a page" else if (pullPastSince != PullToAdd.NOT_PAST) "Keep holding" else "Pull to add a page"
-        val textY = top + shown / 2f
-        canvas.drawText(message, layout.pageWidth / 2f, textY, pullText)
-        // How far there is to go: fills as the page is pulled, full = let go to add.
-        val barWidth = 160f * density / zoom
-        val barHeight = 6f * density / zoom
-        val barTop = textY + 14f * density / zoom
-        val left = layout.pageWidth / 2f - barWidth / 2f
-        val progress = (pullDistance / (PULL_TO_ADD_DP * density)).coerceIn(0f, 1f)
-        pullBar.color = InkColors.pageEdgeOnScreen(darkPage)
-        canvas.drawRoundRect(left, barTop, left + barWidth, barTop + barHeight, barHeight / 2, barHeight / 2, pullBar)
-        pullBar.color = if (pullReady) 0xFF4A90E2.toInt() else InkColors.onScreen(0xFF5F6670.toInt(), darkPage)
-        canvas.drawRoundRect(left, barTop, left + barWidth * progress, barTop + barHeight, barHeight / 2, barHeight / 2, pullBar)
+      // The ghost page after the last one: the same paper and ruling as any page (plain paper in
+      // a PDF notebook too: it becomes a blank page), faded under the desk colour. Only drawn
+      // when in view, and no extra layer: two rectangles more than a normal page.
+      layout.rect(layout.count, pageRect)
+      if (RectF.intersects(pageRect, visiblePage)) {
+        drawPlainPaper(canvas, zoom)
+        canvas.drawRect(pageRect, edgePaint)
+        canvas.drawRect(pageRect, ghostScrim)
       }
+    }
+
+    /** Paper colour and the page style's ruling for the page in [pageRect] (in page units). */
+    private fun drawPlainPaper(canvas: Canvas, zoom: Float) {
+      canvas.drawRect(pageRect, paperPaint)
+      canvas.save()
+      canvas.clipRect(pageRect)
+      canvas.translate(0f, pageRect.top)
+      ruled.set(visiblePage)
+      ruled.intersect(pageRect)
+      ruled.offset(0f, -pageRect.top)
+      pageBackground.draw(canvas, pageStyle, ruled, zoom)
+      canvas.restore()
     }
 
     /**
@@ -4257,16 +4186,18 @@ class InkCanvasView(
   }
 
   /**
-   * In a notebook a dragged selection stops at the edges of the paper (first page's top to last
-   * page's bottom, and the page's sides). Off the paper, ink would vanish when zoomed out and never
-   * export; with edge scrolling the pen often rests in the dark margin past the last page.
+   * In a notebook a dragged selection stops at the edges of the paper (first page's top to the
+   * ghost page's bottom, and the page's sides). Off the paper, ink would vanish when zoomed out and
+   * never export; with edge scrolling the pen often rests in the dark margin past the end. Dropped
+   * on the ghost, the selection makes it a real page ([transformSelection]).
    */
   private fun keepMoveOnPaper() {
     val layout = pageLayout ?: return
     val b = selectionBounds
     if (b.isEmpty) return
+    val end = ghostEnd(layout)
     if (b.width() <= layout.pageWidth) moveDx = moveDx.coerceIn(-b.left, layout.pageWidth - b.right)
-    if (b.height() <= layout.totalHeight) moveDy = moveDy.coerceIn(-b.top, layout.totalHeight - b.bottom)
+    if (b.height() <= end) moveDy = moveDy.coerceIn(-b.top, end - b.bottom)
   }
 
   // ---- Edge scrolling while dragging a selection -------------------------------------------
@@ -4328,12 +4259,7 @@ class InkCanvasView(
     val dt = if (edgeLastFrame == 0L) 1f / 120f else ((now - edgeLastFrame) / 1000f).coerceIn(0f, 0.05f)
     edgeLastFrame = now
     pageToScreen.postTranslate(-sx * dt, -sy * dt)
-    viewMoved()
-    // A notebook stops at the end of its last page (never starts "pull to add a page").
-    if (sy > 0f && pageLayout != null && pullDistance > 0f) {
-      pageToScreen.postTranslate(0f, pullDistance)
-      viewMoved()
-    }
+    viewMoved() // a notebook stops at the end of the ghost page (the pan clamp)
     // The pen has not moved on screen, but the page under it has: carry the drag along.
     eraserPoint[0] = dragScreenX
     eraserPoint[1] = dragScreenY
@@ -4611,6 +4537,7 @@ class InkCanvasView(
     }
     val replaced = selection.toList()
     history.grouped {
+      turnGhostRealFor(lowestCentre(fresh, emptyList())) // a line end dragged onto the ghost page makes it real
       if (replaced.size == 1 && fresh.size == 1) {
         history.replace(mapOf(replaced[0] to fresh[0]))
       } else {
@@ -4650,20 +4577,31 @@ class InkCanvasView(
    * undo step; [widthScale] thickens or thins the lines to match a resize.
    */
   private fun transformSelection(matrix: Matrix, widthScale: Float) {
+    val copies = selection.associateWith { it.mapped(matrix, widthScale) }
+    val movedItems = items.filter { it.id in selectedItems }.map { it.mapped(matrix) }
     history.grouped {
-      if (selection.isNotEmpty()) {
-        val copies = selection.associateWith { it.mapped(matrix, widthScale) }
+      turnGhostRealFor(lowestCentre(copies.values, movedItems)) // dropped on the ghost page: it becomes real
+      if (copies.isNotEmpty()) {
         history.replace(copies)
         selection.clear()
         selection += copies.values
       }
-      if (selectedItems.isNotEmpty()) {
-        changeItems { list -> for (i in list.indices) if (list[i].id in selectedItems) list[i] = list[i].mapped(matrix) }
+      if (movedItems.isNotEmpty()) {
+        val byId = movedItems.associateBy { it.id }
+        changeItems { list -> for (i in list.indices) byId[list[i].id]?.let { list[i] = it } }
       }
     }
     previewEdited()
     updateSelectionBounds()
     pageChanged()
+  }
+
+  /** The lowest middle (page units) among [strokes] and [placed] items; each belongs to the page its middle is on. */
+  private fun lowestCentre(strokes: Collection<InkStroke>, placed: Collection<PageItem>): Float {
+    var lowest = Float.NEGATIVE_INFINITY
+    for (stroke in strokes) lowest = max(lowest, stroke.bounds.centerY())
+    for (item in placed) lowest = max(lowest, item.cy)
+    return lowest
   }
 
   /** Hides the selection from the page while a drag shows it moving in the overlay (or shows it again). */
@@ -4774,6 +4712,7 @@ class InkCanvasView(
   private fun placeCopies(source: List<InkStroke>, itemSource: List<PageItem>, dx: Float, dy: Float, toLayer: Int? = null) {
     clearSelection()
     history.beginGroup()
+    turnGhostRealFor(lowestCentre(source, itemSource) + dy) // pasted onto the ghost page: it becomes real
     if (itemSource.isNotEmpty()) {
       val move = Matrix().apply { setTranslate(dx, dy) }
       val copies = itemSource.map { it.mapped(move).withNewId() }
@@ -5308,17 +5247,14 @@ class InkCanvasView(
     /** How quickly a glide slows: speed falls to about a third every this many seconds. */
     const val FLING_TIME_CONSTANT_S = 0.33f
 
-    /** Pull this far (dp) past the last page and let go to add a page. */
-    const val PULL_TO_ADD_DP = 180f // was 150 (user request: heavier)
-
-    /** How quickly the pull stiffens (0 = no resistance; 1 before 13 Nov, 1.5 before 15 Nov). Finger travel to add a page = PULL_TO_ADD_DP * (1 + PULL_RESISTANCE / 2): now about 400 dp, was 260. */
-    const val PULL_RESISTANCE = 2.5f
+    /**
+     * How strongly the desk colour covers the ghost page (0-255): the paper and its ruling still
+     * read, but it is plainly not a page yet.
+     */
+    const val GHOST_SCRIM_ALPHA = 0x8C
 
     /** Undo steps kept when the notebook is saved (and so after it is closed). */
     const val MAX_SAVED_UNDO_STEPS = 100
-
-    /** Writing below this fraction of the last page adds the next page. */
-    const val AUTO_PAGE_AT = 0.8f
 
     /** Extra hold, after the shape hold, before a still pen opens the paste menu. */
     const val PEN_PASTE_EXTRA_HOLD_MS = 600L

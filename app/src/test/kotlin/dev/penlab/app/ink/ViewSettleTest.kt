@@ -5,62 +5,7 @@ import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Test
 
-class PullToAddTest {
-  @Test
-  fun anIdleViewPastTheEndShowsNothing() {
-    // After a rotation or a fit: far past the end, no touch, no spring-back.
-    assertFalse(PullToAdd.isLive(distance = 900f, atDown = 0f, touching = false, springingBack = false, slop = 8f))
-  }
-
-  @Test
-  fun aTouchOnlyCountsAPullItMadeItself() {
-    // Already 300 past the end when the finger came down: resting there is not a pull.
-    assertFalse(PullToAdd.isLive(300f, 300f, touching = true, springingBack = false, slop = 8f))
-    assertTrue(PullToAdd.isLive(320f, 300f, touching = true, springingBack = false, slop = 8f))
-  }
-
-  @Test
-  fun springBackShowsTheHintUntilItEnds() {
-    assertTrue(PullToAdd.isLive(120f, 0f, touching = false, springingBack = true, slop = 8f))
-    assertFalse(PullToAdd.isLive(0f, 0f, touching = false, springingBack = true, slop = 8f))
-  }
-
-  @Test
-  fun pastThresholdNeedsALivePullWithAFingerDownPastTheThreshold() {
-    assertFalse(PullToAdd.isPastThreshold(live = false, touching = true, distance = 900f, threshold = 500f))
-    assertFalse(PullToAdd.isPastThreshold(live = true, touching = false, distance = 900f, threshold = 500f))
-    assertFalse(PullToAdd.isPastThreshold(live = true, touching = true, distance = 400f, threshold = 500f))
-    assertTrue(PullToAdd.isPastThreshold(live = true, touching = true, distance = 600f, threshold = 500f))
-  }
-
-  @Test
-  fun heldSinceStartsOnCrossingKeepsWhilePastAndResetsOnDropping() {
-    val none = PullToAdd.NOT_PAST
-    assertEquals(none, PullToAdd.heldSince(none, past = false, now = 1000L))
-    assertEquals(1000L, PullToAdd.heldSince(none, past = true, now = 1000L))
-    assertEquals(1000L, PullToAdd.heldSince(1000L, past = true, now = 1200L))
-    assertEquals(none, PullToAdd.heldSince(1000L, past = false, now = 1200L))
-  }
-
-  @Test
-  fun aQuickSwipeNeverGetsReadyButADeliberateHoldDoes() {
-    // Crossed the threshold at t=1000 and let go 80 ms later (a swipe): not ready.
-    assertFalse(PullToAdd.isReady(since = 1000L, now = 1080L))
-    // Held until just before the hold ends: not ready; at the hold time: ready.
-    assertFalse(PullToAdd.isReady(1000L, 1000L + PullToAdd.HOLD_MS - 1))
-    assertTrue(PullToAdd.isReady(1000L, 1000L + PullToAdd.HOLD_MS))
-    // Never past the threshold: never ready, however late.
-    assertFalse(PullToAdd.isReady(PullToAdd.NOT_PAST, now = 1_000_000L))
-  }
-
-  @Test
-  fun remainingTimeCountsDownToZero() {
-    assertEquals(0L, PullToAdd.remainingMs(PullToAdd.NOT_PAST, 5000L))
-    assertEquals(PullToAdd.HOLD_MS, PullToAdd.remainingMs(1000L, 1000L))
-    assertEquals(PullToAdd.HOLD_MS - 100, PullToAdd.remainingMs(1000L, 1100L))
-    assertEquals(0L, PullToAdd.remainingMs(1000L, 9000L))
-  }
-
+class ViewSettleTest {
   @Test
   fun resizeMovesTheEndBackUpToTheBottomButNeverPastTheTopLimit() {
     // 600 px of empty space under the end, the content is scrolled 2000 px above its resting top: move down 600.
@@ -233,5 +178,51 @@ class PullToAddTest {
     assertEquals(-120f, delta.dx, 1e-3f)
     // minY = 1100 - 2100*0.5 = 50 <= 100 -> dy = 0.
     assertEquals(0f, delta.dy, 1e-3f)
+  }
+
+  // ---- The end of the notebook: the ghost page's bottom rests at the bottom of the screen ---------
+
+  /** Level A4 pages at scale 0.5, scrolled so the top is at [ty]; screen 1600 x 2560, end at [end]. */
+  private fun clampLevel(ty: Float, end: Float, bottomLimit: Float = 2560f, endPadding: Float = 0f) =
+    ViewSettle.clampPagesInView(
+      matrixValues = floatArrayOf(0.5f, 0f, 275f, 0f, 0.5f, ty, 0f, 0f, 1f),
+      pageWidth = 2100f, pageHeight = 2970f, activePageTop = 0f, totalHeight = end,
+      screenWidth = 1600f, leftInset = 0f, rightInset = 0f, topLimit = 100f,
+      bottomLimit = bottomLimit, endPadding = endPadding,
+    )
+
+  @Test
+  fun aScrollPastTheEndStopsWithTheEndAtTheBottom() {
+    // Three pages plus the ghost: end = 4 * 2970 + 3 * 120 = 12240 units = 6120 px at 0.5.
+    val end = 4 * 2970f + 3 * 120f
+    // Scrolled so the end sits at 2000 px, 560 px above the screen's bottom: moved down 560.
+    assertEquals(560f, clampLevel(ty = 2000f - end * 0.5f, end = end).dy, 1e-3f)
+    // The end below the screen: free to scroll.
+    assertEquals(0f, clampLevel(ty = 3000f - end * 0.5f, end = end).dy, 1e-3f)
+    // With a page gap of padding (120 units = 60 px), the end rests 60 px above the bottom instead.
+    assertEquals(500f, clampLevel(ty = 2000f - end * 0.5f, end = end, endPadding = 120f).dy, 1e-3f)
+  }
+
+  @Test
+  fun aShortNotebookStaysAtTheTopInsteadOfFollowingTheEnd() {
+    // One page plus the ghost (6060 units) zoomed out to 0.2 is 1212 px, shorter than the screen.
+    val m = floatArrayOf(0.2f, 0f, 590f, 0f, 0.2f, 100f, 0f, 0f, 1f)
+    val delta = ViewSettle.clampPagesInView(
+      matrixValues = m, pageWidth = 2100f, pageHeight = 2970f, activePageTop = 0f, totalHeight = 2 * 2970f + 120f,
+      screenWidth = 1600f, leftInset = 0f, rightInset = 0f, topLimit = 100f, bottomLimit = 2560f,
+    )
+    assertEquals(0f, delta.dy, 1e-3f)
+  }
+
+  @Test
+  fun withoutABottomLimitTheEndIsFree() {
+    val end = 4 * 2970f + 3 * 120f
+    assertEquals(0f, clampLevel(ty = -1_000_000f, end = end, bottomLimit = Float.NEGATIVE_INFINITY).dy, 1e-3f)
+  }
+
+  @Test
+  fun theTopLimitStillWinsWhenBothApply() {
+    // Pulled down past the top limit: moved back up, whatever the end does.
+    assertEquals(-400f, clampLevel(ty = 500f, end = 2 * 2970f + 120f).dy, 1e-3f)
   }
 }

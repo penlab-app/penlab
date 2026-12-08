@@ -93,4 +93,45 @@ class CatalogListingTest {
     val l = CatalogListingReader.read(JSONObject().put("icon", image(url = "http://127.0.0.1:8765/icon.png", w = 64, h = 64)), policy)!!
     assertEquals("http://127.0.0.1:8765/icon.png", l.icon!!.url)
   }
+
+  private fun clip(
+    url: String = "$base/c-clip-1.mp4",
+    poster: String = "$base/c-clip-1.webp",
+    w: Int = 960,
+    h: Int = 600,
+    bytes: Long = 412_345,
+    sha: String = "a".repeat(64),
+  ) = JSONObject().put("url", url).put("poster", poster).put("width", w).put("height", h).put("bytes", bytes).put("sha256", sha).put("caption", "Lasso a formula")
+
+  @Test
+  fun `clips are read with their checks`() {
+    val l = read(JSONObject().put("clips", JSONArray().put(clip(sha = "A".repeat(64)))))!!
+    assertEquals(listOf(CatalogClip("$base/c-clip-1.mp4", "$base/c-clip-1.webp", 960, 600, 412_345, "a".repeat(64), "Lasso a formula")), l.clips)
+  }
+
+  @Test
+  fun `a bad clip is dropped and the others kept, at most four`() {
+    val bad =
+      listOf(
+        clip(url = "https://example.org/c.mp4"),
+        clip(poster = "https://example.org/c.webp"),
+        clip(w = 1920, h = 1080),
+        clip(w = 1000, h = 1000),
+        clip(w = 0),
+        clip(bytes = 2_000_000),
+        clip(bytes = 0),
+        clip(sha = "a".repeat(63)),
+        clip(sha = "a".repeat(65)),
+        clip(sha = "g".repeat(64)),
+        clip().apply { remove("sha256") },
+      )
+    bad.forEachIndexed { i, b ->
+      val arr = JSONArray().put(b).put(clip(w = 600, h = 960)) // portrait is fine
+      assertEquals("bad clip $i", listOf(600 to 960), read(JSONObject().put("clips", arr))!!.clips.map { it.width to it.height })
+    }
+    val many = JSONArray()
+    repeat(6) { many.put(clip()) }
+    assertEquals(4, read(JSONObject().put("clips", many))!!.clips.size)
+    assertTrue(read(JSONObject().put("tagline", "x").put("clips", "not a list"))!!.clips.isEmpty())
+  }
 }

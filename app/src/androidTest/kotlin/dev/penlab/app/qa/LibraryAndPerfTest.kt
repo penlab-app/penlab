@@ -88,6 +88,10 @@ class MoveToFolderTest : QaTest() {
  * every frame of the window. Fails when the share of slow frames or the 90th percentile passes the thresholds
  * (instrument arguments qaJankMax, default 0.20, and qaP90MaxMs, default 20). Numbers go to perf.json so releases can
  * be compared. NOTE: the suite runs a debug build; compare like with like (the first run on a device is its baseline).
+ *
+ * With the instrument argument qaToolDemos=on|off (tools/qa.sh --tool-demos-ab runs both) the same script measures
+ * what "Tool demos on hover" costs: the setting is switched as asked, every event enters through the activity like a
+ * real pen's (so MainActivity's hover and touch hooks run), and the pen hovers over the page between strokes.
  */
 @Area("Performance")
 class PerfTest : QaTest() {
@@ -103,6 +107,15 @@ class PerfTest : QaTest() {
     }
     app.waitStrokes(900, "900 strokes on three pages")
     app.selectPen()
+    val toolDemos = Qa.args.getString("qaToolDemos", "")
+    if (toolDemos.isNotEmpty()) {
+      require(toolDemos == "on" || toolDemos == "off") { "qaToolDemos is on or off, not $toolDemos" }
+      onMain { app.qa.setToolDemos(toolDemos == "on") }
+      // Through the activity the pen meets the screens' overlays: an options panel left open by selectPen swallows
+      // pen presses until a finger touches the page (the canvas-view route never sees it). Close it as a person does.
+      app.closePanels()
+      app.pen.viaWindow = true
+    }
     Qa.sleep(800) // meshes warm up
 
     val frames = ArrayList<Long>()
@@ -116,8 +129,25 @@ class PerfTest : QaTest() {
     val started = android.os.SystemClock.uptimeMillis()
     try {
       val s = app.size
+      // In the tool-demos runs the pen also rests on a tool once a round (its card opens and plays when on), then writes.
+      val demoCell = if (toolDemos.isNotEmpty()) onMain { app.qa.toolDemoCells.values.firstOrNull() } else null
       repeat(3) { round ->
-        for (i in 0 until 6) app.pen.stroke(Pen.squiggle(s.x * 0.2f, s.y * (0.3f + i * 0.07f), s.x * 0.5f, 40f, steps = 40))
+        if (demoCell != null) {
+          val at = android.graphics.PointF(demoCell.x, demoCell.y)
+          app.pen.hoverInWindow(listOf(at, android.graphics.PointF(at.x + 1, at.y), at), exit = false)
+          Qa.sleep(dev.penlab.app.ui.ToolDemos.HOVER_DELAY_MS + 700) // pumps the Compose clock: the card opens and plays
+          app.pen.hoverInWindow(listOf(at, at), exit = true)
+        }
+        for (i in 0 until 6) {
+          val y = s.y * (0.3f + i * 0.07f)
+          app.pen.stroke(Pen.squiggle(s.x * 0.2f, y, s.x * 0.5f, 40f, steps = 40))
+          // A real pen hovers on to the next line between strokes (only in the tool-demos runs, to keep the baseline).
+          if (toolDemos.isNotEmpty()) app.pen.hover(Pen.line(s.x * 0.7f, y + 20f, s.x * 0.2f, y + s.y * 0.07f, 12))
+        }
+        if (toolDemos.isNotEmpty()) {
+          Qa.sleep(600) // past the palm rule's hover staleness, so the fingers below still pan
+          Qa.note("Performance", "tool demos $toolDemos, round $round: ${app.strokes().size} strokes")
+        }
         app.afterPen()
         app.pen.drag(s.x * 0.5f, s.y * 0.8f, s.x * 0.5f, s.y * 0.3f, steps = 30)
         Qa.sleep(300)
@@ -129,6 +159,7 @@ class PerfTest : QaTest() {
     } finally {
       onMain { window.removeOnFrameMetricsAvailableListener(listener) }
       thread.quitSafely()
+      app.pen.viaWindow = false
     }
     val seconds = (android.os.SystemClock.uptimeMillis() - started) / 1000.0
     val ms = synchronized(frames) { frames.map { it / 1_000_000.0 }.sorted() }
@@ -149,6 +180,8 @@ class PerfTest : QaTest() {
       .put("slowMeans", "frames over 1.5 x the ${"%.1f".format(budget)} ms budget")
       .put("thresholds", JSONObject().put("qaJankMax", jankMax).put("qaP90MaxMs", p90Max))
       .put("build", "debug (the .qa copy); compare with earlier runs of the same build type")
+      .put("toolDemos", toolDemos.ifEmpty { "default" })
+      .put("route", if (toolDemos.isNotEmpty()) "activity" else "canvas view")
     File(Qa.outDir, "perf.json").writeText(json.toString(2))
     Qa.note("Performance", "frames=${ms.size} p50=${"%.1f".format(pct(0.5))} p90=${"%.1f".format(pct(0.9))} p99=${"%.1f".format(pct(0.99))} ms, slow=${"%.1f".format(slow * 100)}% at $refresh Hz")
     assertEquals(900 + 18, app.strokes().size)

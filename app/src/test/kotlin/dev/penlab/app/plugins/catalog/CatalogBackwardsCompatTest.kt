@@ -95,6 +95,33 @@ class CatalogBackwardsCompatTest {
     assertNull(plugins[2].listing)
   }
 
+  /**
+   * Example clips (docs/plugins/store-clips.md) are a new key inside `store`. The fixture comes from the real
+   * make-index.py, which does not write clips yet, so they are added here in the documented shape.
+   */
+  @Test
+  fun `store clips change nothing for PenLab 0_1_4 and are read by today's PenLab`() {
+    val withClips = JSONObject(withStore)
+    val tag = "https://github.com/penlab-app/plugins/releases/download/v20261208-0000000"
+    val clip =
+      JSONObject()
+        .put("url", "$tag/wordcount-clip-1.mp4")
+        .put("poster", "$tag/wordcount-clip-1.webp")
+        .put("width", 960)
+        .put("height", 600)
+        .put("bytes", 412345)
+        .put("sha256", "b".repeat(64))
+        .put("caption", "Counting as you write")
+    withClips.getJSONArray("plugins").getJSONObject(0).getJSONObject("store").put("clips", JSONArray().put(clip))
+    val json = withClips.toString()
+    val old = (CatalogIndexV014.parse(json, hostApi = 2) as CatalogParseV014.Ok).plugins
+    val before = (CatalogIndexV014.parse(withStore, hostApi = 2) as CatalogParseV014.Ok).plugins
+    assertEquals(before, old)
+    val words = (CatalogIndex.parse(json, hostApi = 2) as CatalogParse.Ok).plugins[0].listing!!
+    assertEquals("Counting as you write", words.clips.single().caption)
+    assertEquals("The count under the page", words.screenshots.single().caption)
+  }
+
   @Test
   fun `the fixture is still format 1`() {
     assertEquals(1, JSONObject(withStore).getInt("formatVersion"))

@@ -16,7 +16,8 @@ tools/qa.sh --serial emulator-5554   # the same on the laptop's emulator (docs/d
 
 The emulator runs on its own Linux adb server (port 5038), apart from the adb that sees the real tablet, so for an
 `emulator-*` serial the script uses `~/Android/Sdk/platform-tools/adb` with `ANDROID_ADB_SERVER_PORT=5038` (override
-with `QA_ADB` and `ANDROID_ADB_SERVER_PORT`). It also waits for the shared lock `${TMPDIR:-/tmp}/penlab-emulator.lock`
+with `QA_ADB` and `ANDROID_ADB_SERVER_PORT`). It also waits for the shared lock `$PENLAB_LOCK_DIR/penlab-emulator.lock`
+(`PENLAB_LOCK_DIR` defaults to `$TMPDIR`, else `/tmp`)
 (set `QA_EMULATOR_LOCK=` empty when the emulator was handed to you; `QA_LOCK_WAIT` seconds, default 1800). Run on the
 emulator first; the real tablet gets the final run.
 
@@ -27,10 +28,18 @@ longer; the app's own timers are unchanged) and `qaPerfRecordOnly 1` (frame time
 SKIP, because software drawing says nothing about the tablet).
 
 Other options: `--no-build` (reuse the APKs in `app/build/outputs`), `--build mac|laptop` (default: the Mac through
-`mac-build.sh`, the laptop under `flock ${TMPDIR:-/tmp}/penlab-gradle.lock` if the Mac is busy), `--class
+`mac-build.sh`, the laptop under `flock $PENLAB_LOCK_DIR/penlab-gradle.lock` if the Mac is busy), `--class
 dev.penlab.app.qa.InkTest` (one class; the force-stop runs are skipped), `--handwriting` (also reads real handwriting
 with ML Kit, which downloads its ~20 MB model into the fresh copy first), `--keep` (leave the copy installed to look
 at it), `--force` (run even though the real PenLab is open in a window), `--out <dir>`.
+
+`--tool-demos-ab` runs the Performance test twice more after the suite, with **Tool demos on hover** ON and then OFF
+(instrument argument `qaToolDemos`). In those runs every event enters through the activity, as a real pen's does, so
+MainActivity's hover and touch hooks are part of what is measured; the pen hovers between strokes and rests on a tool
+once a round. The evidence goes to `tool-demos-on/` and `tool-demos-off/`, and the report ends with both runs side by
+side and the default the numbers support: ON only if the ON run passes the thresholds and its p90 is at most
+max(1 ms, 10%) and its slow-frame share at most 2 points above OFF; otherwise OFF. Only a real tablet gives a verdict
+(an emulator records frame times only).
 
 The evidence lands in `build/qa/<date-time>/`:
 
@@ -82,7 +91,7 @@ The suite runs on the owner's daily tablet, next to his real notebooks. It is bu
 |---|---|---|
 | Isolation | library root inside the copy's private folder, no All files access, probe notebook | automated |
 | Plugins | the copy finds the same plugin apps as the package manager, all kept off, none hosted; untrusted ones ask for consent; built-in PDF importer and exporter present | partial (no real plugin installs) |
-| Ink | pens, highlighter under the ink, eraser whole and partial, S Pen side button, eraser tip, Clear + undo, two-finger undo, three-finger redo, fingers pan, pinch zoom, palm ignored while the pen hovers | automated |
+| Ink | pens, highlighter under the ink, eraser whole and partial, S Pen side button, eraser tip, Clear + undo, two-finger undo, three-finger redo, fingers pan, pinch zoom, palm ignored while the pen hovers, the tool demo card on hover (opens, closes, a stroke still draws, off means off) | automated |
 | Shapes | held rectangle, line (snaps level), circle become clean shapes; one undo | automated |
 | Lasso | select, move, resize by the corner handle, copy/paste, duplicate, cut, delete, undo; pen hold (1.1 s) opens Paste at that point | automated |
 | Ghost page | pan stops at its end; writing on it adds a page (one undo step with the ink); Clear does nothing there; a lasso drag onto it makes it real; insert before/after and delete pages, each one undo step | automated |

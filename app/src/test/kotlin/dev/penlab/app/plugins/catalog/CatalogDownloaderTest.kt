@@ -163,4 +163,50 @@ class CatalogDownloaderTest {
   fun `an index over the cap is refused`() {
     assertTrue(CatalogDownloader(policy).fetchIndex("$base/big.json") is IndexFetch.Failed)
   }
+
+  // ---- Store clips ------------------------------------------------------------------------------------------------
+
+  private val clipBytes = ByteArray(40_000) { (it * 7 % 253).toByte() }
+
+  private fun clip(path: String, bytes: ByteArray = clipBytes, size: Long = bytes.size.toLong()) =
+    CatalogClip(url = "$base$path", poster = "$base/poster.webp", width = 960, height = 600, bytes = size, sha256 = CatalogChecks.sha256Hex(bytes))
+
+  private fun serveClip() {
+    server.createContext("/clip.mp4") { send(it, 200, clipBytes) }
+    server.createContext("/cliphop") { send(it, 302, location = "/clip.mp4") }
+  }
+
+  @Test
+  fun `a clip is kept only as the listed file, named by its hash`() {
+    serveClip()
+    val c = clip("/cliphop")
+    val f = CatalogDownloader(policy).downloadClip(c, dir)!!
+    assertEquals("${c.sha256}.mp4", f.name)
+    assertArrayEquals(clipBytes, f.readBytes())
+    assertEquals(listOf(f.name), dir.listFiles()!!.map { it.name })
+  }
+
+  @Test
+  fun `a clip with the wrong hash, size or host leaves nothing`() {
+    serveClip()
+    val d = CatalogDownloader(policy)
+    assertEquals(null, d.downloadClip(clip("/clip.mp4", bytes = ByteArray(40_000)), dir))
+    assertEquals(null, d.downloadClip(clip("/clip.mp4", size = 39_999), dir))
+    assertEquals(null, d.downloadClip(clip("/clip.mp4", size = 40_001), dir))
+    assertEquals(null, d.downloadClip(clip("/elsewhere"), dir))
+    assertEquals(null, CatalogDownloader(UrlPolicy.Production).downloadClip(clip("/clip.mp4"), dir))
+    assertNothingLeft()
+  }
+
+  @Test
+  fun `a clip already downloaded is reused only while it still matches`() {
+    serveClip()
+    val c = clip("/clip.mp4")
+    val f = CatalogDownloader(policy).downloadClip(c, dir)!!
+    server.removeContext("/clip.mp4")
+    assertEquals(f, CatalogDownloader(policy).downloadClip(c, dir)) // no network needed
+    f.writeBytes(ByteArray(clipBytes.size)) // same size, other bytes
+    assertEquals(null, CatalogDownloader(policy).downloadClip(c, dir))
+    assertNothingLeft()
+  }
 }

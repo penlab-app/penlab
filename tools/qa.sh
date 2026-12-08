@@ -11,6 +11,8 @@
 #   tools/qa.sh --dry-run            what would happen, step by step (no device changes, no build)
 #   tools/qa.sh --self-test          checks the report parser on canned output (no device)
 #   other: --no-build  --build mac|laptop  --class <Test>[,<Test>...]  --handwriting  --keep  --force  --out <dir>
+#          --tool-demos-ab   after the suite, the performance test twice more, Tool demos on hover ON then OFF,
+#                            events through the activity; the report compares them and says which default to ship
 # A run never picks a device by itself: a real tablet is someone's daily tablet.
 #
 # Safety, by construction: the only packages this script installs, starts, stops or removes are the two literals
@@ -31,7 +33,7 @@ DEVICE_OUT="/sdcard/Android/data/$QA_PKG/files/qa"
 AREAS=("Isolation" "Plugins" "Ink" "Shapes" "Lasso" "Ghost page" "Save and reopen" "Force-stop" "Paper styles" "Notebook turn"
   "Present" "Laser" "Projector" "Copy across notebooks" "PDF import" "PDF export" "Search" "Library" "Move to folder" "Performance")
 
-serial="${PENLAB_ADB_SERIAL:-}"; mode=run; build=auto; only_class=""; handwriting=0; keep=0; force=0; out=""; real_device=0
+serial="${PENLAB_ADB_SERIAL:-}"; mode=run; build=auto; only_class=""; handwriting=0; keep=0; force=0; out=""; real_device=0; tool_demos_ab=0
 while [ $# -gt 0 ]; do
   case "$1" in
     --serial) serial="$2"; shift ;;
@@ -45,13 +47,16 @@ while [ $# -gt 0 ]; do
     --keep) keep=1 ;;
     --force) force=1 ;;
     --real-device) real_device=1 ;;
+    --tool-demos-ab) tool_demos_ab=1 ;;
     --out) out="$2"; shift ;;
-    -h|--help) sed -n '2,15p' "$0"; exit 0 ;;
+    -h|--help) sed -n '2,17p' "$0"; exit 0 ;;
     *) echo "Unknown option $1 (see --help)" >&2; exit 2 ;;
   esac
   shift
 done
 out="${out:-$repo/build/qa/$(date +%Y%m%d-%H%M%S)}"
+# Shared locks (Gradle on this machine, the emulator): PENLAB_LOCK_DIR, else the temporary folder.
+lock_dir="${PENLAB_LOCK_DIR:-${TMPDIR:-/tmp}}"
 
 say() { printf '\033[1m==> %s\033[0m\n' "$*"; }
 die() { printf 'qa.sh: %s\n' "$*" >&2; exit 1; }
@@ -160,6 +165,45 @@ print(f"{overall}: " + ", ".join(f"{v} {k}" for k, v in counts.items()))
 sys.exit(0 if overall == "PASS" else 3)
 PY
 }
+# The tool demos A/B (--tool-demos-ab): both runs' frame times side by side and the default the numbers support.
+# Rule: ship ON only if the ON run passes the FrameMetrics thresholds and is within noise of OFF (p90 at most
+# max(1 ms, 10%) above, slow-frame share at most 2 points above); otherwise ship OFF.
+compare_tool_demos() { # <evidence dir>
+  python3 - "$1" <<'PY'
+import sys, os, json
+out = sys.argv[1]
+def run(m):
+    d = os.path.join(out, "tool-demos-" + m)
+    perf, status = None, "NOT RUN"
+    if os.path.exists(os.path.join(d, "perf.json")): perf = json.load(open(os.path.join(d, "perf.json")))
+    tsv = os.path.join(d, "results.tsv")
+    if os.path.exists(tsv):
+        for line in open(tsv, encoding="utf-8", errors="replace"):
+            p = line.rstrip("\n").split("\t")
+            if len(p) >= 3 and p[1].startswith("PerfTest."): status = p[2] + (" (" + p[4] + ")" if len(p) > 4 and p[4] and p[2] != "PASS" else "")
+    return perf, status
+on, on_st = run("on"); off, off_st = run("off")
+lines = ["", "## Tool demos on hover: ON vs OFF", "", "| Run | Result | Frames | p50 | p90 | p99 | Slow |", "|---|---|---|---|---|---|---|"]
+for name, p, st in (("ON", on, on_st), ("OFF", off, off_st)):
+    if p: lines.append(f"| {name} | {st} | {p['frames']} at {p['refreshHz']:.0f} Hz | {p['p50ms']:.1f} ms | {p['p90ms']:.1f} ms | {p['p99ms']:.1f} ms | {100*p['slowShare']:.1f}% |")
+    else: lines.append(f"| {name} | {st} | | | | | |")
+if not on or not off:
+    verdict = "No verdict: a run left no frame times. Ship OFF until it is measured."
+elif on_st.startswith("SKIP") or off_st.startswith("SKIP"):
+    verdict = "No verdict: frame times were recorded only (emulator). Measure on the tablet."
+else:
+    dp90 = on["p90ms"] - off["p90ms"]; dslow = on["slowShare"] - off["slowShare"]
+    within = dp90 <= max(1.0, 0.10 * off["p90ms"]) and dslow <= 0.02
+    if on_st == "PASS" and within:
+        verdict = f"Ship default ON: ON passes the thresholds and is within noise of OFF (p90 {dp90:+.1f} ms, slow {100*dslow:+.1f} points)."
+    elif on_st != "PASS":
+        verdict = f"Ship default OFF: the ON run fails the thresholds ({on_st})."
+    else:
+        verdict = f"Ship default OFF: ON is clearly worse than OFF (p90 {dp90:+.1f} ms, slow {100*dslow:+.1f} points)."
+lines += ["", "**" + verdict + "**", ""]
+print("\n".join(lines))
+PY
+}
 export QA_AREAS="$(IFS='|'; echo "${AREAS[*]}")"
 # Class -> area, from the @Area annotations: a class that crashed before writing results.tsv still lands in its area.
 QA_CLASS_AREAS="$(cat "$repo"/app/src/androidTest/kotlin/dev/penlab/app/qa/*.kt | awk '
@@ -227,7 +271,7 @@ test_classes() { grep -ho '^class [A-Za-z]*Test\b' "$repo"/app/src/androidTest/k
 plan() {
   cat <<EOF
 Plan (serial: ${serial:-<--serial required>}, evidence: $out)
- 1. build    -Ppenlab.idSuffix=.qa :app:assembleDebug :app:assembleDebugAndroidTest  ($( [ "$build" = none ] && echo skipped || echo "Mac via mac-build.sh, laptop fallback under flock ${TMPDIR:-/tmp}/penlab-gradle.lock"))
+ 1. build    -Ppenlab.idSuffix=.qa :app:assembleDebug :app:assembleDebugAndroidTest  ($( [ "$build" = none ] && echo skipped || echo "Mac via mac-build.sh, laptop fallback under flock $lock_dir/penlab-gradle.lock"))
  2. check    both APKs: packages $QA_PKG / $QA_TEST_PKG, same signer
  3. device   awake, unlocked, $REAL_PKG not resumed in any window (--force skips), emulator lock for emulator-*
  4. setting  stay_on_while_plugged_in -> 7 (restored at the end, also on Ctrl-C)
@@ -235,7 +279,7 @@ Plan (serial: ${serial:-<--serial required>}, evidence: $out)
  6. run      one am instrument per test class (a crash costs one class, not the rest): ${only_class:-$(test_classes | tr '\n' ' ')}$( [ $handwriting = 1 ] && echo " +qaHandwriting")$( [[ "${serial:-}" == emulator-* ]] && echo " +qaSlow 4 +qaPerfRecordOnly")
  7. run 2+3  ForceStopTest: write + am force-stop $QA_PKG, then verify (qaWipe 0)$( [ -n "$only_class" ] && echo "  [skipped with --class]")
  8. pull     $DEVICE_OUT -> $out/device, crash buffer lines of $QA_PKG
- 9. report   $out/qa-report.md
+ 9. report   $out/qa-report.md$( [ $tool_demos_ab = 1 ] && printf '\n 9b. A/B     PerfTest twice more, qaToolDemos on then off (events through the activity) -> %s/tool-demos-{on,off}, compared in the report' "$out")
 10. cleanup  restore the setting; uninstall $QA_TEST_PKG and $QA_PKG$( [ $keep = 1 ] && echo "  [--keep: left installed]")
 EOF
 }
@@ -244,7 +288,7 @@ if [ "$mode" = dry ]; then plan; exit 0; fi
 pick_serial
 lock_fd=""
 # Emulators are shared between agents: take their lock (QA_EMULATOR_LOCK; set it empty when the emulator was handed to you).
-emu_lock="${QA_EMULATOR_LOCK-${TMPDIR:-/tmp}/penlab-emulator.lock}"
+emu_lock="${QA_EMULATOR_LOCK-$lock_dir/penlab-emulator.lock}"
 if [[ "$serial" == emulator-* ]] && [ -n "$emu_lock" ]; then
   exec {lock_fd}>"$emu_lock"
   echo "Waiting for the emulator lock ($emu_lock)..."
@@ -266,8 +310,8 @@ if [ "$build" != none ]; then
     PENLAB_MAC_SIGN=0 "$repo/../mac-build.sh" "$repo" "${tasks[@]}" && built=1 || { [ "$build" = mac ] && die "Mac build failed"; echo "Mac build unavailable: building on the laptop"; }
   fi
   if [ $built = 0 ]; then
-    mkdir -p ${TMPDIR:-/tmp}
-    (cd "$repo" && flock ${TMPDIR:-/tmp}/penlab-gradle.lock ./gradlew --console=plain "${tasks[@]}")
+    mkdir -p "$lock_dir"
+    (cd "$repo" && flock "$lock_dir/penlab-gradle.lock" ./gradlew --console=plain "${tasks[@]}")
   fi
 fi
 t_built=$(date +%s)
@@ -356,10 +400,22 @@ A logcat -d -b crash 2>/dev/null | grep -F -e "$QA_PKG" -A40 > "$out/crash.txt" 
   echo "total=$(( $(date +%s) - t_start )) s (build $((t_built - t_start)) s, install $((t_installed - t_built)) s, tests $((t_ran - t_installed)) s)"
 } > "$out/meta.txt"
 
+# ---- 8b. Tool demos A/B: the performance test with "Tool demos on hover" ON, then OFF ------------------------------------------
+if [ $tool_demos_ab = 1 ]; then
+  for m in on off; do
+    say "Tool demos $m: performance test, events through the activity"
+    A shell rm -rf "$DEVICE_OUT"
+    A shell am instrument -w -r -e class dev.penlab.app.qa.PerfTest#writeAndPanFrameTimes -e qaToolDemos "$m" "${extra[@]}" "$RUNNER" > "$out/run-tool-demos-$m.txt" 2>&1 || true
+    mkdir -p "$out/tool-demos-$m"
+    A pull "$DEVICE_OUT/." "$(host_path "$out/tool-demos-$m")" >/dev/null || echo "(nothing to pull for $m)"
+  done
+fi
+
 # ---- 9. Report ---------------------------------------------------------------------------------------------------------------------
 set +e
 write_report "$out/device" "$out/qa-report.md" "${raws[@]}"
 status=$?
+[ $tool_demos_ab = 1 ] && compare_tool_demos "$out" >> "$out/qa-report.md" && tail -n 4 "$out/qa-report.md"
 set -e
 echo "Report: $out/qa-report.md"
 exit $status

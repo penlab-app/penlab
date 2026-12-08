@@ -1,5 +1,6 @@
 package dev.penlab.app.qa
 
+import android.graphics.PointF
 import android.view.MotionEvent
 import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.semantics.getOrNull
@@ -7,11 +8,13 @@ import androidx.compose.ui.test.SemanticsMatcher
 import androidx.compose.ui.test.onFirst
 import androidx.compose.ui.test.performClick
 import dev.penlab.app.ink.InkTool
+import dev.penlab.app.ui.ToolDemos
 import dev.penlab.app.qa.Qa.onMain
 import dev.penlab.app.qa.Qa.waitUntil
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotEquals
+import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
 
@@ -188,5 +191,53 @@ class InkTest : QaTest() {
     app.pen.drag(s.x * 0.6f, s.y * 0.75f, s.x * 0.6f, s.y * 0.45f)
     Qa.sleep(600)
     assertNotEquals("with the pen gone, a finger pans", before.toList(), onMain { app.canvas.currentView() }.toList())
+  }
+
+  /**
+   * Tool demos on hover (ui/ToolDemos.kt), through the route a real S Pen takes: hover enters through the activity
+   * (MainActivity.dispatchGenericMotionEvent), not straight into the canvas. Hovering a tool opens its card, the pen
+   * leaving closes it, a pen stroke closes it and is still drawn, and with the setting off nothing opens.
+   */
+  @Test
+  fun toolDemoCardOnHover() {
+    app.newNotebook("QA tool demos")
+    app.selectPen()
+    app.closePanels() // an open panel blocks the cards (and would take the first pen press)
+    onMain { app.qa.setToolDemos(true) }
+    waitUntil("the toolbar cells with a demo card") { app.qa.toolDemoCells.isNotEmpty() }
+    val (key, centre) = onMain { app.qa.toolDemoCells.entries.first().let { it.key to it.value } }
+    val cell = PointF(centre.x, centre.y)
+    fun hoverTool(ms: Long) {
+      val steps = (ms / app.pen.stepMs).toInt().coerceAtLeast(2)
+      app.pen.hoverInWindow((0..steps).map { PointF(cell.x + it % 3, cell.y) }, exit = false)
+    }
+    hoverTool(ToolDemos.HOVER_DELAY_MS + 300)
+    waitUntil("the tool demo card to open on hover") { app.qa.toolDemoShown == key }
+    app.shot("ink-06-tool-demo-card")
+    app.pen.hoverInWindow(listOf(cell, cell), exit = true)
+    waitUntil("the card to close when the pen leaves") { app.qa.toolDemoShown == null }
+
+    // Open it again, then write: the stroke closes the card and is drawn as usual.
+    hoverTool(ToolDemos.HOVER_DELAY_MS + 300)
+    waitUntil("the card to open again") { app.qa.toolDemoShown == key }
+    val before = app.strokes().size
+    val a = app.at(0.45f, 0.5f)
+    app.pen.viaWindow = true
+    try {
+      app.pen.stroke(Pen.squiggle(a.x, a.y, app.size.x * 0.3f, 40f))
+    } finally {
+      app.pen.viaWindow = false
+    }
+    app.waitStrokes(before + 1, "the stroke written while the card was open")
+    assertNull("a pen stroke closes the card", onMain { app.qa.toolDemoShown })
+
+    // Setting off: hovering the tool opens nothing.
+    onMain { app.qa.setToolDemos(false) }
+    Qa.sleep(300)
+    hoverTool(ToolDemos.HOVER_DELAY_MS + 400)
+    Qa.sleep(300)
+    assertNull("no card with Tool demos on hover switched off", onMain { app.qa.toolDemoShown })
+    app.pen.hoverInWindow(listOf(cell, cell), exit = true)
+    onMain { app.qa.setToolDemos(true) }
   }
 }

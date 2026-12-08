@@ -3735,6 +3735,16 @@ class MainActivity : ComponentActivity() {
     fun renderPdf(info: NotebookInfo, file: File, dark: Boolean, done: (Boolean) -> Unit) = this@MainActivity.renderPdf(info, file, dark, done)
 
     fun searchLibrary(query: String, onResults: (SearchGroups) -> Unit) = librarySearch.search(query, library, folders, onResults)
+
+    /** Tool demos on hover: the cell whose card is showing, or null. */
+    val toolDemoShown: Int? get() = toolDemos.shownKey
+
+    /** The toolbar cells that have a demo card, by key, with their centres in window pixels (where hover lands). */
+    val toolDemoCells: Map<Int, androidx.compose.ui.geometry.Offset>
+      get() = if (::toolDock.isInitialized) toolDock.cellCenters.filterKeys { toolDemos.demoFor(it) != null } else emptyMap()
+
+    /** The "Tool demos on hover" setting, as its switch in Settings sets it. */
+    fun setToolDemos(on: Boolean) = viewSettings.setToolDemos(on)
   }
 }
 

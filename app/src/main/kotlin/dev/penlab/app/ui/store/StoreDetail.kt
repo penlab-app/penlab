@@ -26,6 +26,7 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -41,6 +42,7 @@ import androidx.compose.ui.text.withStyle
 import androidx.compose.ui.unit.dp
 import dev.penlab.app.plugins.catalog.CatalogAction
 import dev.penlab.app.plugins.catalog.CatalogChecks
+import dev.penlab.app.plugins.catalog.CatalogClip
 import dev.penlab.app.plugins.catalog.CatalogImage
 import dev.penlab.app.plugins.catalog.CatalogPage
 import dev.penlab.app.plugins.catalog.CatalogPlugin
@@ -182,18 +184,20 @@ private fun LeftColumn(plugin: CatalogPlugin, pictures: StorePictures, tilesPerR
   val scheme = MaterialTheme.colorScheme
   val listing = plugin.listing
   val shots = listing?.screenshots.orEmpty()
-  if (shots.isNotEmpty()) {
-    ScreenshotStrip(shots, plugin.name, pictures)
+  val clips = listing?.clips.orEmpty()
+  val noMedia = shots.isEmpty() && clips.isEmpty()
+  if (!noMedia) {
+    ScreenshotStrip(clips, shots, plugin.name, pictures)
   }
   val paragraphs = CatalogPage.paragraphs(plugin)
   if (paragraphs.isNotEmpty()) {
-    SectionTitle("About", first = shots.isEmpty())
+    SectionTitle("About", first = noMedia)
     Column(verticalArrangement = Arrangement.spacedBy(PenLabSpacing.md), modifier = Modifier.widthIn(max = MEASURE)) {
       paragraphs.forEach { Text(it, color = scheme.onSurface, style = MaterialTheme.typography.bodyMedium) }
     }
   }
   listing?.features?.takeIf { it.isNotEmpty() }?.let { features ->
-    SectionTitle("What it can do", first = shots.isEmpty() && paragraphs.isEmpty())
+    SectionTitle("What it can do", first = noMedia && paragraphs.isEmpty())
     CapabilityGrid(features, tilesPerRow)
   }
   listing?.sourceUrl?.let { url ->
@@ -298,11 +302,18 @@ private fun SectionTitle(text: String, first: Boolean) {
   )
 }
 
-/** The screenshots, in the listing's order, at one height; each keeps its own shape and has its caption under it. */
+/**
+ * The example clips first, then the screenshots, in the listing's order, at one height; each keeps its own shape and
+ * has its caption under it. Only the clip most in view plays (see [ClipStripState]).
+ */
 @Composable
-private fun ScreenshotStrip(shots: List<CatalogImage>, name: String, pictures: StorePictures) {
+private fun ScreenshotStrip(clips: List<CatalogClip>, shots: List<CatalogImage>, name: String, pictures: StorePictures) {
   val scheme = MaterialTheme.colorScheme
+  val strip = remember(clips) { ClipStripState() }
   Row(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()).padding(top = PenLabSpacing.sm), horizontalArrangement = Arrangement.spacedBy(PenLabSpacing.md)) {
+    clips.forEachIndexed { i, clip ->
+      StoreClip(clip, i, clips.size, name, pictures, strip, SHOT_HEIGHT)
+    }
     shots.forEachIndexed { i, shot ->
       val aspect = shot.width.toFloat() / shot.height
       val width = SHOT_HEIGHT * aspect

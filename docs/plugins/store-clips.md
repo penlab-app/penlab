@@ -1,7 +1,7 @@
-# Example clips on a plugin's page (proposal)
+# Example clips on a plugin's page
 
-Status: **proposal**, not implemented. The player exists (`LoopingClip` in `app/.../ui/ClipPlayer.kt`);
-the listing field, the index script and the store page do not yet.
+Status: **PenLab reads and shows clips** (from 0.1.7). The plugins repository's `make-index.py` still has to
+learn the `clips` listing key before any listing can use it.
 
 A plugin's page in **Get plugins** can show short example clips next to its screenshots: silent,
 looping, a few seconds each, like the tool demos in the toolbar. They are pictures of the plugin
@@ -16,7 +16,7 @@ at work, recorded by its authors.
 ```
 
 `make-index.py` must learn the new key first: it rejects unknown listing keys
-(`LISTING_KEYS`), so a listing with `clips` fails the release until it does. It would check the
+(`LISTING_KEYS`), so a listing with `clips` fails the release until it does. It should check the
 limits above (size, no audio stream, duration via ffprobe if available), publish the files as
 release assets `<module>-clip-<n>.mp4` / `.webp`, and write into the entry's `store` object:
 
@@ -28,29 +28,22 @@ release assets `<module>-clip-<n>.mp4` / `.webp`, and write into the entry's `st
 
 Older PenLab versions ignore the unknown field, as they ignore `store`.
 
-## In PenLab
+## In PenLab (implemented)
 
-- **Reading.** `CatalogListingReader` reads `clips` like `screenshots`: at most 4, each `url` and
-  `poster` must pass `UrlPolicy.allowsListed`, width and height in range, a bad entry is dropped
-  and the rest kept.
-- **Fetching.** Only when the plugin's page is open, with the catalog's own downloader (address
-  rule, redirects checked by hand, `bytes` and `sha256` checked, 1.5 MB cap), into the app's cache.
-  Posters first; a clip only once its poster is on screen. `MediaPlayer` never gets a URL.
-- **Showing.** In the screenshot strip, the clip comes first:
-
-  ```kotlin
-  LoopingClip(
-    clips = listOf(ClipSource.LocalFile(downloadedFile)),
-    poster = posterBitmap,             // shown until the first frame, and alone with motion off
-    contentDescription = clip.caption, // the strip's pictures are announced by caption
-    modifier = Modifier.height(StripHeight).aspectRatio(clip.width / clip.height.toFloat()),
-  )
-  ```
-
-  `still` defaults to `!Motion.enabled`. The player is created when the clip enters the
-  composition and released when it leaves; a strip of several clips plays only the one in view.
-- **Privacy.** One anonymous GET per poster and per clip shown, like the screenshots; the
-  privacy line in `publishing.md` would say "pictures and clips".
+- **Reading** (`CatalogListing.kt`). `clips` is read like `screenshots`: at most 4 entries; `url` and `poster`
+  must pass `UrlPolicy.allowsListed`; the size at most 1280 x 800 either way round; `bytes` 1 to 1.5 MB;
+  `sha256` 64 hex digits. A bad entry is dropped and the rest kept.
+- **Fetching** (`CatalogDownloader.downloadClip`, `CatalogController.loadClip`). Posters are store pictures. A
+  clip is fetched only once its poster is on screen, it is the clip most in view, and motion is on. It uses the
+  catalog's own downloader (address rule, redirects checked by hand), reads at most `bytes`, and keeps the file
+  (named by its SHA-256, in the app's cache, the last 4 kept) only when size and SHA-256 match exactly; a file
+  from an earlier visit is hashed again before use. `MediaPlayer` never gets a URL.
+- **Showing** (`ui/store/StoreClips.kt`). Clips come first in the screenshot strip, each a `LoopingClip`: muted,
+  looping, the poster until the first frame. Only the clip most in view (at least half on screen) plays, and none
+  while PenLab is in the background; the player exists only while its clip plays. Reduced motion (PenLab's
+  animation setting Off, or Android's "Remove animations") shows only posters and downloads no clip. TalkBack
+  reads the caption, or "<plugin>, example clip n of m".
+- **Privacy.** One anonymous GET per poster and per clip shown, like the screenshots (see `publishing.md`).
 
 ## Making the clips
 

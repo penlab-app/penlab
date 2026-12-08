@@ -35,7 +35,7 @@ import kotlinx.coroutines.withContext
 import java.io.File
 
 /**
- * Short, silent, looping example clips: the tool demos in the hover card, and (planned) the
+ * Short, silent, looping example clips: the tool demos in the hover card, and the
  * example clips on a plugin's page in Get plugins.
  *
  * Android's own MediaPlayer on a TextureView: no extra library, hardware decoding, and a view that

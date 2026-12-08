@@ -1,5 +1,6 @@
 package dev.penlab.app.qa
 
+import android.app.Activity
 import android.graphics.PointF
 import android.os.SystemClock
 import android.view.InputDevice
@@ -20,9 +21,17 @@ import kotlin.math.sin
  * fingers are ignored for 250 ms after the pen lifts, multi-finger taps must end within 300 ms, a still pen snaps a
  * shape after 500 ms.
  */
-class Pen(private val view: () -> View) {
+class Pen(private val view: () -> View, private val activity: (() -> Activity)? = null) {
   /** Time between pen reports. The S Pen reports at 240 Hz; 8 ms keeps strokes realistic and the suite fast. */
   var stepMs = 8L
+
+  /**
+   * False (the default): events go straight to the canvas view, as above. True: the same events (still given in canvas
+   * pixels) enter through the activity in window coordinates, the way a real pen's do, so they pass the activity's own
+   * hooks first (MainActivity.dispatchTouchEvent / dispatchGenericMotionEvent: the tool demos, the palm rule's notes).
+   * Used to measure what those hooks cost. They can only reach this copy's own window.
+   */
+  var viaWindow = false
 
   /** Draws one stroke along [points]. [holdEndMs] keeps the pen still on the last point before lifting (shape snap). */
   fun stroke(
@@ -79,6 +88,29 @@ class Pen(private val view: () -> View) {
       SystemClock.sleep(stepMs)
       sendGeneric(down, MotionEvent.ACTION_HOVER_EXIT, points.last())
     }
+  }
+
+  /**
+   * The pen hovering along [windowPoints] (window pixels, e.g. over a toolbar cell), always through the activity like a
+   * real pen's hover: HOVER_ENTER, moves, and HOVER_EXIT if [exit].
+   */
+  fun hoverInWindow(windowPoints: List<PointF>, exit: Boolean = true) {
+    val down = SystemClock.uptimeMillis()
+    windowPoints.forEachIndexed { i, p ->
+      if (i > 0) SystemClock.sleep(stepMs)
+      sendGeneric(down, if (i == 0) MotionEvent.ACTION_HOVER_ENTER else MotionEvent.ACTION_HOVER_MOVE, p, window = true)
+    }
+    if (exit) {
+      SystemClock.sleep(stepMs)
+      sendGeneric(down, MotionEvent.ACTION_HOVER_EXIT, windowPoints.last(), window = true)
+    }
+  }
+
+  /** Where the canvas view's (0, 0) is in the window. */
+  private fun viewOrigin(): PointF {
+    val loc = IntArray(2)
+    view().getLocationInWindow(loc)
+    return PointF(loc[0].toFloat(), loc[1].toFloat())
   }
 
   /**
@@ -140,19 +172,38 @@ class Pen(private val view: () -> View) {
     }
     val event = MotionEvent.obtain(down, now, action, points.size, props, coords, 0, buttons, 1f, 1f, DEVICE_ID, 0, source, 0)
     try {
-      Qa.instrumentation.runOnMainSync { view().dispatchTouchEvent(event) }
+      Qa.instrumentation.runOnMainSync {
+        if (viaWindow) {
+          val o = viewOrigin()
+          event.offsetLocation(o.x, o.y)
+          checkNotNull(activity) { "viaWindow needs the activity" }().dispatchTouchEvent(event)
+        } else {
+          view().dispatchTouchEvent(event)
+        }
+      }
     } finally {
       event.recycle()
     }
   }
 
-  private fun sendGeneric(down: Long, action: Int, p: PointF) {
+  /** A hover event at [p]: canvas pixels (to the view, or through the activity with [viaWindow]), or with [window] window pixels to the activity. */
+  private fun sendGeneric(down: Long, action: Int, p: PointF, window: Boolean = false) {
     val now = SystemClock.uptimeMillis()
     val props = arrayOf(MotionEvent.PointerProperties().apply { id = 0; toolType = MotionEvent.TOOL_TYPE_STYLUS })
     val coords = arrayOf(MotionEvent.PointerCoords().apply { x = p.x; y = p.y })
     val event = MotionEvent.obtain(down, now, action, 1, props, coords, 0, 0, 1f, 1f, DEVICE_ID, 0, STYLUS_SOURCE, 0)
     try {
-      Qa.instrumentation.runOnMainSync { view().dispatchGenericMotionEvent(event) }
+      Qa.instrumentation.runOnMainSync {
+        when {
+          window -> checkNotNull(activity) { "hover in the window needs the activity" }().dispatchGenericMotionEvent(event)
+          viaWindow -> {
+            val o = viewOrigin()
+            event.offsetLocation(o.x, o.y)
+            checkNotNull(activity) { "viaWindow needs the activity" }().dispatchGenericMotionEvent(event)
+          }
+          else -> view().dispatchGenericMotionEvent(event)
+        }
+      }
     } finally {
       event.recycle()
     }

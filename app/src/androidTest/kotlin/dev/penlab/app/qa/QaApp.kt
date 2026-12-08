@@ -46,7 +46,7 @@ class QaApp private constructor(val scenario: ActivityScenario<MainActivity>, va
 
   internal val qa get() = activity.qa
   val canvas: InkCanvasView get() = onMain { checkNotNull(qa.openCanvas) { "no notebook is open" } }
-  val pen = Pen { onMain { checkNotNull(qa.openCanvas) { "no notebook is open" } } }
+  val pen = Pen({ onMain { checkNotNull(qa.openCanvas) { "no notebook is open" } } }, { activity })
 
   // ---- Library and notebooks -------------------------------------------------------------
 

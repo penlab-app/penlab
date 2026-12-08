@@ -34,6 +34,8 @@ data class CatalogListing(
   val accentArgb: Int? = null,
   val icon: CatalogImage? = null,
   val screenshots: List<CatalogImage> = emptyList(),
+  /** Short silent example clips, shown before the screenshots (docs/plugins/store-clips.md). */
+  val clips: List<CatalogClip> = emptyList(),
   /** The day the plugin last changed, as YYYY-MM-DD. */
   val updated: String? = null,
 )
@@ -46,6 +48,21 @@ data class WhatsNew(val version: String, val items: List<String>)
 
 /** A picture of the release (icon or screenshot). Its address passed the catalog's URL policy. */
 data class CatalogImage(val url: String, val width: Int, val height: Int, val caption: String = "")
+
+/**
+ * A short, silent example clip of the plugin at work. [url] (an MP4) and [poster] (a still of the finished result)
+ * both passed the catalog's URL policy. The clip is downloaded only to a file named by [sha256] and kept only when
+ * its size is exactly [bytes] and its SHA-256 matches, like an APK; the poster is a store picture.
+ */
+data class CatalogClip(
+  val url: String,
+  val poster: String,
+  val width: Int,
+  val height: Int,
+  val bytes: Long,
+  val sha256: String,
+  val caption: String = "",
+)
 
 /**
  * Reads `store`. Lenient on purpose, and kept apart from the entry's own checks: a listing that is missing, of the
@@ -61,6 +78,13 @@ object CatalogListingReader {
   private const val MAX_ITEM = 400
   private const val MAX_SHOTS = 8
   private const val MAX_IMAGE_SIDE = 8192
+  private const val MAX_CLIPS = 4
+
+  /** The plugins repository publishes clips of at most 1280 x 800 (either way round) and 1.5 MB. */
+  private const val MAX_CLIP_LONG_SIDE = 1280
+  private const val MAX_CLIP_SHORT_SIDE = 800
+  const val MAX_CLIP_BYTES = 1_572_864L
+  private val SHA256 = Regex("^[0-9a-f]{64}$")
   private val DAY = Regex("""^\d{4}-\d{2}-\d{2}$""")
   private val ACCENT = Regex("""^#[0-9a-fA-F]{6}$""")
 
@@ -85,6 +109,7 @@ object CatalogListingReader {
       accentArgb = text(o.opt("accent"), 7)?.takeIf(ACCENT::matches)?.let { (0xFF000000 or it.drop(1).toLong(16)).toInt() },
       icon = (o.opt("icon") as? JSONObject)?.let { image(it, policy) }?.takeIf { it.width == it.height },
       screenshots = objects(o.opt("screenshots"), MAX_SHOTS).mapNotNull { image(it, policy) },
+      clips = objects(o.opt("clips"), MAX_CLIPS).mapNotNull { clip(it, policy) },
       updated = text(o.opt("updated"), 10)?.takeIf(DAY::matches),
     )
 
@@ -104,6 +129,18 @@ object CatalogListingReader {
     val w = (o.opt("width") as? Number)?.toInt()?.takeIf { it in 1..MAX_IMAGE_SIDE } ?: return null
     val h = (o.opt("height") as? Number)?.toInt()?.takeIf { it in 1..MAX_IMAGE_SIDE } ?: return null
     return CatalogImage(url, w, h, text(o.opt("caption"), MAX_ITEM).orEmpty())
+  }
+
+  /** A clip entry, or null when any part of it is missing or out of range (the other clips are kept). */
+  private fun clip(o: JSONObject, policy: UrlPolicy): CatalogClip? {
+    val url = text(o.opt("url"), 600)?.takeIf(policy::allowsListed) ?: return null
+    val poster = text(o.opt("poster"), 600)?.takeIf(policy::allowsListed) ?: return null
+    val w = (o.opt("width") as? Number)?.toInt() ?: return null
+    val h = (o.opt("height") as? Number)?.toInt() ?: return null
+    if (minOf(w, h) < 1 || maxOf(w, h) > MAX_CLIP_LONG_SIDE || minOf(w, h) > MAX_CLIP_SHORT_SIDE) return null
+    val bytes = (o.opt("bytes") as? Number)?.toLong()?.takeIf { it in 1..MAX_CLIP_BYTES } ?: return null
+    val sha = (o.opt("sha256") as? String)?.trim()?.lowercase()?.takeIf(SHA256::matches) ?: return null
+    return CatalogClip(url, poster, w, h, bytes, sha, text(o.opt("caption"), MAX_ITEM).orEmpty())
   }
 
   /** A trimmed string with runs of white space made one space, at most [max] characters; null when blank or not a string. */

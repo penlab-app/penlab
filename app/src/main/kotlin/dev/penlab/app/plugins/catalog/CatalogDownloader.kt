@@ -88,6 +88,65 @@ class CatalogDownloader(private val policy: UrlPolicy) {
   }
 
   /**
+   * A listing's example clip as a file in [dir], or null on any failure (the page then keeps the poster). Checked like
+   * an APK, not like a picture: the file is named by the listed SHA-256 (never by a name from the index), at most
+   * [CatalogClip.bytes] are read, and it is kept only when its size and SHA-256 match exactly. A file already there
+   * from an earlier visit is hashed again before use. MediaPlayer only ever gets this local file, never an address.
+   */
+  fun downloadClip(clip: CatalogClip, dir: File): File? {
+    val dest = File(dir, "${clip.sha256}.mp4")
+    if (dest.isFile && dest.length() == clip.bytes && runCatching { sha256Of(dest) }.getOrNull() == clip.sha256) return dest
+    dest.delete()
+    if (!policy.allowsListed(clip.url) || clip.bytes > CatalogListingReader.MAX_CLIP_BYTES) return null
+    dir.mkdirs()
+    val part = File(dir, "${clip.sha256}.part")
+    try {
+      val c = open(clip.url)
+      try {
+        if (c.responseCode !in 200..299) return null
+        val digest = CatalogChecks.newSha256()
+        var done = 0L
+        c.inputStream.use { input ->
+          part.outputStream().use { out ->
+            val buf = ByteArray(64 * 1024)
+            while (true) {
+              if (cancelled.get()) return null
+              val n = input.read(buf)
+              if (n < 0) break
+              done += n
+              if (done > clip.bytes) return null // more than listed is already wrong
+              digest.update(buf, 0, n)
+              out.write(buf, 0, n)
+            }
+          }
+        }
+        if (done != clip.bytes || CatalogChecks.hexOf(digest.digest()) != clip.sha256) return null
+        return if (part.renameTo(dest)) dest else null
+      } finally {
+        c.disconnect()
+      }
+    } catch (e: IOException) {
+      return null
+    } finally {
+      live = null
+      part.delete()
+    }
+  }
+
+  private fun sha256Of(file: File): String {
+    val digest = CatalogChecks.newSha256()
+    file.inputStream().use { input ->
+      val buf = ByteArray(64 * 1024)
+      while (true) {
+        val n = input.read(buf)
+        if (n < 0) break
+        digest.update(buf, 0, n)
+      }
+    }
+    return CatalogChecks.hexOf(digest.digest())
+  }
+
+  /**
    * Downloads [plugin]'s APK into [dir] (named by its SHA-256, never by a name from the index), hashing
    * as it goes, and keeps it only if size and SHA-256 match the catalog. [onProgress] gets 0..1.
    */

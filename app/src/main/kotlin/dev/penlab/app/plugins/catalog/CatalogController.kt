@@ -155,6 +155,34 @@ class CatalogController(
     }
   }
 
+  /**
+   * A listing's example clip as a checked local file (see [CatalogDownloader.downloadClip]), delivered on the main
+   * thread; null when it could not be fetched or did not match. Kept in the app's cache (Android may clear it), and
+   * only the newest few are kept there. The store asks only once the clip's poster is on screen and motion is on.
+   */
+  fun loadClip(clip: CatalogClip, onLoaded: (File?) -> Unit) {
+    // One download per clip at a time: a second ask (the page reopened) waits for the first rather than writing the
+    // same temporary file. Main thread only.
+    clipWaiters[clip.sha256]?.let { it += onLoaded; return }
+    clipWaiters[clip.sha256] = mutableListOf(onLoaded)
+    val chosen = policy
+    pictureWorker.execute {
+      val dir = File(app.cacheDir, CLIP_DIR)
+      val file = runCatching { CatalogDownloader(chosen).downloadClip(clip, dir) }.getOrNull()
+      runCatching { trimClips(dir, keep = file) }
+      main.post { clipWaiters.remove(clip.sha256)?.forEach { it(file) } }
+    }
+  }
+
+  private val clipWaiters = HashMap<String, MutableList<(File?) -> Unit>>()
+
+  /** Keeps the [MAX_CACHED_CLIPS] most recently used clips (and [keep]); about 6 MB at most. */
+  private fun trimClips(dir: File, keep: File?) {
+    keep?.setLastModified(System.currentTimeMillis())
+    dir.listFiles { f -> f.name.endsWith(".mp4") }.orEmpty().sortedByDescending { it.lastModified() }.drop(MAX_CACHED_CLIPS)
+      .forEach { if (it != keep) it.delete() }
+  }
+
   /** Decodes [bytes] with a power-of-two sample size so the longer side ends up near [maxSidePx]. */
   private fun decode(bytes: ByteArray, maxSidePx: Int): Bitmap? {
     val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
@@ -499,6 +527,12 @@ class CatalogController(
   private companion object {
     /** About a dozen screenshots at page size. */
     const val PICTURE_CACHE_BYTES = 24 * 1024 * 1024
+
+    /** Folder in the app's cache for store clips. */
+    const val CLIP_DIR = "catalog-clips"
+
+    /** Four clips is one plugin's page at most. */
+    const val MAX_CACHED_CLIPS = 4
 
     /**
      * Pause between two ticks of the checks list. The checks themselves take milliseconds; without a pause the card

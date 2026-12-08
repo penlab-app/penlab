@@ -112,6 +112,27 @@ object PenLabBridge {
    */
   const val CAP_WORK_RESULT = "penlab:work-result"
 
+  /**
+   * [PenLabScreenContract.EXTRA_HOST_FEATURES] value: this PenLab shows a plugin's ongoing state as a chip in its top bar
+   * ([PluginStatus], sent with [PenLabStatusClient]) and reads the manifest's top-level `settings`. Only screens see host
+   * features; a plugin's service or tile does not need to: [PenLabStatusClient] finds out by itself (an older PenLab has no
+   * status service to bind).
+   */
+  const val FEATURE_PLUGIN_STATUS = "plugin-status"
+
+  /**
+   * `run` capability id PenLab calls when the user taps a button on the plugin's status chip: the request's `action` is the
+   * button's [StatusAction.id] ([PluginCall.statusAction]). Answer at once with [PluginResult.None], or [PluginResult.Error] /
+   * [PluginResult.Message] with text to show; then change the state and send the new [PluginStatus] as usual.
+   */
+  const val CAP_STATUS_ACTION = "penlab:status-action"
+
+  /** The version of [IPenLabStatusHost]. */
+  const val STATUS_API_VERSION = 1
+
+  /** PenLab's exported status service (class name; its package is [HOST_PACKAGE]). [PenLabStatusClient] binds it. */
+  const val HOST_STATUS_SERVICE = "dev.penlab.app.plugins.host.PluginStatusService"
+
   /** Request file of an importer: the file the user picked. */
   const val FILE_SOURCE = "source"
 

@@ -30,6 +30,15 @@ data class ScreenChrome(
    */
   val mediaPill: Boolean get() = !present
 
+  /**
+   * Plugin status chips (a screen recording, say): in normal and full screen, so the state is seen at a glance and stopped
+   * with one tap. In Present mode only while the tools are shown with the pencil button: today's screen recorder captures
+   * the whole screen and the projector mirrors it, so a chip on a clean page would be in the class's view and in the video.
+   * Asking for the tools is the moment the teacher wants controls anyway; the plugin's notification works throughout.
+   * (Once a recorder records the page itself rather than the screen, the chip could stay in Present too.)
+   */
+  val pluginStatus: Boolean get() = !present || toolsPeeking
+
   /** The tool dock (rail, bar, wheel) and, with it, every panel that opens from it. */
   val toolbar: Boolean get() = !present || toolsPeeking
 

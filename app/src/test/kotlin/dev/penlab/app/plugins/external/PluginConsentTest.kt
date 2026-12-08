@@ -96,6 +96,21 @@ class PluginConsentTest {
   }
 }
 
+/** The Settings button on a plugin's row: only for a plugin that declares a settings screen and is on. */
+class PluginSettingsButtonTest {
+  private fun row(hasSettings: Boolean, enabled: Boolean = true, switchedOff: Boolean = false, problem: String? = null) =
+    PluginRow("x.pkg", "X", emptyList(), emptyList(), trusted = true, enabled = enabled, switchedOff = switchedOff, problem = problem, hasSettings = hasSettings)
+
+  @Test
+  fun theButtonShowsOnlyWhenThereIsAScreenToOpen() {
+    assertTrue(row(hasSettings = true).canOpenSettings)
+    assertFalse(row(hasSettings = false).canOpenSettings)
+    assertFalse(row(hasSettings = true, enabled = false).canOpenSettings) // an off plugin's screens are not hosted
+    assertFalse(row(hasSettings = true, switchedOff = true).canOpenSettings)
+    assertFalse(row(hasSettings = true, problem = "needs bridge API 3").canOpenSettings)
+  }
+}
+
 /** The honest state of a plugin row after a crash, and "Try again". */
 class PluginCrashStateTest {
   private class P(override val id: String) : dev.penlab.plugin.Plugin {

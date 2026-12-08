@@ -33,6 +33,7 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.Spacer
@@ -194,6 +195,10 @@ import dev.penlab.app.plugins.host.MediaPluginRef
 import dev.penlab.app.plugins.host.MediaSession
 import dev.penlab.app.plugins.host.MediaSessions
 import dev.penlab.app.plugins.host.MediaStartRoute
+import dev.penlab.app.plugins.host.HostedPlugin
+import dev.penlab.app.plugins.host.PluginStatusHost
+import dev.penlab.app.plugins.external.ExternalPlugin
+import dev.penlab.app.ui.StatusChip
 import dev.penlab.app.plugins.external.ExternalScreen
 import dev.penlab.app.plugins.external.PluginConsent
 import dev.penlab.app.plugins.external.PrefsConsentStore
@@ -340,6 +345,12 @@ class MainActivity : ComponentActivity() {
 
   /** The live recording, for the pill (a new object on every pause, resume, start and stop; Compose state). */
   private var mediaSession by mutableStateOf<MediaSession?>(null)
+
+  // ---- Plugin statuses (the top-bar chips, docs/plugins/bridge.md "Showing an ongoing state") --------------------------
+  // The statuses live in PluginStatusHost (process-wide: plugins report on binder threads, even before this screen exists).
+  /** Bumped whenever a plugin's status changes, so the chips are read again. */
+  private var statusRevision by mutableIntStateOf(0)
+  private val onStatusChanged: () -> Unit = { main.post { statusRevision++ } }
 
   /** The last playback report whose glow is on the page, and whether it was playing (to follow the ink again on Play). */
   private var shownPlayback: MediaSessions.Playback? = null
@@ -667,6 +678,7 @@ class MainActivity : ComponentActivity() {
     MediaHost.install(mediaHosted)
     MediaHost.sessions.listener = { main.post(::onMediaChanged) }
     mediaSession = MediaHost.sessions.session
+    PluginStatusHost.listener = onStatusChanged
     Accent.load(this)
     // Draw behind the status and navigation bars with icon contrast matching the active UI theme.
     val initialBars =
@@ -941,6 +953,7 @@ class MainActivity : ComponentActivity() {
             onPluginEnabled = externalPlugins::setEnabled,
             onPluginConsent = externalPlugins::accept,
             onPluginRetry = externalPlugins::retry,
+            onPluginSettings = { pkg -> plugins.plugins.filterIsInstance<ExternalPlugin>().firstOrNull { it.packageName == pkg }?.let { openPluginSettings(it.id) } },
             onInstallPlugin = { launchForOwnResult { pluginApkPicker.launch(arrayOf("application/vnd.android.package-archive", "application/octet-stream")) } },
             // A plugin is its own app: Android asks to confirm; the list rescans in onResume.
             onUninstallPlugin = { pkg -> runCatching { startActivity(android.content.Intent(android.content.Intent.ACTION_DELETE, android.net.Uri.parse("package:$pkg"))) } },
@@ -1213,6 +1226,11 @@ class MainActivity : ComponentActivity() {
               onStopBackgroundWork = ::stopBackgroundWork,
               onMediaStart = ::startMedia,
               onMediaControl = ::controlMedia,
+              // Reading both counters makes the chips redraw on a status change and when plugins are switched on or off.
+              pluginStatuses = statusRevision.let { externalPlugins.version.let { statusChips() } },
+              onStatusAction = ::statusAction,
+              onStatusOpen = ::openStatusScreen,
+              onStatusSettings = ::openPluginSettings,
               exportMessage = exportMessage,
               onExportMessageShown = { exportMessage = null },
               updateNotice = updateNotice,
@@ -1253,6 +1271,8 @@ class MainActivity : ComponentActivity() {
     // Nobody is left to stamp ink or show the pill: PenLab's side of a recording ends here. (The plugin's recorder goes on, unmarked.)
     MediaHost.sessions.listener = {}
     MediaHost.uninstall(mediaHosted)
+    // A new activity (rotation) may already have installed its own listener.
+    if (PluginStatusHost.listener === onStatusChanged) PluginStatusHost.listener = null
     MediaHost.sessions.endLocally()
     MediaHost.sessions.clearPlayback()
     main.removeCallbacks(mediaPlaybackStale)
@@ -1382,6 +1402,90 @@ class MainActivity : ComponentActivity() {
     MediaHost.sessions.noteSeek(recordingIndex) // the plugin reports this index back while it plays, whatever it makes of the ref
     mediaCall(entry) { it.seek(ref, MediaSessions.seekPosition(positionMs), recordingIndex) }
     return true
+  }
+
+  /** The plugin apps that are on: the only ones whose status chips are shown. */
+  private fun hostedExternalPlugins(): List<ExternalPlugin> = plugins.plugins.filterIsInstance<ExternalPlugin>()
+
+  /** The chips to draw now: statuses of plugins that are on, with what their time and gear can open. */
+  private fun statusChips(): List<StatusChip> {
+    val external = hostedExternalPlugins()
+    return PluginStatusHost.visible(external.map { HostedPlugin(it.id, it.packageName) }).mapNotNull { shown ->
+      val plugin = external.firstOrNull { it.id == shown.pluginId } ?: return@mapNotNull null
+      StatusChip(
+        pluginId = plugin.id,
+        pluginName = plugin.name,
+        status = shown.status,
+        canOpen = shown.status.open?.let { plugins.screen(plugin.id, it) } != null,
+        hasSettings = plugin.settingsScreen?.let { plugins.screen(plugin.id, it) } != null,
+      )
+    }
+  }
+
+  /**
+   * A button on a status chip: the plugin's service gets `penlab:status-action` and changes its state (it then sends a new status).
+   * Not through the registry's crash isolation on purpose: a slow answer must not switch a recorder off in the middle of a recording,
+   * and its notification still controls it. A plugin that died loses its chip by itself (PluginStatusHost watches its process).
+   */
+  private fun statusAction(pluginId: String, action: String) {
+    val plugin = hostedExternalPlugins().firstOrNull { it.id == pluginId } ?: return
+    lifecycleScope.launch {
+      val message =
+        try {
+          plugin.statusAction(action)
+        } catch (e: kotlinx.coroutines.CancellationException) {
+          throw e
+        } catch (e: Exception) {
+          // Unreachable, too slow, or a malformed answer: say so, and leave the plugin on (see above).
+          Log.w("Plugins", "Status action $action of $pluginId failed", e)
+          "“${plugin.name}” did not answer."
+        }
+      message?.let { exportMessage = it }
+    }
+  }
+
+  /** The chip's time: opens the screen the status names (`open`), with the open notebook like any of the plugin's screens. */
+  private fun openStatusScreen(pluginId: String) {
+    val screenId = PluginStatusHost.visible(hostedExternalPlugins().map { HostedPlugin(it.id, it.packageName) }).firstOrNull { it.pluginId == pluginId }?.status?.open ?: return
+    plugins.screen(pluginId, screenId)?.let(::runPluginAction)
+  }
+
+  /**
+   * Opens a plugin's settings screen (manifest `settings`): from its row in Settings › Plugins and the gear on its status chip. Always
+   * without a notebook (settings are the plugin's, not a page's; Settings is also reached from the library) and without any of the
+   * screen's inputs, so opening settings never hands over notebook names or pages. Its answer, if any, places nothing.
+   */
+  private fun openPluginSettings(pluginId: String) {
+    val plugin = hostedExternalPlugins().firstOrNull { it.id == pluginId } ?: return
+    val entry = plugin.settingsScreen?.let { plugins.screen(pluginId, it) } ?: return
+    val screen = entry.capability as? ExternalScreen ?: return
+    if (pluginBusy || pendingScreen != null) return
+    pluginBusy = true
+    val theme = dev.penlab.sdk.ScreenTheme(Accent.isDark, Accent.theme.accent.toArgb(), Accent.isDarkPage)
+    io.execute {
+      val staged =
+        try {
+          ScreenLaunch.stage(applicationContext, screen, PageRef("", -1, 0f, 0f), Accent.isDarkPage, dev.penlab.plugin.Selection.empty(), externalPlugins.ioRoot, theme, dev.penlab.app.plugins.external.ScreenData(title = "", folder = ""))
+        } catch (e: Exception) {
+          Log.e("Plugins", "Could not prepare ${screen.label}", e)
+          main.post {
+            pluginBusy = false
+            exportMessage = "“${screen.label}” could not be opened."
+          }
+          return@execute
+        }
+      main.post {
+        pluginBusy = false
+        pendingScreen = PendingScreen(entry, screen, null, true, staged, RectF())
+        try {
+          screenResult.launch(allowTouchesOutside(staged.intent))
+        } catch (e: Exception) {
+          pendingScreen = null
+          staged.session.delete()
+          plugins.disable(entry.plugin, e)
+        }
+      }
+    }
   }
 
   override fun onStart() {
@@ -3574,6 +3678,11 @@ private fun NoteScreen(
   onMediaStart: (PluginRegistry.Entry<ExternalMedia>) -> Unit,
   /** `start`-less controls: [dev.penlab.sdk.PenLabBridge.MEDIA_PAUSE], MEDIA_RESUME or MEDIA_STOP. */
   onMediaControl: (String) -> Unit,
+  /** Plugin status chips (a screen recording, say), oldest first; and what a tap on a button (plugin id, action id), the time and the gear does. */
+  pluginStatuses: List<StatusChip>,
+  onStatusAction: (String, String) -> Unit,
+  onStatusOpen: (String) -> Unit,
+  onStatusSettings: (String) -> Unit,
   exportMessage: String?,
   onExportMessageShown: () -> Unit,
   /** "PenLab x is available" from the daily update check, with an Install action (see [UpdateNoticeEffect]). */
@@ -4003,6 +4112,9 @@ private fun NoteScreen(
   var optionsPopoverWidthPx by remember { mutableIntStateOf(0) }
   val topBarMediaEntries = mediaEntries().filter { it.capability.placement == MediaPlacement.TOP_BAR }
   val showMediaPill = chrome.mediaPill && (mediaSession != null || (chrome.topBar && topBarMediaEntries.isNotEmpty()))
+  val statusChips = if (chrome.pluginStatus) pluginStatuses else emptyList()
+  // The recording pill and the plugin status chips share one slot beside the file island (measured together as mediaPillWidthPx).
+  val showTopLeftRow = showMediaPill || statusChips.isNotEmpty()
 
   Box(
     Modifier.fillMaxSize().pointerInput(dock) {
@@ -4042,7 +4154,7 @@ private fun NoteScreen(
         val leftOccupiedDp =
           topRowLeftOccupiedDp(
             filePillWidthDp = leftIslandWidthPx.toDp().value,
-            mediaPillVisibleOnTopBar = showMediaPill && chrome.topBar,
+            mediaPillVisibleOnTopBar = showTopLeftRow && chrome.topBar,
             mediaPillWidthDp = mediaPillWidthPx.toDp().value,
             gapDp = PenLabSpacing.sm.value,
           ).dp
@@ -4824,8 +4936,9 @@ private fun NoteScreen(
       for (i in 0..3) topBarBounds[i] = null // [4], the recording pill, stays: it is shown in full screen too
     }
 
-    // ---- Recording pill (lecture recording plugin): inline beside left island on top row; stays in full screen, hidden in Present ----
-    if (showMediaPill) {
+    // ---- Recording pill (lecture recording plugin) and plugin status chips: inline beside the left island on the top row; they stay in
+    // full screen; in Present the pill hides and the chips show only with the peeking tools (ScreenChrome.pluginStatus) ----
+    if (showTopLeftRow) {
       DisposableEffect(Unit) {
         onDispose {
           topBarBounds[4] = null
@@ -4850,19 +4963,33 @@ private fun NoteScreen(
           .onSizeChanged { mediaPillWidthPx = it.width }
           .onGloballyPositioned { topBarBounds[4] = it.boundsInRoot() },
       ) {
-        val live = mediaSession
-        if (live != null) {
-          RecordingPill(
-            paused = live.paused,
-            elapsedMs = { dev.penlab.app.plugins.host.MediaHost.sessions.elapsedMs() },
-            level = { dev.penlab.app.plugins.host.MediaHost.sessions.level },
-            onPauseOrResume = { onMediaControl(if (live.paused) dev.penlab.sdk.PenLabBridge.MEDIA_RESUME else dev.penlab.sdk.PenLabBridge.MEDIA_PAUSE) },
-            onStop = { onMediaControl(dev.penlab.sdk.PenLabBridge.MEDIA_STOP) },
-            isPalm = isPalm,
-          )
-        } else {
-          topBarMediaEntries.firstOrNull()?.let { entry ->
-            RecordLectureButton(label = entry.capability.label, onClick = { onMediaStart(entry) }, isPalm = isPalm)
+        Row(horizontalArrangement = Arrangement.spacedBy(PenLabSpacing.sm), verticalAlignment = Alignment.CenterVertically) {
+          val live = mediaSession
+          if (showMediaPill && live != null) {
+            RecordingPill(
+              paused = live.paused,
+              elapsedMs = { dev.penlab.app.plugins.host.MediaHost.sessions.elapsedMs() },
+              level = { dev.penlab.app.plugins.host.MediaHost.sessions.level },
+              onPauseOrResume = { onMediaControl(if (live.paused) dev.penlab.sdk.PenLabBridge.MEDIA_RESUME else dev.penlab.sdk.PenLabBridge.MEDIA_PAUSE) },
+              onStop = { onMediaControl(dev.penlab.sdk.PenLabBridge.MEDIA_STOP) },
+              isPalm = isPalm,
+            )
+          } else if (showMediaPill) {
+            topBarMediaEntries.firstOrNull()?.let { entry ->
+              RecordLectureButton(label = entry.capability.label, onClick = { onMediaStart(entry) }, isPalm = isPalm)
+            }
+          }
+          for (chip in statusChips) {
+            key(chip.pluginId) {
+              dev.penlab.app.ui.PluginStatusChip(
+                pluginName = chip.pluginName,
+                status = chip.status,
+                onOpen = if (chip.canOpen) ({ closeOverlays(topBarToo = true); onStatusOpen(chip.pluginId) }) else null,
+                onAction = { action -> onStatusAction(chip.pluginId, action) },
+                onSettings = if (chip.hasSettings) ({ closeOverlays(topBarToo = true); onStatusSettings(chip.pluginId) }) else null,
+                isPalm = isPalm,
+              )
+            }
           }
         }
       }

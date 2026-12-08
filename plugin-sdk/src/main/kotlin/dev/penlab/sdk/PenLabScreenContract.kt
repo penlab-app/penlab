@@ -35,7 +35,7 @@ class ScreenRequest(
   /** The selected items as `selection.items` JSON ([PenLabBridge.INPUT_ITEMS]) and their request files (name to Uri). */
   val selectionItemsJson: String? = null,
   val selectionItemFiles: Map<String, Uri> = emptyMap(),
-  /** What this PenLab can do for screens ([PenLabBridge.FEATURE_SCREEN_INPUTS], [PenLabBridge.FEATURE_RENAME], [PenLabBridge.FEATURE_OPEN_TARGET], [PenLabBridge.FEATURE_FOLDER_MENU]); empty from an older PenLab. */
+  /** What this PenLab can do for screens ([PenLabBridge.FEATURE_SCREEN_INPUTS], [PenLabBridge.FEATURE_RENAME], [PenLabBridge.FEATURE_OPEN_TARGET], [PenLabBridge.FEATURE_FOLDER_MENU], [PenLabBridge.FEATURE_PLUGIN_STATUS]); empty from an older PenLab. */
   val hostFeatures: Set<String> = emptySet(),
   /**
    * The root folder scope for this launch: the locked folder root containing [notebookFolder] when
@@ -129,7 +129,7 @@ object PenLabScreenContract {
   /** Bundle: request file name (`item-0`, ...) to Uri, for the pictures listed in [EXTRA_SELECTION_ITEMS]. */
   const val EXTRA_SELECTION_ITEM_FILES = "dev.penlab.extra.SELECTION_ITEM_FILES"
 
-  /** String[]: what this PenLab can do for screens ([PenLabBridge.FEATURE_SCREEN_INPUTS], [PenLabBridge.FEATURE_RENAME], [PenLabBridge.FEATURE_OPEN_TARGET], [PenLabBridge.FEATURE_FOLDER_MENU]). Absent in an older PenLab. */
+  /** String[]: what this PenLab can do for screens ([PenLabBridge.FEATURE_SCREEN_INPUTS], [PenLabBridge.FEATURE_RENAME], [PenLabBridge.FEATURE_OPEN_TARGET], [PenLabBridge.FEATURE_FOLDER_MENU], [PenLabBridge.FEATURE_PLUGIN_STATUS]). Absent in an older PenLab. */
   const val EXTRA_HOST_FEATURES = "dev.penlab.extra.HOST_FEATURES"
 
   /** String: the locked root folder containing [EXTRA_NOTEBOOK_FOLDER] when there is one, else [EXTRA_NOTEBOOK_FOLDER]. */

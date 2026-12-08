@@ -50,6 +50,8 @@ class PluginRow(
   val problem: String?,
   /** True if any declared screen asks for `folderNotebooks` (reads notebook names in the folder it opens from). */
   val readsFolderNotebooks: Boolean = false,
+  /** The plugin declares a settings screen (manifest `settings`): the row shows a Settings button while the plugin is on. */
+  val hasSettings: Boolean = false,
 ) {
   /** What the switch shows: on only if the user wants it AND it is not crashed right now. */
   val switchOn: Boolean get() = enabled && !switchedOff
@@ -59,6 +61,9 @@ class PluginRow(
 
   /** Show "Try again": the user wants it on and it crashed this session. */
   val canRetry: Boolean get() = enabled && switchedOff
+
+  /** Show the Settings button: it declares a settings screen and is on (an off plugin's screens are not hosted). */
+  val canOpenSettings: Boolean get() = hasSettings && switchOn && problem == null
 }
 
 /** Finds plugin apps: every exported service with the `dev.penlab.PLUGIN` action (PenLab's manifest asks for visibility of those with `<queries>`). */
@@ -244,6 +249,7 @@ object PluginRows {
       switchedOff = switchedOff && enabled,
       problem = plugin.problem ?: extraProblem,
       readsFolderNotebooks = readsFolderNames,
+      hasSettings = m?.settingsScreen != null,
     )
   }
 

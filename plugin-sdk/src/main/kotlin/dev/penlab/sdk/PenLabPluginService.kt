@@ -58,6 +58,9 @@ class PluginCall internal constructor(val capabilityId: String, val request: Plu
   /** For [PenLabBridge.CAP_WORK_RESULT]: the task id the screen's "working" result named, else null. */
   val workTask: String? get() = request.task?.takeIf { capabilityId == PenLabBridge.CAP_WORK_RESULT }
 
+  /** For [PenLabBridge.CAP_STATUS_ACTION]: the [StatusAction.id] of the status chip's button the user tapped, else null. */
+  val statusAction: String? get() = request.action?.takeIf { capabilityId == PenLabBridge.CAP_STATUS_ACTION }
+
   /** For `media:command`: the notebook open in PenLab (`request.page.notebookId`), so a recording can be filed under it; null if none was sent. */
   val mediaNotebookId: String? get() = request.page?.notebookId?.takeIf { capabilityId == PenLabBridge.CAP_MEDIA_COMMAND }
 

@@ -140,6 +140,15 @@
             android:exported="true" />
 
         <!--
+          Plugin statuses (docs/plugins/bridge.md, "Showing an ongoing state"): any plugin app binds this to show a chip in the
+          top bar while something it does is going on (a recording). Exported, so it checks every caller itself: only plugin
+          apps, and a chip is shown only for a plugin that is switched on.
+        -->
+        <service
+            android:name=".plugins.host.PluginStatusService"
+            android:exported="true" />
+
+        <!--
           Get plugins (plugins/catalog): Android reports each install session's progress here (through a
           PendingIntent PenLab made, so it need not be exported).
         -->

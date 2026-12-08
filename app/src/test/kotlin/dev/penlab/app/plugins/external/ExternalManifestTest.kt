@@ -184,4 +184,20 @@ class ExternalManifestTest {
     assertNull(m.capabilities[5].icon)
     assertEquals(6, m.capabilities.size) // invalid icons are dropped without dropping the capability
   }
+
+  @Test
+  fun settingsNamesOneOfThePluginsScreens() {
+    fun settings(value: String) =
+      ok(
+        """{"id":"a.b","name":"P","apiVersion":2,"settings":$value,"capabilities":[
+          {"kind":"screen","id":"prefs","label":"Settings","activity":".Prefs","placement":"moreMenu"},
+          {"kind":"pageAction","id":"count","label":"Count"}]}"""
+      ).settingsScreen
+    assertEquals("prefs", settings("\"prefs\""))
+    // Not a screen of this plugin, or not there at all: dropped, and the plugin still loads.
+    assertNull(settings("\"count\""))
+    assertNull(settings("\"missing\""))
+    assertNull(settings("42"))
+    assertNull(ok("""{"id":"a.b","name":"P","apiVersion":2,"capabilities":[]}""").settingsScreen)
+  }
 }

@@ -97,6 +97,11 @@ class ExternalManifest(
   val capabilities: List<CapabilityDecl>,
   /** What the plugin says it needs (e.g. "network", "microphone"); PenLab only lists it. */
   val permissions: List<String>,
+  /**
+   * The `id` of the plugin's own settings screen (the manifest's top-level `settings`), or null. PenLab opens it from the
+   * plugin's row in Settings › Plugins and from the gear on its status chip. Only set when it names one of [capabilities]' screens.
+   */
+  val settingsScreen: String? = null,
 )
 
 /** The outcome of reading a manifest: usable, or the reason it is not. */
@@ -147,7 +152,9 @@ object ManifestParser {
       val decl = capability(c) ?: continue
       if (seen.add(decl.kind + "/" + decl.id)) capabilities += decl
     }
-    return ManifestParse.Ok(ExternalManifest(id, name, version, capabilities, strings(o.optJSONArray("permissions"))))
+    // `settings` names one of this plugin's screens; anything else (a typo, a page action) is dropped and the plugin stays.
+    val settings = o.optString("settings").trim().takeIf { s -> capabilities.any { it is CapabilityDecl.ScreenDecl && it.id == s } }
+    return ManifestParse.Ok(ExternalManifest(id, name, version, capabilities, strings(o.optJSONArray("permissions")), settings))
   }
 
   private fun capability(c: JSONObject): CapabilityDecl? {

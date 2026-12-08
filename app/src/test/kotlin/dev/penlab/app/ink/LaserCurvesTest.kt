@@ -40,9 +40,11 @@ class LaserCurvesTest {
       assertEquals(r.pieces[i - 1].y1, r.pieces[i].y0, 0f)
     }
     // Inner joins are at the midpoints between samples, bent towards the sample itself.
-    assertEquals(15f, r.pieces[1].x1, 0f)
-    assertEquals(10f, r.pieces[1].cx, 0f)
-    assertEquals(10f, r.pieces[1].cy, 0f)
+    // The first piece: from sample 0 to the midpoint of samples 1 and 2, bent towards sample 1 at (10, 10).
+    assertEquals(15f, r.pieces[0].x1, 0f)
+    assertEquals(5f, r.pieces[0].y1, 0f)
+    assertEquals(10f, r.pieces[0].cx, 0f)
+    assertEquals(10f, r.pieces[0].cy, 0f)
   }
 
   @Test

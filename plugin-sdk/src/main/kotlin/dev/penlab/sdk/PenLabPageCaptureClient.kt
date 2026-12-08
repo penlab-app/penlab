@@ -43,6 +43,11 @@ class PenLabPageCaptureClient(private val context: Context, private val pluginId
   /** Sent with every call: PenLab watches it and lets go of the Surface when this process dies. */
   private val owner = Binder()
   private val lock = Object()
+  /**
+   * Held around every start and stop sent to PenLab (never while waiting for [lock]'s callbacks on the main thread), so a
+   * restart after PenLab came back cannot reach PenLab after a [stop]: whichever goes second sees what the first did.
+   */
+  private val sendLock = Object()
   private var host: IPenLabPageCapture? = null
   private var connection: ServiceConnection? = null
   private var connected = CountDownLatch(1)
@@ -87,20 +92,23 @@ class PenLabPageCaptureClient(private val context: Context, private val pluginId
    * [PenLabBridge.PAGE_CAPTURE_OK] or the reason it refused. Call [connect] first. A blocking binder call (short).
    */
   fun start(surface: Surface, width: Int, height: Int): Int {
-    val h = synchronized(lock) { host } ?: return PenLabBridge.PAGE_CAPTURE_UNAVAILABLE
-    val code = send(h, surface, width, height)
-    synchronized(lock) { active = if (code == PenLabBridge.PAGE_CAPTURE_OK) Triple(surface, width, height) else null }
-    return code
+    synchronized(sendLock) {
+      val h = synchronized(lock) { host } ?: return PenLabBridge.PAGE_CAPTURE_UNAVAILABLE
+      val code = send(h, surface, width, height)
+      synchronized(lock) { active = if (code == PenLabBridge.PAGE_CAPTURE_OK) Triple(surface, width, height) else null }
+      return code
+    }
   }
 
   /** Asks PenLab to stop drawing; returns once it no longer draws into the Surface (or PenLab is gone). */
   fun stop() {
-    val h =
-      synchronized(lock) {
-        active = null
-        host
-      } ?: return
-    runCatching { h.stop(pluginId, owner) }
+    // Cleared first, outside sendLock: a restart waiting to send sees it and does not start again.
+    synchronized(lock) { active = null }
+    synchronized(sendLock) {
+      // Again under sendLock: a start() that was sending meanwhile has set it after the first clear.
+      val h = synchronized(lock) { active = null; host } ?: return
+      runCatching { h.stop(pluginId, owner) }
+    }
   }
 
   /** [stop], then lets go of PenLab. The client can be connected again afterwards. */
@@ -132,20 +140,25 @@ class PenLabPageCaptureClient(private val context: Context, private val pluginId
           Thread({
             val h = IPenLabPageCapture.Stub.asInterface(service)
             val version = runCatching { h.apiVersion() }.getOrDefault(0)
-            val restart =
+            val hasRestart =
               synchronized(lock) {
                 if (connection !== this) return@Thread // released meanwhile
                 host = if (version >= PenLabBridge.PAGE_CAPTURE_API_VERSION) h else null
                 connected.countDown()
-                if (host != null) active else null
+                host != null && active != null
               }
-            // PenLab came back after its process died while capturing: draw into the same Surface again.
-            if (restart != null) {
-              val code = send(h, restart.first, restart.second, restart.third)
-              if (code != PenLabBridge.PAGE_CAPTURE_OK) {
-                synchronized(lock) { active = null }
-                onLost?.invoke(code)
-              }
+            // PenLab came back after its process died while capturing: draw into the same Surface again. What to restart is
+            // read again under sendLock: a stop() since then has cleared it, and its own stop is sent after this, not before.
+            if (hasRestart) {
+              val lost =
+                synchronized(sendLock) {
+                  val restart = synchronized(lock) { active?.takeIf { host === h } } ?: return@Thread
+                  val code = send(h, restart.first, restart.second, restart.third)
+                  if (code == PenLabBridge.PAGE_CAPTURE_OK) return@Thread
+                  synchronized(lock) { if (active === restart) active = null }
+                  code
+                }
+              onLost?.invoke(lost)
             }
           }, "penlab-page-capture").start()
         }

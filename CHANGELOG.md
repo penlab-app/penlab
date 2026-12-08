@@ -24,6 +24,7 @@ Work in progress, not released yet.
 
 ### Fixed
 
+- SDK `PenLabPageCaptureClient`: a capture restarted after PenLab came back could reach PenLab after `stop()` and keep recording; restart and stop are now sent one after the other.
 - `tools/release.sh`: a failed release now always removes its tag (also from GitHub when it was already pushed), checks ANDROID_HOME before tagging, and refuses to release with untracked files in the tree.
 - Page recording by a plugin now stops when the plugin is switched off, or switched off after a crash; a plugin switched off after a crash can no longer start one.
 - Undo after reopening a notebook could apply steps saved for different strokes when only the number of strokes matched. The saved undo history now carries a fingerprint of the strokes and is dropped if it does not match (history saved by older versions is dropped once).

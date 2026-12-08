@@ -8,7 +8,7 @@ import dev.penlab.app.ink.InkCanvasView
 
 /**
  * The window on the projector: one [ProjectorSurfaceView] that draws the open notebook's page from
- * the snapshots InkCanvasView publishes ([InkCanvasView.projectorSink]); this only owns the window.
+ * the snapshots InkCanvasView publishes ([InkCanvasView.addProjectorSink]); this only owns the window.
  *
  * It cannot be unit-tested (it needs a real second display); it was checked on a tablet with an
  * external monitor.
@@ -41,12 +41,13 @@ class ProjectorPresentation(
   /** Shows [canvas]'s page (null: just the empty background). Main thread. */
   fun follow(canvas: InkCanvasView?) {
     if (canvas !== followed) {
-      followed?.projectorSink = null
+      // The follower can only have been added once it exists (below), so there is nothing to remove before that.
+      if (::follower.isInitialized) followed?.removeProjectorSink(follower)
       followed = canvas
     }
     if (!::follower.isInitialized) return
     follower.source = canvas
-    canvas?.projectorSink = follower
+    canvas?.addProjectorSink(follower)
   }
 
   /** Draws the page again at the next frame. */

@@ -3992,7 +3992,7 @@ private fun NoteScreen(
       rulingMm = canvas.rulingMm
       contentVersion++
       onPageEdited()
-      projector.markDirty() // stroke committed, undo/redo, items, pages, layers, paper: all end here
+      canvas.requestProjectorPublish() // stroke committed, undo/redo, items, pages, layers, paper: every sink redraws
     }
     canvas.onPageTouched = {
       jumpBack = null
@@ -4019,11 +4019,11 @@ private fun NoteScreen(
       layerState = canvas.layers
       canClear = canvas.canClearCurrentPage
       onPageEdited() // worth saving
-      projector.markDirty()
+      canvas.requestProjectorPublish()
     }
     canvas.onPicturesUpdated = {
       contentVersion++
-      projector.markDirty() // a PDF page finished drawing
+      canvas.requestProjectorPublish() // a PDF page finished drawing
     }
     canvas.onViewChanged = { zoom, angle ->
       viewZoom = zoom

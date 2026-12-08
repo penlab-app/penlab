@@ -1,48 +1,12 @@
 package dev.penlab.app.ink
 
-/** The rule for when the "pull to add a page" hint exists (kept apart from the view so it is unit-tested). */
-internal object PullToAdd {
-  /**
-   * The hint belongs on screen only while a touch is pulling the page past the end by more than it
-   * already was when the touch began ([slop] more), or while the page springs back. Being past the
-   * end by geometry alone (short notebook, turned tablet, fitted page) is not a pull.
-   */
-  fun isLive(distance: Float, atDown: Float, touching: Boolean, springingBack: Boolean, slop: Float): Boolean =
-    distance > 0f && (springingBack || (touching && distance > atDown + slop))
-
-  /** A live pull with a finger down has gone past [threshold] (the progress bar is full). */
-  fun isPastThreshold(live: Boolean, touching: Boolean, distance: Float, threshold: Float): Boolean =
-    live && touching && distance > threshold
-
-  /** How long (ms) the finger must stay past the threshold before letting go adds a page. */
-  const val HOLD_MS = 350L
-
-  /** "Not past the threshold" marker for the timestamp kept by [heldSince]. */
-  const val NOT_PAST = -1L
-
-  /**
-   * When the pull first went past the threshold (and stayed there): [now] on the frame it crosses,
-   * the earlier time while it stays past, [NOT_PAST] as soon as it drops back or the touch ends.
-   */
-  fun heldSince(previous: Long, past: Boolean, now: Long): Long =
-    if (!past) NOT_PAST else if (previous == NOT_PAST) now else previous
-
-  /**
-   * Letting go adds a page only when the pull has been past the threshold for [HOLD_MS]. A quick
-   * swipe or fling crosses the threshold and lets go within a few frames, so it never adds one.
-   */
-  fun isReady(since: Long, now: Long, holdMs: Long = HOLD_MS): Boolean =
-    since != NOT_PAST && now - since >= holdMs
-
-  /** Milliseconds still to wait before [isReady] turns true (0 when not past the threshold or already ready). */
-  fun remainingMs(since: Long, now: Long, holdMs: Long = HOLD_MS): Long =
-    if (since == NOT_PAST) 0L else (holdMs - (now - since)).coerceAtLeast(0L)
-}
-
 /**
  * The notebook view's resting rules (pure, so they are unit-tested; [InkCanvasView] applies them):
  * the normal pan clamp, and where the view lands after the screen's size changed (a rotation, a
  * split-screen resize). The resize reuses the pan clamp, so there is exactly one rule for the sides.
+ *
+ * The notebook's end, for all of these, is the end of the blank page waiting after the last page
+ * ([GhostPage.end]): the view scrolls far enough to write on it, and no further.
  */
 internal object ViewSettle {
   /** A view turned by no more than this is a slip of the fingers, not a choice: treated as level. */
@@ -129,7 +93,11 @@ internal object ViewSettle {
    * Computes the screen-space translation delta needed to keep a notebook's pages in view for
    * any orientation (level, 90°/-90°, 180°, or arbitrary rotation).
    *
-   * - Vertical clamping keeps the notebook's topmost screen corner at or below [topLimit].
+   * - Vertical clamping keeps the notebook's topmost screen corner at or below [topLimit]. In an
+ *   upright view (turned less than 45°) the end's lowest corner, with [endPadding] under it, also
+ *   stays at or below [bottomLimit] when the notebook is taller than the space between: a scroll
+ *   stops with the end resting at the bottom. A short notebook stays at the top ([shiftDown]). The
+ *   default [bottomLimit], and views turned further, leave the bottom free.
    * - Horizontal clamping uses the active page when near-vertical (`|cos| >= |sin|`) so tilted
    *   multi-page notebooks don't drift sideways due to off-screen pages, and uses the full
    *   notebook strip when turned sideways (`|sin| > |cos|`) so users can pan across all pages.
@@ -144,6 +112,8 @@ internal object ViewSettle {
     leftInset: Float,
     rightInset: Float,
     topLimit: Float,
+    bottomLimit: Float = Float.NEGATIVE_INFINITY,
+    endPadding: Float = 0f,
   ): ClampDelta {
     val sx = matrixValues[0]
     val kx = matrixValues[1]
@@ -161,6 +131,12 @@ internal object ViewSettle {
     checkY(pageWidth, 0f)
     checkY(0f, totalHeight)
     checkY(pageWidth, totalHeight)
+    // The lowest corner of the end, counting the padding under it. Only for an upright view (turned
+    // less than 45°): turned sideways or upside down the end is not at the bottom, and the view
+    // stays as free as it always was there.
+    val endY = totalHeight + endPadding
+    val upright = sy > kotlin.math.abs(ky)
+    val maxY = if (upright) maxOf(sy * endY + ty, ky * pageWidth + sy * endY + ty) else Float.POSITIVE_INFINITY
 
     val sideways = kotlin.math.abs(ky) > kotlin.math.abs(sx)
     val y0 = if (sideways) 0f else activePageTop
@@ -178,8 +154,9 @@ internal object ViewSettle {
     checkX(pageWidth, y1)
 
     val clampedLeft = clampX(minX, maxX - minX, screenWidth, leftInset, rightInset)
-    val clampedTop = clampTop(minY, topLimit)
-    return ClampDelta(dx = clampedLeft - minX, dy = clampedTop - minY)
+    // The top limit wins over the bottom one: a notebook shorter than the screen stays at the top.
+    val dy = if (minY > topLimit) clampTop(minY, topLimit) - minY else shiftDown(bottomLimit - maxY, minY, topLimit)
+    return ClampDelta(dx = clampedLeft - minX, dy = dy)
   }
 
   /** "Fitted" means within this share of the free width. */

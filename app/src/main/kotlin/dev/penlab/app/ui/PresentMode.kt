@@ -7,6 +7,7 @@ package dev.penlab.app.ui
  * Present mode is for projecting the tablet: the projector mirrors the screen, so the students
  * see exactly what the teacher sees. While it is on, only the page and the ink are shown; the
  * pencil corner button toggles the toolbar ([toolsPeeking]); it stays until tapped again or Present exits.
+ * A lasso selection still shows its box and buttons ([selectionUi]), so it can be used without leaving Present.
  */
 data class ScreenChrome(
   /** Full screen: the top bar hides, the tools stay. */
@@ -45,8 +46,12 @@ data class ScreenChrome(
   /** Snackbars, toasts, the "back to page" hint: nothing that pops up over the page. */
   val messages: Boolean get() = !present
 
-  /** The lasso box with its handles, the lasso menu and the paste menu. */
-  val selectionUi: Boolean get() = !present
+  /**
+   * The lasso box with its handles, the lasso menu and the paste menu: always, Present included (the lasso must work
+   * while teaching; a teacher copying something should not have to leave Present). Projector view and page capture
+   * never draw any of it: they show only the page, so the class sees the selected ink move, not the box.
+   */
+  val selectionUi: Boolean get() = true
 
   /** The small faint button in the corner that leaves full screen. */
   val leaveFullScreenButton: Boolean get() = fullScreen && !present

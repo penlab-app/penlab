@@ -52,14 +52,14 @@ Everything starts in `InkCanvasView.onTouchEvent`. It **always returns true**: i
 Order of work for each event (read the function for the exact flow):
 
 1. If `awaitingLoad` is set and the event is a stylus or eraser, ignore it (the page is still loading).
-2. A new `ACTION_DOWN` stops any fling and resets pull-to-add tracking.
+2. A new `ACTION_DOWN` stops any fling.
 3. **Eyedropper**: if `onColorSampled` is set, the next touch up samples a colour and nothing else happens.
 4. `handleInstrumentFingers`: fingers on the ruler / protractor move and turn it.
 5. `handleSelectionFinger`: a single finger on a selection moves or resizes it like the pen would; a second finger hands the gesture back to pan/zoom.
 6. `tapDetector` (`FingerTapDetector`) and `prepareFingerPen` (see "Draw with finger").
 7. `panZoomDetector` (`PanZoomDetector`), told whether the pen is nearby (`penNearby || fingerPenActive`).
 8. The `when (event.actionMasked)` block: the **pen** (`event.isPen(index)`, i.e. `TOOL_TYPE_STYLUS` or `TOOL_TYPE_ERASER`) starts one of: erasing, a lasso gesture, a text-box tap, a fill, a ruler stroke or a normal stroke. Moves and lifts continue the same gesture.
-9. After the block: pull-to-add handling, fling or snap on the last finger lifting.
+9. After the block: fling or snap on the last finger lifting.
 
 ### Stylus versus finger
 
@@ -173,24 +173,31 @@ Safety nets that exist: `FinishedStrokesView.onDraw` logs frames over 12 ms (a 1
 
 `panZoomBy` (in `InkCanvasView`):
 
-- Applies pull resistance if pulled past the last page (see below).
 - `postRotate` unless `rotationLocked`; `postScale` clamped to `[minZoom, maxZoom]` unless `zoomLocked`.
 - Calls `viewMoved()`: re-inverts the matrix, runs `keepPagesInView()`, invalidates the views, reports the view to the UI (`reportView()`), and posts one more draw `PAN_ZOOM_SETTLE_MS` later to refresh caches.
 
 Related functions: `setView(zoom, angleDegrees)` (the presets; keeps the screen's middle fixed), `fitToWidth()` (the Fit button), `fitPage()`, `goHome()` (endless: newest stroke at 100%), `snapToWidthIfClose()` (a pinch ending within `FIT_SNAP_SHARE = 0.06` of screen width snaps to exactly screen-wide), and momentum (`recordPanStep`, `startFlingIfFast`; a release slower than `FLING_MIN_SPEED_DP` just stops, decay constant `FLING_TIME_CONSTANT_S`).
 
-### `ViewSettle` (in `ink/PullToAdd.kt`)
+### `ViewSettle` (in `ink/ViewSettle.kt`)
 
 The view's resting rules, **pure and unit-tested** (`internal object ViewSettle`):
 
 - `clampX`, `clampTop`, `shiftDown`: a page narrower than the free space stays centred; wider, its edges never come inside the screen edges; the first page's top cannot be pulled below `topLimit`.
-- `clampPagesInView(matrixValues, ...)`: the same clamp for any rotation, using the active page when near-vertical and the whole strip when turned sideways.
+- `clampPagesInView(matrixValues, ...)`: the same clamp for any rotation, using the active page when near-vertical and the whole strip when turned sideways. With `bottomLimit`, in an upright view (turned less than 45°; turned further, the bottom stays free as before), it also stops the end of the notebook (the ghost page's bottom, plus `endPadding` = one page gap) at the bottom of the screen above `bottomInset`; the top limit wins, so a notebook shorter than the screen stays at the top. `keepPagesInView` passes the ghost-inclusive height, and a fling that hits the top or the end stops.
 - `afterResize(...)`: where a level view lands after the size changed (rotation, split screen): a view that was fitted stays fitted; any other zoom is the person's choice and is kept with the page point at the top-centre kept where the clamp allows. Called from `InkCanvasView.onSizeChanged`.
 - `isNearLevel(angle)`: a view turned by 1° or less (`LEVEL_TOLERANCE_DEG`) counts as level and is straightened on resize.
 
-### `PullToAdd`
+### The ghost page (`ink/GhostPage.kt`)
 
-Pulling the last page past its end with a finger adds a page. `PullToAdd` (same file) holds the rules: `isLive` (a real pull, not geometry), `isPastThreshold`, `HOLD_MS = 350` (the pull must stay past the threshold that long, so a quick fling never adds a page), `isReady`, `remainingMs`. `InkCanvasView` constants: `PULL_TO_ADD_DP = 180`, `PULL_RESISTANCE = 2.5`. While live, `drawPages` draws the dashed next-page outline with "Pull to add a page" / "Keep holding" / "Release to add a page" and a progress bar. Letting go early calls `springBackFromPull()` (260 ms decelerate). Writing in the bottom 20% of the last page adds a page too (`AUTO_PAGE_AT = 0.8`, in `addToPage`; stroke and page are one undo step).
+A paged notebook always shows a faint blank page after its last page; writing on it makes it real. It replaced pull-to-add-page (too much drag and a hold) and the old "bottom 20% of the last page adds a page" rule (that one left a saved, exported empty page at the end of every notebook, which is exactly what the ghost avoids).
+
+- **It is not in `PageLayout`.** `count`, `totalHeight` and `pageAt` leave it out, so the page counter, page grid, thumbnails, PDF export, search, saving, the projector / page capture snapshots and plugins (`PageRef`) never see it, and it never makes the notebook "changed". It sits where page `count` would be (`GhostPage.top`).
+- **Drawing**: after the real pages, `drawPages` draws it with the same `drawPlainPaper` (paper colour + `pageBackground` in the notebook's style; plain paper in a PDF notebook too) and edge, then a desk-coloured scrim (`GHOST_SCRIM_ALPHA`). No offscreen layer; only when it is in view. It shows in Present mode (the tablet screen is what the projector mirrors, and with the chrome hidden it is the only way to get a new page). The Projector view and page capture snapshots are built from `0 until count`, so they show only real pages: what the class or the recording sees is the notebook, and the ghost appears there the moment it holds ink.
+- **Turning real**: `turnGhostRealFor(centreY)` runs `changePages(count + 1, backgrounds + -1)` (a `PAGES` state, so undo survives closing) when content's middle is at or below the ghost's top (`GhostPage.turnsReal`). It is called inside the history group of the change that places the content, before placing it, so content and page are one undo step: `addToPage` (pen, shapes, dashed lines), `placeCopies` (paste, duplicate), `transformSelection` (lasso move, resize, turn, mirror), `dropLineEnd`, `commitText` (new box), `addImage`, plugin results. It never uses `insertPage`, which would shift the new content down a page and clear the selection. On the pen path the check is one comparison at commit; the page work happens once per new page.
+- **Undo** puts the count back; when the count goes down, `applyPages` posts `viewMoved()` so the clamp only moves the view if it is now past the end (the ghost reappears where the page was). Deleting the last page while viewing it leaves the view on the ghost, pulled up only as far as the clamp needs.
+- **Clear** does nothing while the middle of the screen is on the ghost (`middleOnGhost`, checked in `clear()`), so it can never clear the page above. Erasing a page empty never deletes it.
+- **Live ink colour** (dark paper, PDF notebook): `strokeBrushes` and the rubber line pick the ghost's paper (`GhostPage.pageForLiveInk`), not the clamped last page, which may be a white PDF page.
+- **Opening**: `restorePageUnderGhostInk()` (in `load`) adds the page back if anything saved has its middle on the ghost (`GhostPage.repairedCount`), and posts a history change so the restored count is saved. Strokes (`PageStore`, save thread) and the page count (`notebooks.write`, another thread) are written separately; the app stopping in between must not leave the first stroke of a new page on the ghost. Ink further down is left alone, so a stray stroke never adds a run of pages. The same rule also gives a page to ink that older versions let you write in the margin just below the last page, or that turning a notebook moved past it (until now it never exported).
 
 ## Shapes: hold to snap
 
@@ -228,7 +235,7 @@ State: `lassoGesture: LassoGesture` (`NONE`, `DRAWING`, `MOVING`, `RESIZING`, `R
 
 ### Edge scrolling
 
-Dragging a selection (or a resize handle, or a line end) within `EDGE_ZONE_DP = 56` of an edge of the visible area scrolls the page. `LassoGesture.edgeScrolls` is true for `MOVING`, `RESIZING` and `LINE_END`. `noteDragPosition` arms and starts `edgeScrollStep`, which each animation frame translates `pageToScreen` by `-speed * dt` and re-applies the lasso point under the unmoved pen. Speed is `depth * |depth| * EDGE_MAX_SPEED_DP (1400) * density`, so it eases in across the zone. `edgeArmed` is set only once the pen has been away from the edges, so grabbing something that sits near an edge does not scroll at once. It also covers the toolbars (`leftInset`, `rightInset`, `bottomInset`, `topClearance()`), and in a notebook it stops at the end of the last page (it never starts pull-to-add).
+Dragging a selection (or a resize handle, or a line end) within `EDGE_ZONE_DP = 56` of an edge of the visible area scrolls the page. `LassoGesture.edgeScrolls` is true for `MOVING`, `RESIZING` and `LINE_END`. `noteDragPosition` arms and starts `edgeScrollStep`, which each animation frame translates `pageToScreen` by `-speed * dt` and re-applies the lasso point under the unmoved pen. Speed is `depth * |depth| * EDGE_MAX_SPEED_DP (1400) * density`, so it eases in across the zone. `edgeArmed` is set only once the pen has been away from the edges, so grabbing something that sits near an edge does not scroll at once. It also covers the toolbars (`leftInset`, `rightInset`, `bottomInset`, `topClearance()`), and in a notebook it stops at the end of the ghost page (the pan clamp). A selection can be dropped on the ghost (`keepMoveOnPaper` allows down to its bottom), which makes it real.
 
 ## Layers
 
@@ -288,7 +295,8 @@ Saves those steps beside the strokes so undo survives closing a notebook. Only `
 | Gestures with fingers | `ink/PanZoomDetector.kt`, `ink/FingerTapDetector.kt`, `panZoomBy`, `trackFingerTap` |
 | Drawing speed when zoomed out | `ink/PageRasters.kt`, `ink/TileRasters.kt`, `drawFrame` |
 | Page layout / paper | `ink/PageLayout.kt`, `ink/PageBackground.kt` |
-| View limits after rotation | `ink/PullToAdd.kt` (`ViewSettle`), `onSizeChanged` |
+| View limits after rotation | `ink/ViewSettle.kt` (`ViewSettle`), `onSizeChanged` |
+| The blank page after the last one | `ink/GhostPage.kt`, `turnGhostRealFor`, `drawPages` |
 | Shapes | `ink/ShapeRecognizer.kt`, `replaceWithShape` |
 | Lasso handles and rotation | `ink/Lasso.kt`, `ink/SelectionHit.kt`, `startLasso`, `applyLassoPoint` |
 | Undo semantics | `ink/StrokeHistory.kt`, `ink/HistoryFile.kt` |

@@ -333,7 +333,6 @@ internal fun finalizeRubberBandLinePoints(state: RubberBandLineState): List<Poin
 /**
  * A finger tap that hits no object lets go of the current selection with any tool (photos and
  * diagrams can be tap-selected while the pen is out, so tapping away must work with it too).
- * In presentation mode nothing is selectable, so there is nothing to drop.
+ * The same in Present mode: the lasso works there as well.
  */
-internal fun shouldTapClearSelection(hasSelection: Boolean, presenting: Boolean): Boolean =
-  hasSelection && !presenting
+internal fun shouldTapClearSelection(hasSelection: Boolean): Boolean = hasSelection

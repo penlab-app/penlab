@@ -180,11 +180,12 @@ class SelectionAndPresentTest {
 
     val presenting = full.copy(present = true, toolsPeeking = false)
     assertTrue(presenting.presentButtons && presenting.keepScreenOn && presenting.systemBarsHidden && presenting.backLeavesPresent)
-    assertFalse(presenting.topBar || presenting.toolbar || presenting.selectionUi || presenting.messages || presenting.leaveFullScreenButton)
+    assertFalse(presenting.topBar || presenting.toolbar || presenting.messages || presenting.leaveFullScreenButton)
+    assertTrue(presenting.selectionUi) // the lasso works while presenting
 
     val peeking = presenting.copy(toolsPeeking = true)
-    assertTrue(peeking.toolbar && peeking.presentButtons && peeking.keepScreenOn)
-    assertFalse(peeking.topBar || peeking.selectionUi || peeking.messages)
+    assertTrue(peeking.toolbar && peeking.presentButtons && peeking.keepScreenOn && peeking.selectionUi)
+    assertFalse(peeking.topBar || peeking.messages)
 
     val exited = peeking.copy(present = false, toolsPeeking = false)
     assertTrue(exited.leaveFullScreenButton && exited.toolbar && exited.selectionUi && exited.messages)

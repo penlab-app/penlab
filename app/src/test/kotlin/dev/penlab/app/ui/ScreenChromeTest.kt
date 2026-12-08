@@ -25,7 +25,8 @@ class ScreenChromeTest {
   @Test
   fun presentShowsOnlyPageAndInk() {
     val c = ScreenChrome(present = true)
-    assertFalse(c.topBar || c.toolbar || c.messages || c.selectionUi)
+    assertFalse(c.topBar || c.toolbar || c.messages)
+    assertTrue(c.selectionUi) // the lasso works in Present (its box and buttons show on the tablet)
     assertTrue(c.presentButtons && c.keepScreenOn && c.systemBarsHidden && c.backLeavesPresent)
     assertFalse(c.leaveFullScreenButton) // present has its own corner buttons
   }
@@ -40,8 +41,8 @@ class ScreenChromeTest {
   @Test
   fun peekBringsBackOnlyTheToolbar() {
     val c = ScreenChrome(present = true, toolsPeeking = true)
-    assertTrue(c.toolbar)
-    assertFalse(c.topBar || c.messages || c.selectionUi)
+    assertTrue(c.toolbar && c.selectionUi)
+    assertFalse(c.topBar || c.messages)
   }
 
   @Test

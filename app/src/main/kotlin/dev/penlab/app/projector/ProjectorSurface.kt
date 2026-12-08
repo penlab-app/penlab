@@ -66,6 +66,15 @@ class ProjectorSnapshot(
   val laser: dev.penlab.app.ink.LaserTrail? = null,
   /** The laser line's width in page units (the same size on screen as on the tablet). */
   val laserWidth: Float = 0f,
+  /**
+   * A lasso selection being dragged, resized or turned: its strokes and items (left out of [strokes] and [items]
+   * meanwhile), drawn over the page moved by [movingMatrix]. Never the selection's box or handles: those are the
+   * tablet's controls, not part of the page. Empty when nothing is being moved.
+   */
+  val movingStrokes: List<ProjectorInk> = emptyList(),
+  val movingItems: List<ProjectorItem> = emptyList(),
+  /** Page -> page (9 values, android.graphics.Matrix order) for [movingStrokes] and [movingItems]; null = where they are. */
+  val movingMatrix: FloatArray? = null,
 )
 
 /** A committed stroke for the projector: the immutable ink, drawn as a round polyline in its screen colour. */

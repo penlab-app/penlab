@@ -24,6 +24,7 @@ Work in progress, not released yet.
 
 ### Fixed
 
+- The library no longer logs "Unreadable notebook details" on every refresh for a folder in Documents/PenLab that is not a notebook (no notebook.properties); a damaged notebook is logged once per session.
 - Turning an A4 notebook to landscape no longer adds a page: ink near the bottom of a portrait page used to spill onto a new page (3 pages became 4). Each page's writing now stays on its own page, scaled down only if it does not fit the turned page, and turning back puts every stroke and item exactly where it was.
 
 - Laser pointer: the trail is one smooth, continuous line instead of a string of dots (each joint drew the see-through glow twice).
@@ -50,6 +51,8 @@ Work in progress, not released yet.
 
 ### Changed
 
+- **Move to folder** is one cleaned-up dialog everywhere (library notebook, open notebook, folder): a scrollable folder tree with folder colours instead of a wall of chips, the current folder marked, Move only enabled once you pick another place, and **New folder…** to make a folder inside the chosen one (replaces the typed folder path).
+- The **Paste** button (and Ctrl+V) puts the pasted copy in the middle of the visible page, not where it was copied from (which in another notebook could be the top-left corner under the top bar). Pasting again steps along from the last copy as before.
 - A4 notebooks: a faint blank page now always waits after the last page. Writing on it (or pasting,
   dropping a selection, adding a text box or photo) makes it a real page, in one undo step with
   what was placed; a new faint page then appears after it. The faint page is never saved, counted,

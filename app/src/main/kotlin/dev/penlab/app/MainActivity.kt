@@ -120,7 +120,7 @@ import dev.penlab.app.ui.FileQuickMenuPopover
 import dev.penlab.app.ui.MORE_CELL
 import dev.penlab.app.ui.MenuAction
 import dev.penlab.app.ui.MoreToolsPanel
-import dev.penlab.app.ui.MoveNotebookDialog
+import dev.penlab.app.ui.MoveToFolderDialog
 import dev.penlab.app.ui.PageConfigChromePill
 import dev.penlab.app.ui.PageConfigPopover
 import dev.penlab.app.ui.PageConfigTab
@@ -1211,6 +1211,7 @@ class MainActivity : ComponentActivity() {
               dock = toolDock,
               recentNotebooks = recentNotebooks,
               folders = folders,
+              folderColors = folderColors,
               folderColorFor = { folder -> dev.penlab.app.ui.folderColor(folder, folderColors) },
               onBack = ::closeNotebook,
               onSwitchNotebook = ::switchTo,
@@ -3663,6 +3664,7 @@ private fun NoteScreen(
   dock: ToolDock,
   recentNotebooks: List<NotebookInfo>,
   folders: List<String>,
+  folderColors: Map<String, Int>,
   folderColorFor: (String) -> Int?,
   onBack: () -> Unit,
   onSwitchNotebook: (NotebookInfo) -> Unit,
@@ -5201,10 +5203,11 @@ private fun NoteScreen(
     }
 
     if (movingNotebook) {
-      MoveNotebookDialog(
-        notebookTitle = notebookInfo.title,
-        currentFolder = notebookInfo.folder,
+      MoveToFolderDialog(
+        itemName = notebookInfo.title,
+        current = notebookInfo.folder,
         folders = folders,
+        folderColors = folderColors,
         onDismiss = { movingNotebook = false },
         onMove = { folder ->
           movingNotebook = false

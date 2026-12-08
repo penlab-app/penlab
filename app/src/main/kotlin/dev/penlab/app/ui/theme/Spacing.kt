@@ -29,6 +29,12 @@ object PenLabLayout {
   val dialogMaxWidth = 520.dp
   val wideDialogMaxWidth = 560.dp
 
+  /** Height of the folder list in the Move dialog: seven 48 dp rows, so the dialog keeps one size and the list scrolls. */
+  val folderPickerHeight = 336.dp
+
+  /** Indent per folder level in the Move dialog's tree. */
+  val folderTreeIndent = 20.dp
+
   /** Shadow depth of dialogs and sheets. */
   val dialogElevation = 16.dp
 

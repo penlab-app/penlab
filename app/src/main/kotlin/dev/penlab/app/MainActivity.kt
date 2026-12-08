@@ -350,7 +350,9 @@ class MainActivity : ComponentActivity() {
   // The statuses live in PluginStatusHost (process-wide: plugins report on binder threads, even before this screen exists).
   /** Bumped whenever a plugin's status changes, so the chips are read again. */
   private var statusRevision by mutableIntStateOf(0)
-  private val onStatusChanged: () -> Unit = { main.post { statusRevision++ } }
+  private val statusRedraw = dev.penlab.app.plugins.host.CoalescedSignal({ main.post(it) }) { statusRevision++ }
+  /** One redraw per burst of changes; none for a status from a plugin that is not on (it is kept, not shown). */
+  private val onStatusChanged: (String?) -> Unit = { pluginId -> if (pluginId == null || plugins.isEnabled(pluginId)) statusRedraw.signal() }
 
   /** The last playback report whose glow is on the page, and whether it was playing (to follow the ink again on Play). */
   private var shownPlayback: MediaSessions.Playback? = null

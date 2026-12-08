@@ -24,6 +24,7 @@ Work in progress, not released yet.
 
 ### Fixed
 
+- Plugin status updates no longer cost one screen redraw each: a burst shares one, and statuses from plugins that are switched off cause none.
 - Tapping "Install the update" twice started two downloads into the same file, which could end with no APK to install. A second tap now does nothing while the download runs, each download has its own temporary file, and a download that cannot be put in place is reported as failed.
 - A page capture or status chip could stay on for good when a plugin sent an owner token from PenLab's own process (its end can't be watched); such tokens are now refused.
 - SDK `PenLabPageCaptureClient`: a capture restarted after PenLab came back could reach PenLab after `stop()` and keep recording; restart and stop are now sent one after the other.

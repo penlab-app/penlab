@@ -19,8 +19,11 @@ object PluginStatusHost {
   private val store = PluginStatusStore<IBinder>()
   private val watchers = HashMap<IBinder, IBinder.DeathRecipient>()
 
-  /** Called (on a binder thread) after any change; the screen posts to the main thread and reads [visible]. */
-  @Volatile var listener: (() -> Unit)? = null
+  /**
+   * Called (on a binder thread) after any change; the screen posts to the main thread and reads [visible]. The plugin id
+   * is given for a new status (the screen skips the redraw when that plugin is not on), null when statuses went away.
+   */
+  @Volatile var listener: ((pluginId: String?) -> Unit)? = null
 
   /** The statuses to show for the plugins hosted now. */
   @Synchronized
@@ -41,7 +44,7 @@ object PluginStatusHost {
         }
       }
     }
-    listener?.invoke()
+    listener?.invoke(pluginId)
     return true
   }
 
@@ -51,7 +54,7 @@ object PluginStatusHost {
       val gone = store.clear(pluginId, uid) ?: return
       unwatchIfUnused(gone.owner)
     }
-    listener?.invoke()
+    listener?.invoke(null)
   }
 
   private fun watch(owner: IBinder): Boolean {
@@ -61,7 +64,7 @@ object PluginStatusHost {
           store.ownerDied(owner)
           watchers.remove(owner)
         }
-        listener?.invoke()
+        listener?.invoke(null)
       }
     return try {
       owner.linkToDeath(recipient, 0)
@@ -75,6 +78,23 @@ object PluginStatusHost {
   private fun unwatchIfUnused(owner: IBinder) {
     if (store.isWatched(owner)) return
     watchers.remove(owner)?.let { runCatching { owner.unlinkToDeath(it, 0) } }
+  }
+}
+
+/**
+ * Runs [action] through [post] at most once per burst: signals that arrive while a run is already posted share it. Plugin
+ * statuses use it so a plugin sending many updates costs one main-thread redraw per frame, not one each.
+ */
+class CoalescedSignal(private val post: (Runnable) -> Unit, private val action: () -> Unit) {
+  private val pending = java.util.concurrent.atomic.AtomicBoolean(false)
+  private val run = Runnable {
+    pending.set(false) // before the action: a signal during it posts again, so nothing is missed
+    action()
+  }
+
+  /** Any thread. */
+  fun signal() {
+    if (pending.compareAndSet(false, true)) post(run)
   }
 }
 

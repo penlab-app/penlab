@@ -1,3 +1,9 @@
+/* Small site scripts, loaded on every page (mkdocs.yml extra_javascript). */
+
+/* Screenshot hook: add ?still to a URL to show the drawings (home hero, plugins assembly) finished, without the
+   draw-in. Used for screenshots; visitors never see it. */
+if (/[?&]still\b/.test(location.search)) document.documentElement.classList.add("pl-still");
+
 /* Tick/cross demo on the Plugins guide page. An illustration only; does nothing on other pages. */
 (function () {
   var d = document.getElementById("pl-demo");

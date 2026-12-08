@@ -5,9 +5,18 @@ Plugins add extra features to PenLab. They are separate apps, and you decide whi
 
 PenLab on its own is complete: pen, pages, PDF, search and export all work with no plugins. A plugin can add things such as an extra button, a new screen, or the ability to import another file format.
 
-<figure class="pl-panel" markdown>
-![Settings, Plugins: Sample plugin, adds Word count and Hello screen, marked Trusted, with a switch, Details and an Uninstall button](../assets/settings-plugin.webp)
-<figcaption>Settings › Plugins in PenLab: one plugin, trusted, switched on.</figcaption>
+<!-- Drawing: a plugin is a separate app that PenLab finds by itself. The lines draw in once (penlab.css .pl-draw / .pl-fade). -->
+<figure class="pl-asm" tabindex="0">
+<svg viewBox="0 0 1000 392" role="img" aria-labelledby="pl-asm-t"><title id="pl-asm-t">Drawing: a plugin is a separate app. Sample plugin, which adds Word count and Hello screen, slides toward PenLab, which finds it by itself and lists it in Settings › Plugins.</title>
+<g class="pl-fade" style="--d:.1s"><rect class="ln" x="30" y="40" width="400" height="300" rx="16"/><rect class="ln soft" x="48" y="58" width="364" height="264" rx="6"/><rect class="ln" x="130" y="76" width="200" height="28" rx="14"/><circle class="dot" cx="156" cy="90" r="6"/><circle class="ln" cx="178" cy="90" r="6"/><circle class="ln" cx="200" cy="90" r="6"/><line class="ln soft" x1="90" y1="160" x2="300" y2="160"/><line class="ln soft" x1="90" y1="200" x2="360" y2="200"/><line class="ln soft" x1="90" y1="240" x2="340" y2="240"/><line class="ln soft" x1="90" y1="280" x2="380" y2="280"/></g>
+<text class="t1 pl-fade" x="230" y="378" text-anchor="middle" style="--d:.3s">PenLab</text>
+<g class="pl-fade" style="--d:.6s"><rect class="ln box" x="650" y="96" width="320" height="196" rx="16"/><g transform="translate(678 124) scale(1.6667)" class="pz" fill="none" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round"><path d="M15.39 4.39a1 1 0 0 0 1.68-.474 2.5 2.5 0 1 1 3.014 3.015 1 1 0 0 0-.474 1.68l1.683 1.682a2.414 2.414 0 0 1 0 3.414L19.61 15.39a1 1 0 0 1-1.68-.474 2.5 2.5 0 1 0-3.014 3.015 1 1 0 0 1 .474 1.68l-1.683 1.682a2.414 2.414 0 0 1-3.414 0L8.61 19.61a1 1 0 0 0-1.68.474 2.5 2.5 0 1 1-3.014-3.015 1 1 0 0 0 .474-1.68l-1.683-1.682a2.414 2.414 0 0 1 0-3.414L4.39 8.61a1 1 0 0 1 1.68.474 2.5 2.5 0 1 0 3.014-3.015 1 1 0 0 1-.474-1.68l1.683-1.682a2.414 2.414 0 0 1 3.414 0z"/></g><text class="t2" x="734" y="152">Sample plugin</text><text class="mono" x="678" y="204">ADDS</text><rect class="ln chip" x="678" y="218" width="130" height="34" rx="2"/><text class="chiptxt" x="743" y="240" text-anchor="middle">Word count</text><rect class="ln chip" x="820" y="218" width="130" height="34" rx="2"/><text class="chiptxt" x="885" y="240" text-anchor="middle">Hello screen</text></g>
+<text class="t1 pl-fade" x="810" y="378" text-anchor="middle" style="--d:.8s">A separate app</text>
+<line class="pl-draw asm" pathLength="1" x1="640" y1="194" x2="446" y2="194" style="--d:1s"/>
+<polygon class="pl-fade arr" points="432,194 460,184 460,204" style="--d:1.8s"/>
+<text class="mono pl-fade" x="543" y="170" text-anchor="middle" style="--d:1.9s">FOUND BY ITSELF</text>
+<text class="mono pl-fade" x="543" y="226" text-anchor="middle" style="--d:2s">SETTINGS › PLUGINS</text>
+</svg>
 </figure>
 
 ## What a plugin is
@@ -26,23 +35,20 @@ Each plugin has a row with:
 - A **switch** to turn it on or off.
 - **Details**, which opens the technical lines: its package name, what it adds, which permissions it says it uses (shown so you can judge it; PenLab does not grant anything extra), and whether it is signed with PenLab's certificate. **Uninstall** is here too.
 
+<figure class="pl-panel" markdown>
+![Settings, Plugins: Sample plugin, adds Word count and Hello screen, marked Trusted, with a switch, Details and an Uninstall button](../assets/settings-plugin.webp)
+<figcaption>Settings › Plugins in PenLab: one plugin, trusted, switched on.</figcaption>
+</figure>
+
 ### Trusted and Not verified
 
-<div class="pl-two" markdown>
-<div class="pl-card" markdown>
-<p class="pl-card-h">Trusted</p>
-Signed with the same certificate as PenLab, so it comes from the PenLab team.
+<div class="pl-spec" markdown>
 
-<div class="pl-sw pl-on"><i aria-hidden="true"></i>On by itself</div>
-</div>
-<div class="pl-card" markdown>
-<p class="pl-card-h">Not verified</p>
-<p class="pl-card-sub">The label reads "Not verified: from another developer".</p>
+| Label | Meaning | At first |
+|---|---|---|
+| Trusted | Signed with the same certificate as PenLab, so it comes from the PenLab team. | On by itself |
+| Not verified <span class="pl-sub">The label reads "Not verified: from another developer".</span> | Signed by someone else. PenLab cannot vouch for it. | Off until you switch it on |
 
-Signed by someone else. PenLab cannot vouch for it.
-
-<div class="pl-sw"><i aria-hidden="true"></i>Off until you switch it on</div>
-</div>
 </div>
 
 "Not verified" does not mean a plugin is bad. It means PenLab cannot check who made it. Install plugins from people you trust.
@@ -136,7 +142,7 @@ Android asks before every install, and **Play Protect** may show its "App scan r
 !!! warning "Only install plugins you trust"
     A plugin is a full app. Install files only from people and places you trust.
 
-<p class="pl-planned" markdown><strong>Or use Get plugins.</strong> In Settings › Plugins, PenLab can download and install a plugin from the PenLab collection for you (see [Get plugins](#get-plugins)).</p>
+<p class="pl-note" markdown><strong>Or use Get plugins.</strong> In Settings › Plugins, PenLab can download and install a plugin from the PenLab collection for you (see [Get plugins](#get-plugins)).</p>
 
 ## Uninstall a plugin
 

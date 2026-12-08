@@ -81,7 +81,7 @@ class PageStore(
     if (dev.penlab.app.security.EncryptedFileCodec.isEncrypted(base)) {
       throw dev.penlab.app.security.NotebookDecryptionException("Encrypted file requires decryption key")
     }
-    return target.openRead()
+    return openCommitted(base)
   }
 
   /** Reads the page in the background and hands it to [onLoaded] on the main thread (null if none). */
@@ -95,7 +95,7 @@ class PageStore(
           val read = android.os.SystemClock.uptimeMillis()
           val history =
             try {
-              openDecryptedStream(historyFile, historyFileName).use { HistoryFile.read(it) }.takeIf { it.strokeCount == saved.strokes.size }
+              openDecryptedStream(historyFile, historyFileName).use { HistoryFile.read(it) }.takeIf { it.matches(saved.strokes) }
             } catch (_: Exception) {
               null // no history yet, or unreadable: undo just starts fresh
             }
@@ -179,22 +179,30 @@ class PageStore(
   /**
    * Reads the latest saved page, transforms it via [transform], clears history, and saves the
    * result strictly on [SAVE_THREAD] after any queued saves, then invokes [onComplete] on main.
+   *
+   * [transform] gets null only when there is no saved page yet. A page file that exists but cannot be
+   * read (damaged, or encrypted and locked) is never overwritten: nothing is saved and [onFailed] runs on
+   * main instead of [onComplete]. Treating it as "no page" would replace every note in it with only the
+   * transform's result (a plugin adding one page to a notebook did exactly that).
    */
-  fun transformAndSave(transform: (LoadedPage?) -> PageSnapshot?, onComplete: () -> Unit = {}) {
+  fun transformAndSave(transform: (LoadedPage?) -> PageSnapshot?, onComplete: () -> Unit = {}, onFailed: () -> Unit = {}) {
     io.execute {
+      val read = readForRewrite(exists = { file.baseFile.exists() }) { openDecryptedStream(file, fileName).use { PageFile.read(it) }.toLoadedPage(null) }
       val current =
-        try {
-          openDecryptedStream(file, fileName).use { PageFile.read(it) }.toLoadedPage(null)
-        } catch (_: FileNotFoundException) {
-          null
-        } catch (e: dev.penlab.app.security.NotebookDecryptionException) {
-          // Never overwrite an encrypted file we couldn't decrypt.
-          Log.w(TAG, "Refusing to transform undecryptable page")
-          main.post { onDecryptionFailed(e) }
-          return@execute
-        } catch (e: Exception) {
-          Log.e(TAG, "Saved page could not be read during transform", e)
-          null
+        when (read) {
+          is PageRead.Read -> read.page
+          PageRead.Missing -> null
+          is PageRead.Locked -> {
+            Log.w(TAG, "Refusing to transform undecryptable page")
+            main.post { onDecryptionFailed(read.error) }
+            main.post(onFailed)
+            return@execute
+          }
+          is PageRead.Unreadable -> {
+            Log.e(TAG, "Saved page could not be read; not overwriting it", read.error)
+            main.post(onFailed)
+            return@execute
+          }
         }
       val next = transform(current)
       if (next != null) {
@@ -217,7 +225,7 @@ class PageStore(
           val baos = java.io.ByteArrayOutputStream()
           PageFile.write(saved, baos)
           c.writeBytes(file.baseFile, fileName, baos.toByteArray())
-          snapshot.history?.let { (undo, redo) -> saveHistory(SavedHistory(snapshot.strokes.size, undo.map { it.toSaved() }, redo.map { it.toSaved() })) }
+          snapshot.history?.let { (undo, redo) -> saveHistory(SavedHistory(saved.strokes.size, undo.map { it.toSaved() }, redo.map { it.toSaved() }, PageFile.strokesHash(saved.strokes))) }
           Log.i(PERF, "save: convert ${converted - started} ms, write ${android.os.SystemClock.uptimeMillis() - converted} ms, ${snapshot.strokes.size} strokes, ${file.baseFile.length() / 1024} KB")
         } catch (e: Exception) {
           Log.e(TAG, "Saving failed; the previous save is kept", e)
@@ -231,7 +239,7 @@ class PageStore(
         val converted = android.os.SystemClock.uptimeMillis()
         PageFile.write(saved, stream)
         file.finishWrite(stream)
-        snapshot.history?.let { (undo, redo) -> saveHistory(SavedHistory(snapshot.strokes.size, undo.map { it.toSaved() }, redo.map { it.toSaved() })) }
+        snapshot.history?.let { (undo, redo) -> saveHistory(SavedHistory(saved.strokes.size, undo.map { it.toSaved() }, redo.map { it.toSaved() }, PageFile.strokesHash(saved.strokes))) }
         Log.i(PERF, "save: convert ${converted - started} ms, write ${android.os.SystemClock.uptimeMillis() - converted} ms, ${snapshot.strokes.size} strokes, ${file.baseFile.length() / 1024} KB")
       } catch (e: Exception) {
         Log.e(TAG, "Saving failed; the previous save is kept", e)
@@ -280,6 +288,53 @@ class PageStore(
     }
   }
 }
+
+/**
+ * Opens the last complete save of an [AtomicFile] for reading, from any thread, without touching a save in progress.
+ *
+ * Not [AtomicFile.openRead]: since Android 11 a save writes `<name>.new` and renames it over the file at the end, and
+ * `openRead()` deletes `<name>.new` whenever the file itself exists. Called from another thread while a save is running
+ * (the library search and the covers read notebooks on their own threads), it deleted the half-written save; the save's
+ * final rename then failed, which AtomicFile only logs, so the newest strokes were silently lost.
+ *
+ * Reading the file itself is safe at any moment: the rename that finishes a save is atomic, so an open stream sees
+ * either the whole previous save or the whole new one, and keeps reading the one it opened even after it is replaced.
+ * (AtomicFile's pre-Android 11 backup file, `<name>.bak`, is never written on the Android versions PenLab runs on.)
+ */
+internal fun openCommitted(base: File): java.io.InputStream {
+  if (!base.exists()) throw FileNotFoundException(base.path)
+  return java.io.FileInputStream(base)
+}
+
+/** What reading a page before rewriting it found ([readForRewrite]). */
+internal sealed interface PageRead<out T> {
+  class Read<T>(val page: T) : PageRead<T>
+
+  /** No page file: nothing to keep, so writing a new one is fine. */
+  data object Missing : PageRead<Nothing>
+
+  /** Encrypted and the key is not available: must not be touched. */
+  class Locked(val error: dev.penlab.app.security.NotebookDecryptionException) : PageRead<Nothing>
+
+  /** The file is there but could not be read: must not be overwritten. */
+  class Unreadable(val error: Exception) : PageRead<Nothing>
+}
+
+/**
+ * Reads a page that is about to be rewritten and says whether overwriting it is safe. Only a file that really is absent
+ * counts as [PageRead.Missing]: `FileInputStream` also throws [FileNotFoundException] for a file it may not open, which
+ * must not be mistaken for "nothing saved yet".
+ */
+internal inline fun <T> readForRewrite(exists: () -> Boolean, read: () -> T): PageRead<T> =
+  try {
+    PageRead.Read(read())
+  } catch (e: dev.penlab.app.security.NotebookDecryptionException) {
+    PageRead.Locked(e)
+  } catch (e: FileNotFoundException) {
+    if (exists()) PageRead.Unreadable(e) else PageRead.Missing
+  } catch (e: Exception) {
+    PageRead.Unreadable(e)
+  }
 
 // ---- Strokes <-> plain numbers -------------------------------------------------------------
 

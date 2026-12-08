@@ -7,7 +7,14 @@ import dev.penlab.sdk.PenLabBridge
  * (null when the package is not a usable plugin app), whether that manifest has a `pageCapture` capability, and whether
  * the user has the plugin switched on (the saved choice, with the "Trusted" default).
  */
-data class CaptureCaller(val packageName: String, val manifestId: String?, val declaresPageCapture: Boolean, val switchedOn: Boolean)
+data class CaptureCaller(
+  val packageName: String,
+  val manifestId: String?,
+  val declaresPageCapture: Boolean,
+  val switchedOn: Boolean,
+  /** Switched off for this session after a crash or timeout (PluginRegistry.isSwitchedOff), whatever the user's switch says. */
+  val switchedOffThisSession: Boolean = false,
+)
 
 /**
  * Who may have PenLab draw its page into a Surface ([PageCaptureService]). Kept apart from Android so the rules are
@@ -23,7 +30,7 @@ object PageCapturePolicy {
    * The answer for a caller whose packages are [callers] asking as [pluginId] (a `PAGE_CAPTURE_*` code):
    *  - one of its packages must be a plugin app whose manifest id is [pluginId] (an app cannot speak for another's id);
    *  - that plugin must declare `pageCapture`;
-   *  - it must be switched on in PenLab;
+   *  - it must be switched on in PenLab, and not switched off for this session after a crash;
    *  - PenLab's screen must be open ([screenOpen]): a capture asked for while PenLab is not in use (a quick-settings tile
    *    in another app) is refused so the plugin records something else rather than an hour of empty desk.
    * Whether another app is already capturing is decided by [PageCaptureSessions].
@@ -33,7 +40,7 @@ object PageCapturePolicy {
     if (mine.isEmpty()) return PenLabBridge.PAGE_CAPTURE_NOT_A_PLUGIN
     val declaring = mine.filter { it.declaresPageCapture }
     if (declaring.isEmpty()) return PenLabBridge.PAGE_CAPTURE_NOT_DECLARED
-    if (declaring.none { it.switchedOn }) return PenLabBridge.PAGE_CAPTURE_SWITCHED_OFF
+    if (declaring.none { it.switchedOn && !it.switchedOffThisSession }) return PenLabBridge.PAGE_CAPTURE_SWITCHED_OFF
     if (!screenOpen) return PenLabBridge.PAGE_CAPTURE_NO_SCREEN
     return PenLabBridge.PAGE_CAPTURE_OK
   }
@@ -84,6 +91,17 @@ class PageCaptureSessions<O : Any, P : Any> {
   fun ownerDied(owner: O): Session<O, P>? {
     val s = current ?: return null
     if (s.owner != owner) return null
+    current = null
+    return s
+  }
+
+  /**
+   * Ends the capture going on if its plugin may no longer capture ([allowed] is false for its plugin id: switched off,
+   * crashed, or no longer declaring `pageCapture`) and returns it; null when it may go on or nothing is capturing.
+   */
+  fun stopUnless(allowed: (pluginId: String) -> Boolean): Session<O, P>? {
+    val s = current ?: return null
+    if (allowed(s.pluginId)) return null
     current = null
     return s
   }

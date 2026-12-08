@@ -350,7 +350,9 @@ class MainActivity : ComponentActivity() {
   // The statuses live in PluginStatusHost (process-wide: plugins report on binder threads, even before this screen exists).
   /** Bumped whenever a plugin's status changes, so the chips are read again. */
   private var statusRevision by mutableIntStateOf(0)
-  private val onStatusChanged: () -> Unit = { main.post { statusRevision++ } }
+  private val statusRedraw = dev.penlab.app.plugins.host.CoalescedSignal({ main.post(it) }) { statusRevision++ }
+  /** One redraw per burst of changes; none for a status from a plugin that is not on (it is kept, not shown). */
+  private val onStatusChanged: (String?) -> Unit = { pluginId -> if (pluginId == null || plugins.isEnabled(pluginId)) statusRedraw.signal() }
 
   /** The last playback report whose glow is on the page, and whether it was playing (to follow the ink again on Play). */
   private var shownPlayback: MediaSessions.Playback? = null
@@ -558,8 +560,12 @@ class MainActivity : ComponentActivity() {
     }.start()
   }
 
+  /** The update download running, if any: a second tap on "Install the update" meanwhile does nothing. */
+  private val updateDownload = dev.penlab.app.update.Updates.SingleFlight()
+
   private fun installUpdate() {
     val release = newerRelease ?: return
+    if (!updateDownload.tryStart()) return
     updateStatus = "Downloading ${release.tag}…"
     Thread {
       val apk = java.io.File(dev.penlab.app.update.Updates.apkDir(this), "penlab-${release.version}.apk")
@@ -568,8 +574,10 @@ class MainActivity : ComponentActivity() {
         // version (0.1.3's APK was re-signed on 8 Dec), and Android then refuses it as "package conflicts".
         apk.delete()
         dev.penlab.app.update.Updates.download(release.apkUrl, apk) { p -> runOnUiThread { updateStatus = "Downloading ${release.tag}… ${(p * 100).toInt()}%" } }
-      }.isSuccess
+      }.isSuccess && apk.isFile
       runOnUiThread {
+        // Let go only here, after the APK is handed over: a tap in between would delete it for a new download.
+        updateDownload.finish()
         if (!ok) {
           updateStatus = "Download failed. Try again."
           return@runOnUiThread
@@ -2372,6 +2380,12 @@ class MainActivity : ComponentActivity() {
           }
         }
       },
+      onFailed = {
+        // The page file could not be read: it is left as it was, and so is the notebook's shape.
+        turningIds -= latest.id
+        if (pendingOpenAfterTurnId == latest.id) pendingOpenAfterTurnId = null
+        exportMessage = "“${latest.title}” could not be read, so it was not turned."
+      },
     )
   }
 
@@ -3455,7 +3469,6 @@ class MainActivity : ComponentActivity() {
             val newStrokes = dev.penlab.app.plugins.PluginStrokes.inDrawOrder(
               outcome.strokes.mapNotNull { dev.penlab.app.plugins.PluginStrokes.toInk(it, PageLayout.UNITS_PER_MM, 0f, yTop, updated.currentLayer, layerCount) }
             )
-            notebooks.write(updated)
             val store = notebooks.pageStore(updated)
             store.transformAndSave(
               transform = { loaded ->
@@ -3466,10 +3479,13 @@ class MainActivity : ComponentActivity() {
               },
               onComplete = {
                 io.execute {
+                  notebooks.write(updated) // the extra page only once its ink is saved
                   refreshLibrary()
                   main.post { openNotebook(updated, targetPage = newPageIdx) }
                 }
               },
+              // Never write over a notebook whose page file cannot be read: it would keep only the new page.
+              onFailed = { exportMessage = "“${existing.title}” could not be read, so nothing was added to it." },
             )
           }
         } else {

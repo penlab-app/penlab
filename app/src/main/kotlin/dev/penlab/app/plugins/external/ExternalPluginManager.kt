@@ -28,7 +28,14 @@ class DiscoveredPlugin(
   val trusted: Boolean,
   /** Loaded capability icons keyed by manifest drawable name. */
   val icons: Map<String, ImageBitmap> = emptyMap(),
-)
+  /** SHA-256 (hex) of the certificate(s) it is signed with now; empty if they could not be read. */
+  val currentCertificates: Set<String> = emptySet(),
+  /** [currentCertificates] plus the earlier ones its signing lineage proves it rotated from. */
+  val knownCertificates: Set<String> = currentCertificates,
+) {
+  /** This plugin as [PluginConsent] sees it. */
+  fun consentSubject() = ConsentSubject(packageName, trusted, ConsentScope.of(manifest), currentCertificates, knownCertificates)
+}
 
 /** What Settings → Plugins shows for one plugin. */
 class PluginRow(
@@ -54,6 +61,8 @@ class PluginRow(
   val hasSettings: Boolean = false,
   /** The plugin declares `pageCapture`: it may have PenLab draw the open page into its own video while it records. */
   val capturesPage: Boolean = false,
+  /** The user had it on, but it gained something sensitive or a new certificate since: off until they agree again. */
+  val changedSinceConsent: Boolean = false,
 ) {
   /** What the switch shows: on only if the user wants it AND it is not crashed right now. */
   val switchOn: Boolean get() = enabled && !switchedOff
@@ -87,9 +96,10 @@ class PluginScanner(private val context: Context) {
       .filter { it.exported && it.packageName != context.packageName }
       .map { si ->
         val trusted = pm.checkSignatures(context.packageName, si.packageName) == PackageManager.SIGNATURE_MATCH
+        val (current, known) = certificates(si.packageName)
         val resource = si.metaData?.getInt(PenLabBridge.META_MANIFEST, 0) ?: 0
         if (resource == 0) {
-          DiscoveredPlugin(si.packageName, si.name, null, "no ${PenLabBridge.META_MANIFEST} meta-data", trusted)
+          DiscoveredPlugin(si.packageName, si.name, null, "no ${PenLabBridge.META_MANIFEST} meta-data", trusted, currentCertificates = current, knownCertificates = known)
         } else {
           val text =
             try {
@@ -99,8 +109,8 @@ class PluginScanner(private val context: Context) {
               null
             }
           when (val parsed = text?.let(ManifestParser::parse)) {
-            null -> DiscoveredPlugin(si.packageName, si.name, null, "the manifest could not be read", trusted)
-            is ManifestParse.Rejected -> DiscoveredPlugin(si.packageName, si.name, null, parsed.reason, trusted)
+            null -> DiscoveredPlugin(si.packageName, si.name, null, "the manifest could not be read", trusted, currentCertificates = current, knownCertificates = known)
+            is ManifestParse.Rejected -> DiscoveredPlugin(si.packageName, si.name, null, parsed.reason, trusted, currentCertificates = current, knownCertificates = known)
             is ManifestParse.Ok -> {
               val icons: Map<String, ImageBitmap> = if (!withIcons) emptyMap() else buildMap {
                 for (cap in parsed.manifest.capabilities) {
@@ -110,12 +120,29 @@ class PluginScanner(private val context: Context) {
                   }
                 }
               }
-              DiscoveredPlugin(si.packageName, si.name, parsed.manifest, null, trusted, icons)
+              DiscoveredPlugin(si.packageName, si.name, parsed.manifest, null, trusted, icons, current, known)
             }
           }
         }
       }
       .sortedBy { it.packageName }
+  }
+
+  /**
+   * The SHA-256s of [pkg]'s signing certificates: (current, current plus those its lineage proves it rotated from). With
+   * several signers, all of them are current. Empty sets if Android does not say.
+   */
+  private fun certificates(pkg: String): Pair<Set<String>, Set<String>> {
+    val si = runCatching { context.packageManager.getPackageInfo(pkg, PackageManager.GET_SIGNING_CERTIFICATES).signingInfo }.getOrNull()
+      ?: return emptySet<String>() to emptySet()
+    fun hex(sig: android.content.pm.Signature) = dev.penlab.app.plugins.catalog.CatalogChecks.sha256Hex(sig.toByteArray())
+    if (si.hasMultipleSigners()) {
+      val all = si.apkContentsSigners.orEmpty().map(::hex).toSet()
+      return all to all
+    }
+    // Oldest first, the current certificate last.
+    val history = si.signingCertificateHistory.orEmpty().map(::hex)
+    return setOfNotNull(history.lastOrNull()) to history.toSet()
   }
 
   private companion object {
@@ -140,6 +167,14 @@ class ExternalPluginManager(
   private val main = Handler(Looper.getMainLooper())
   private val env = ExternalEnv(File(context.cacheDir, "plugin-io"))
   private var discovered: List<DiscoveredPlugin> = emptyList()
+
+  /** [discovered] is a real scan (before the first one, an empty list must not stop a running page capture). Main thread. */
+  private var hasScanned = false
+
+  init {
+    // A crash switch-off happens inside a call, on any thread: a page capture the plugin started must stop as well.
+    registry.onSwitchedOff = { main.post(::syncPageCapture) }
+  }
 
   /** What Settings lists. */
   var rows by mutableStateOf<List<PluginRow>>(emptyList())
@@ -166,6 +201,7 @@ class ExternalPluginManager(
         }
       main.post {
         discovered = scanned
+        hasScanned = true
         apply()
       }
     }
@@ -174,7 +210,7 @@ class ExternalPluginManager(
   /** The user flipped [pkg]'s switch. Returns false if a consent dialog must be shown first ([accept] finishes it). */
   fun setEnabled(pkg: String, on: Boolean): Boolean {
     val plugin = discovered.firstOrNull { it.packageName == pkg } ?: return true
-    return when (val step = consent.step(pkg, plugin.trusted, on)) {
+    return when (val step = consent.step(plugin.consentSubject(), on)) {
       is ConsentStep.Apply -> {
         consent.apply(pkg, step.on)
         apply()
@@ -203,13 +239,16 @@ class ExternalPluginManager(
 
   /** The user accepted [pkg]'s consent dialog. */
   fun accept(pkg: String) {
-    consent.accept(pkg)
+    val plugin = discovered.firstOrNull { it.packageName == pkg } ?: return
+    consent.accept(plugin.consentSubject())
     apply()
   }
 
   /** Recomputes [rows] and swaps the enabled plugins into the registry. Main thread. */
   private fun apply() {
-    val enabled = discovered.filter { it.manifest != null && consent.isEnabled(it.packageName, it.trusted) }
+    // Consents saved before PenLab kept records cover each plugin as it is now (once): nobody is asked again for that.
+    if (hasScanned) discovered.filter { it.manifest != null }.forEach { consent.migrate(it.consentSubject()) }
+    val enabled = discovered.filter { it.manifest != null && consent.isEnabled(it.consentSubject()) }
     registry.replaceExternal(
       enabled.map { ExternalPlugin(it.manifest!!, it.packageName, transportFor(ComponentName(it.packageName, it.serviceName)), env, it.icons) }
     )
@@ -217,9 +256,23 @@ class ExternalPluginManager(
     // leaving its switch on with nothing happening (a copied sample-plugin that kept the sample's id).
     val duplicates = PluginRows.duplicateIdProblems(enabled)
     rows = discovered.map {
-      PluginRows.row(it, consent.isEnabled(it.packageName, it.trusted), it.manifest?.id?.let(registry::isSwitchedOff) == true, duplicates[it.packageName])
+      val subject = it.consentSubject()
+      PluginRows.row(it, consent.isEnabled(subject), it.manifest?.id?.let(registry::isSwitchedOff) == true, duplicates[it.packageName], consent.changedSinceConsent(subject))
     }
     version++
+    syncPageCapture()
+  }
+
+  /** Tells page capture which plugins may still capture, so one switched off (or crashed) stops recording the page. Main thread. */
+  private fun syncPageCapture() {
+    if (!hasScanned) return
+    val ids = discovered.mapNotNull { it.manifest?.id }
+    val mayCapture = discovered
+      .filter { p -> p.manifest?.capabilities.orEmpty().any { it is CapabilityDecl.PageCaptureDecl } && consent.isEnabled(p.consentSubject()) }
+      .mapNotNull { it.manifest?.id }
+      .filter(registry::isEnabled)
+      .toSet()
+    dev.penlab.app.plugins.host.PageCaptureHost.pluginsChanged(mayCapture, ids.filter(registry::isSwitchedOff).toSet())
   }
 
   private companion object {
@@ -244,7 +297,7 @@ object PluginRows {
     return problems
   }
 
-  fun row(plugin: DiscoveredPlugin, enabled: Boolean, switchedOff: Boolean, extraProblem: String? = null): PluginRow {
+  fun row(plugin: DiscoveredPlugin, enabled: Boolean, switchedOff: Boolean, extraProblem: String? = null, changedSinceConsent: Boolean = false): PluginRow {
     val m = plugin.manifest
     val readsFolderNames = m?.capabilities.orEmpty().any {
       it is CapabilityDecl.ScreenDecl && PenLabBridge.INPUT_FOLDER_NOTEBOOKS in it.inputs
@@ -261,6 +314,7 @@ object PluginRows {
       readsFolderNotebooks = readsFolderNames,
       hasSettings = m?.settingsScreen != null,
       capturesPage = m?.capabilities.orEmpty().any { it is CapabilityDecl.PageCaptureDecl },
+      changedSinceConsent = changedSinceConsent,
     )
   }
 

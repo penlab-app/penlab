@@ -47,6 +47,25 @@ class PageCapturePolicyTest {
   }
 
   @Test
+  fun aPluginSwitchedOffAfterACrashIsRefusedThoughTheUsersSwitchIsOn() {
+    val crashed = recorder.copy(switchedOffThisSession = true)
+    assertEquals(PAGE_CAPTURE_SWITCHED_OFF, PageCapturePolicy.decide("org.example.recorder", listOf(crashed), screenOpen = true))
+  }
+
+  @Test
+  fun aCaptureEndsWhenItsPluginMayNoLongerCapture() {
+    val sessions = PageCaptureSessions<String, String>()
+    sessions.start("rec", 10, "owner-a", "capture-1")
+    // Another plugin was switched off: this capture goes on.
+    assertNull(sessions.stopUnless { it == "rec" })
+    assertTrue(sessions.isCurrent("capture-1"))
+    // Its own plugin was switched off (or crashed): it ends and is handed back to be let go of.
+    assertSame("capture-1", sessions.stopUnless { it != "rec" }?.payload)
+    assertNull(sessions.current)
+    assertNull(sessions.stopUnless { false }) // nothing left to stop
+  }
+
+  @Test
   fun nothingIsCapturedWhilePenLabsScreenIsClosed() {
     assertEquals(PAGE_CAPTURE_NO_SCREEN, PageCapturePolicy.decide("org.example.recorder", listOf(recorder), screenOpen = false))
     // The permission problems come first: the plugin learns what to fix, not just "open PenLab".

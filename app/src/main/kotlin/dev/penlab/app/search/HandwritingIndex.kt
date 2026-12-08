@@ -259,7 +259,7 @@ class HandwritingIndex(
           val stream = when {
             crypto != null -> java.io.ByteArrayInputStream(crypto.readBytes(file, file.name))
             dev.penlab.app.security.EncryptedFileCodec.isEncrypted(file) -> return emptyList()
-            else -> AtomicFile(file).openRead()
+            else -> dev.penlab.app.ink.openCommitted(file) // never AtomicFile.openRead(): see openCommitted
           }
           stream.bufferedReader().useLines { rows ->
             val list = ArrayList<Line>()

@@ -12,61 +12,160 @@ import org.junit.Test
 class PluginConsentTest {
   private class MemoryStore : ConsentStore {
     val enabled = HashMap<String, Boolean>()
-    val consented = HashSet<String>()
+    val consents = HashMap<String, StoredConsent>()
     override fun enabled(pkg: String) = enabled[pkg]
     override fun setEnabled(pkg: String, enabled: Boolean) { this.enabled[pkg] = enabled }
-    override fun consented(pkg: String) = pkg in consented
-    override fun setConsented(pkg: String) { consented += pkg }
+    override fun consent(pkg: String) = consents[pkg]
+    override fun setConsent(pkg: String, record: ConsentRecord) { consents[pkg] = StoredConsent.Given(record) }
   }
 
   private val store = MemoryStore()
   private val consent = PluginConsent(store)
 
+  private val certA = "aa".repeat(32)
+  private val certB = "bb".repeat(32)
+
+  private fun trusted(pkg: String = "trusted.pkg") = ConsentSubject(pkg, trusted = true, sensitive = emptySet(), currentCertificates = setOf(certA))
+
+  private fun other(pkg: String = "other.pkg", sensitive: Set<String> = emptySet(), cert: String = certA, lineage: Set<String> = setOf(cert)) =
+    ConsentSubject(pkg, trusted = false, sensitive = sensitive, currentCertificates = setOf(cert), knownCertificates = lineage)
+
   @Test
   fun trustedIsOnByDefaultAndOthersAreOff() {
-    assertTrue(consent.isEnabled("trusted.pkg", trusted = true))
-    assertFalse(consent.isEnabled("other.pkg", trusted = false))
+    assertTrue(consent.isEnabled(trusted()))
+    assertFalse(consent.isEnabled(other()))
   }
 
   @Test
   fun theUsersChoiceBeatsTheDefault() {
     consent.apply("trusted.pkg", false)
-    assertFalse(consent.isEnabled("trusted.pkg", trusted = true))
+    assertFalse(consent.isEnabled(trusted()))
     consent.apply("trusted.pkg", true)
-    assertTrue(consent.isEnabled("trusted.pkg", trusted = true))
+    assertTrue(consent.isEnabled(trusted()))
   }
 
   @Test
   fun anUntrustedPluginAsksOnceThenNeverAgain() {
-    assertTrue(consent.step("other.pkg", trusted = false, wantOn = true) is ConsentStep.AskConsent)
-    consent.accept("other.pkg") // the user pressed "Switch on"
-    assertTrue(consent.isEnabled("other.pkg", trusted = false))
+    assertTrue(consent.step(other(), wantOn = true) is ConsentStep.AskConsent)
+    consent.accept(other()) // the user pressed "Switch on"
+    assertTrue(consent.isEnabled(other()))
     consent.apply("other.pkg", false) // switched off later
-    assertFalse(consent.isEnabled("other.pkg", trusted = false))
-    val again = consent.step("other.pkg", trusted = false, wantOn = true)
+    assertFalse(consent.isEnabled(other()))
+    val again = consent.step(other(), wantOn = true)
     assertTrue(again is ConsentStep.Apply && again.on) // no second dialog
   }
 
   @Test
   fun decliningTheDialogChangesNothing() {
-    consent.step("other.pkg", trusted = false, wantOn = true) // the dialog is shown, the user cancels: accept() never runs
-    assertFalse(consent.isEnabled("other.pkg", trusted = false))
+    consent.step(other(), wantOn = true) // the dialog is shown, the user cancels: accept() never runs
+    assertFalse(consent.isEnabled(other()))
     assertNull(store.enabled("other.pkg"))
-    assertFalse(store.consented("other.pkg"))
+    assertNull(store.consent("other.pkg"))
   }
 
   @Test
   fun switchingOffAndTrustedNeverAsk() {
-    val off = consent.step("other.pkg", trusted = false, wantOn = false)
+    val off = consent.step(other(), wantOn = false)
     assertTrue(off is ConsentStep.Apply && !off.on)
-    val on = consent.step("trusted.pkg", trusted = true, wantOn = true)
+    val on = consent.step(trusted(), wantOn = true)
     assertTrue(on is ConsentStep.Apply && on.on)
   }
 
   @Test
   fun consentOfOnePluginDoesNotCoverAnother() {
-    consent.accept("a.pkg")
-    assertTrue(consent.step("b.pkg", trusted = false, wantOn = true) is ConsentStep.AskConsent)
+    consent.accept(other("a.pkg"))
+    assertTrue(consent.step(other("b.pkg"), wantOn = true) is ConsentStep.AskConsent)
+  }
+
+  @Test
+  fun gainingPageCaptureAsksAgainAndSwitchesItOffMeanwhile() {
+    consent.accept(other())
+    val updated = other(sensitive = setOf(ConsentScope.PAGE_CAPTURE))
+    assertFalse(consent.isEnabled(updated)) // already on, but it does not keep running with the new reach
+    assertTrue(consent.changedSinceConsent(updated))
+    assertTrue(consent.step(updated, wantOn = true) is ConsentStep.AskConsent)
+    consent.accept(updated)
+    assertTrue(consent.isEnabled(updated))
+    assertFalse(consent.changedSinceConsent(updated))
+  }
+
+  @Test
+  fun aNewPermissionAsksAgainButLosingOneDoesNot() {
+    consent.accept(other(sensitive = setOf("permission:network", ConsentScope.PAGE_CAPTURE)))
+    assertTrue(consent.isEnabled(other(sensitive = setOf(ConsentScope.PAGE_CAPTURE))))
+    assertFalse(consent.isEnabled(other(sensitive = setOf("permission:network", "permission:microphone", ConsentScope.PAGE_CAPTURE))))
+  }
+
+  @Test
+  fun anotherCertificateAsksAgain() {
+    consent.accept(other(cert = certA))
+    val resigned = other(cert = certB) // same package, someone else's key
+    assertFalse(consent.isEnabled(resigned))
+    assertTrue(consent.changedSinceConsent(resigned))
+    assertTrue(consent.step(resigned, wantOn = true) is ConsentStep.AskConsent)
+  }
+
+  @Test
+  fun aKeyRotationTheLineageProvesDoesNotAsk() {
+    consent.accept(other(cert = certA))
+    // Signed with a new key AND carrying Android's proof that it rotated from the consented one: the same developer.
+    val rotated = other(cert = certB, lineage = setOf(certA, certB))
+    assertTrue(consent.isEnabled(rotated))
+    assertFalse(consent.changedSinceConsent(rotated))
+  }
+
+  @Test
+  fun aConsentFromBeforeRecordsIsKeptAndThenRecordsThePluginAsItIs() {
+    store.enabled["other.pkg"] = true
+    store.consents["other.pkg"] = StoredConsent.Legacy // what 0.1.4 saved
+    val now = other(sensitive = setOf(ConsentScope.PAGE_CAPTURE))
+    assertTrue(consent.isEnabled(now)) // no question just because PenLab was updated
+    consent.migrate(now)
+    assertEquals(StoredConsent.Given(ConsentRecord(setOf(ConsentScope.PAGE_CAPTURE), setOf(certA))), store.consent("other.pkg"))
+    assertTrue(consent.isEnabled(now))
+    // From then on, a change is noticed.
+    assertFalse(consent.isEnabled(now.copy(sensitive = setOf(ConsentScope.PAGE_CAPTURE, ConsentScope.FOLDER_NOTEBOOKS))))
+    assertFalse(consent.isEnabled(other(sensitive = setOf(ConsentScope.PAGE_CAPTURE), cert = certB)))
+  }
+
+  @Test
+  fun aConsentFromBeforeRecordsIsNotMigratedWithoutTheCertificate() {
+    store.consents["other.pkg"] = StoredConsent.Legacy
+    consent.migrate(ConsentSubject("other.pkg", trusted = false, sensitive = emptySet(), currentCertificates = emptySet()))
+    assertEquals(StoredConsent.Legacy, store.consent("other.pkg")) // tried again on the next scan
+  }
+
+  @Test
+  fun migratingLeavesARecordedConsentAlone() {
+    consent.accept(other())
+    consent.migrate(other(sensitive = setOf(ConsentScope.PAGE_CAPTURE)))
+    assertFalse(consent.isEnabled(other(sensitive = setOf(ConsentScope.PAGE_CAPTURE))))
+  }
+
+  @Test
+  fun anUntrustedPluginOnWithoutAnyConsentIsOff() {
+    // Switched on while it was Trusted (it shared PenLab's certificate then): now another developer's, it must ask.
+    store.enabled["other.pkg"] = true
+    assertFalse(consent.isEnabled(other()))
+    assertTrue(consent.step(other(), wantOn = true) is ConsentStep.AskConsent)
+  }
+
+  @Test
+  fun theScopeNamesWhatTheDialogNames() {
+    val json = """{ "id": "x", "name": "X", "apiVersion": 2, "permissions": ["network"], "capabilities": [
+      { "kind": "pageCapture", "id": "page", "label": "Record only the page" },
+      { "kind": "pageAction", "id": "a", "label": "A" } ] }"""
+    val manifest = (ManifestParser.parse(json) as ManifestParse.Ok).manifest
+    assertEquals(setOf(ConsentScope.PAGE_CAPTURE, "permission:network"), ConsentScope.of(manifest))
+    assertEquals(emptySet<String>(), ConsentScope.of(null))
+  }
+
+  @Test
+  fun theDialogSaysWhenItAsksAgain() {
+    val row = PluginRow("x.pkg", "X", emptyList(), emptyList(), trusted = false, enabled = false, switchedOff = false, problem = null, changedSinceConsent = true)
+    assertTrue("asks again" in pluginConsentText(row))
+    assertTrue("Changed since you switched it on" in pluginSummary(row)) // the row says so before the switch is touched
+    assertFalse("asks again" in pluginConsentText(PluginRow("x.pkg", "X", emptyList(), emptyList(), trusted = false, enabled = false, switchedOff = false, problem = null)))
   }
 
   @Test
@@ -176,8 +275,8 @@ class PluginCrashStateTest {
       object : ConsentStore {
         override fun enabled(pkg: String) = store[pkg]
         override fun setEnabled(pkg: String, enabled: Boolean) { store[pkg] = enabled }
-        override fun consented(pkg: String) = true
-        override fun setConsented(pkg: String) {}
+        override fun consent(pkg: String): StoredConsent = StoredConsent.Legacy
+        override fun setConsent(pkg: String, record: ConsentRecord) {}
       },
     )
     val registry = dev.penlab.app.plugins.PluginRegistry(emptyList())
@@ -185,7 +284,7 @@ class PluginCrashStateTest {
     registry.replaceExternal(listOf(plugin))
     registry.disable(plugin, RuntimeException("boom"))
     assertTrue(registry.isSwitchedOff("p.id"))
-    assertTrue(consent.isEnabled("x.pkg", trusted = true)) // crash did not touch the saved choice
+    assertTrue(consent.isEnabled(ConsentSubject("x.pkg", trusted = true, sensitive = emptySet(), currentCertificates = emptySet()))) // crash did not touch the saved choice
     registry.reenable("p.id")
     assertFalse(registry.isSwitchedOff("p.id"))
     assertTrue(registry.isEnabled("p.id"))

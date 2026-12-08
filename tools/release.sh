@@ -4,24 +4,40 @@
 #   tools/release.sh 0.1.1 "What changed, one line per item"
 #   tools/release.sh 0.2.0-beta.1 "..."      (a version with "-" becomes a GitHub pre-release)
 #
-# 1. Checks the version (MAJOR.MINOR.PATCH, optional -pre), a clean working tree, and that the tag is new.
+# 1. Checks the version (MAJOR.MINOR.PATCH, optional -pre), a clean working tree (untracked files too), and that the tag is new.
 # 2. Tags HEAD v<version>, so the build's versionName is exactly <version> (app/build.gradle.kts).
 # 3. Builds the release APK (needs the shared key in ~/.config/penlab/keystore.properties, or every
 #    user's update is refused as "signed differently"); checks the signer is CN=PenLab and the version.
 # 4. Pushes the tag and creates the GitHub release on penlab-app/penlab with the APK and its SHA-256.
 # The release is PUBLIC (the repo is). Plugin APKs are never attached here.
+# If anything fails after step 2, the tag is removed again (from origin too, if it was pushed).
 set -euo pipefail
 cd "$(dirname "$0")/.."
 ver="${1:?usage: tools/release.sh <version, e.g. 0.1.1> \"release notes\"}"
 notes="${2:?usage: tools/release.sh <version> \"release notes\"}"
 [[ "$ver" =~ ^[0-9]+\.[0-9]+\.[0-9]+(-[0-9A-Za-z.]+)?$ ]] || { echo "Version must look like 0.1.1 or 0.2.0-beta.1" >&2; exit 1; }
 tag="v$ver"; repo=penlab-app/penlab
-[ -z "$(git status --porcelain --untracked-files=no)" ] || { echo "Commit first: the version comes from git." >&2; exit 1; }
+# Untracked files count too: a stray source file under app/ would be built into the APK without being in the tag.
+[ -z "$(git status --porcelain --untracked-files=normal)" ] || { echo "Commit first (or remove untracked files): the release must be exactly the tagged commit." >&2; git status --short >&2; exit 1; }
+[ -n "${ANDROID_HOME:-}" ] || { echo "ANDROID_HOME is not set (apksigner and aapt2 come from it)." >&2; exit 1; }
 git rev-parse -q --verify "refs/tags/$tag" >/dev/null && { echo "Tag $tag already exists." >&2; exit 1; }
 gh release view "$tag" -R "$repo" >/dev/null 2>&1 && { echo "Release $tag already exists." >&2; exit 1; }
 
 git tag "$tag"
-trap 'echo "Failed: removing local tag $tag" >&2; git tag -d "$tag" >/dev/null' ERR
+# From here on, any way out other than the very end undoes the tag: an EXIT trap, because an ERR trap misses some exits
+# (a `set -u` error on an unset variable). The remote tag is deleted only if this run pushed it.
+published=0; pushed=0
+undo_tag() {
+  [ "$published" = 1 ] && return
+  echo "Failed: removing local tag $tag" >&2
+  git tag -d "$tag" >/dev/null 2>&1 || true
+  if [ "$pushed" = 1 ]; then
+    echo "Removing the pushed tag $tag from origin" >&2
+    git push -q origin ":refs/tags/$tag" || echo "Could not remove it: run  git push origin :refs/tags/$tag" >&2
+    gh release view "$tag" -R "$repo" >/dev/null 2>&1 && echo "A release $tag exists on GitHub: check it, and delete it with  gh release delete $tag -R $repo" >&2
+  fi
+}
+trap undo_tag EXIT
 ./gradlew -q :app:assembleRelease
 apk=app/build/outputs/apk/release/app-release.apk
 bt=$(ls -d "$ANDROID_HOME"/build-tools/* | sort -V | tail -1)
@@ -56,9 +72,10 @@ out="app/build/outputs/apk/release/penlab-$ver.apk"; cp "$apk" "$out"
 sha=$(sha256sum "$out" | cut -d' ' -f1)
 pre=(); [[ "$ver" == *-* ]] && pre=(--prerelease)
 git push -q origin "$tag"
-trap - ERR
+pushed=1
 gh release create "$tag" "$out" -R "$repo" --verify-tag "${pre[@]}" --title "PenLab $ver" --notes "$notes
 
 Install: open the APK on the tablet, or add https://github.com/$repo in Obtainium. Already installed: Settings › Updates › Check for updates.
 SHA-256 of penlab-$ver.apk: $sha"
+published=1
 echo "Published $tag ($sha)"

@@ -24,6 +24,16 @@ Work in progress, not released yet.
 
 ### Fixed
 
+- A plugin you switched on stays covered by your consent only as long as it is the same: if an update adds something sensitive (page recording, reading notebook names, a new permission) or it comes signed by another certificate, it is switched off until you agree again. A key change the plugin proves with Android's signing lineage does not ask. Plugins you allowed before this version are not asked again.
+- Plugin status updates no longer cost one screen redraw each: a burst shares one, and statuses from plugins that are switched off cause none.
+- Tapping "Install the update" twice started two downloads into the same file, which could end with no APK to install. A second tap now does nothing while the download runs, each download has its own temporary file, and a download that cannot be put in place is reported as failed.
+- A page capture or status chip could stay on for good when a plugin sent an owner token from PenLab's own process (its end can't be watched); such tokens are now refused.
+- SDK `PenLabPageCaptureClient`: a capture restarted after PenLab came back could reach PenLab after `stop()` and keep recording; restart and stop are now sent one after the other.
+- `tools/release.sh`: a failed release now always removes its tag (also from GitHub when it was already pushed), checks ANDROID_HOME before tagging, and refuses to release with untracked files in the tree.
+- Page recording by a plugin now stops when the plugin is switched off, or switched off after a crash; a plugin switched off after a crash can no longer start one.
+- Undo after reopening a notebook could apply steps saved for different strokes when only the number of strokes matched. The saved undo history now carries a fingerprint of the strokes and is dropped if it does not match (history saved by older versions is dropped once).
+- A plugin adding a page to a notebook whose page file could not be read replaced the whole notebook with that one page. An unreadable page file is now never overwritten (turning a notebook was affected the same way); PenLab says it could not be read instead.
+- The last strokes saved when closing a notebook could be lost if the library search or the covers read that notebook at the same moment: their read deleted the save in progress. Reads now never touch a save that is still being written.
 - A tap on empty page now lets go of a tapped photo or diagram with any tool, not only the lasso.
 - PDF pages no longer flicker between sharp and blurry when zoomed in: the pages made ahead of
   time could push the page in view out of memory, over and over.

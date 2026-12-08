@@ -153,7 +153,11 @@ class PluginRegistry(candidates: List<Plugin>, private val onDisabled: (message:
     if (!disabled.add(id)) return
     Log.e(TAG, "Plugin $id switched off", cause)
     onDisabled("“${plugin.name}” stopped working and is switched off until PenLab restarts.")
+    onSwitchedOff?.invoke(id)
   }
+
+  /** Called (on any thread) after [disable] switched a plugin off, with its id: what it was doing outside a call must stop too. */
+  @Volatile var onSwitchedOff: ((pluginId: String) -> Unit)? = null
 
   private inline fun <reified T : Capability> entries(): List<Entry<T>> =
     loaded.filter { it.plugin.id !in disabled }.flatMap { l -> l.capabilities.filterIsInstance<T>().map { Entry(l.plugin, it, l.external) } }

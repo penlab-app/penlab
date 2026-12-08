@@ -305,7 +305,7 @@ Read everything with `PenLabScreenContract.readRequest(intent)`, which returns a
 | `pageImage` | `EXTRA_PAGE_IMAGE` | Uri of the page as a JPEG; only with the `page` input. |
 | `notebookImages`, `notebookPages` | `EXTRA_NOTEBOOK_IMAGES`, `EXTRA_NOTEBOOK_PAGES` | Uris of the written pages as JPEGs and their 1-based page numbers; only with the `notebook` input. |
 | `selectionItemsJson`, `selectionItemFiles` | `EXTRA_SELECTION_ITEMS`, `EXTRA_SELECTION_ITEM_FILES` | The selected items as JSON and their picture Uris; only with the `items` input. Decode the JSON with `PluginRequest.readSelectionItemsJson`. |
-| `hostFeatures` | `EXTRA_HOST_FEATURES` | What this PenLab does for screens: `screen-inputs`, `rename`, `open-target`, `folder-menu`, `background-work`. Empty from an older PenLab. |
+| `hostFeatures` | `EXTRA_HOST_FEATURES` | What this PenLab does for screens: `screen-inputs`, `rename`, `open-target`, `folder-menu`, `background-work`, `plugin-status`, `page-capture`. Empty from an older PenLab. |
 | `folderRoot` | `EXTRA_FOLDER_ROOT` | The locked root folder containing `notebookFolder` when there is one, otherwise `notebookFolder` itself. |
 | `folderNotebooksJson` | `EXTRA_FOLDER_NOTEBOOKS` | Read-only JSON array of `{"id","title","folder","pageCount","modified"}` for notebooks under `folderRoot`; only with the `folderNotebooks` input. |
 
@@ -388,6 +388,140 @@ if (!PenLabScreenContract.isCalledByPenLab(this)) { finish(); return }
 
 Target SDK 35 and later draw edge to edge: pad your content with the system-bar insets. The sample's `HelloActivity` does this and also sets the status-bar icon colour from `ScreenTheme.darkUi`.
 
+## Showing an ongoing state
+
+Some plugins do something that lasts while the user writes: a recording, a long upload. The user should see at a glance that it is going on and stop it with one tap, without opening a menu or the notification shade. A plugin can show such a state as a **status chip** in PenLab's top bar, next to the file name:
+
+```text
+ [ <  Lecture 5  ... ]  [ (o) 12:34  [pause] [stop] | [gear] ]        [ search  - 100% +  full screen ]
+                          '- time -'  '- your buttons -'  '- your settings screen
+```
+
+- a dot (red for something `live`, such as a recording; a quieter accent dot otherwise; grey while paused),
+- a running timer, or your label when there is no timer, with "paused" after it while paused,
+- up to three buttons of yours (pause, resume, stop, or your own words),
+- a gear that opens your settings screen, if your manifest names one ([`settings`](manifest.md#settings)).
+
+A tap on the dot and time opens one of your screens (`open`), for example full controls.
+
+### Sending the state
+
+Use `PenLabStatusClient`. Send a new `PluginStatus` whenever the state **changes** (started, paused, resumed); PenLab runs the clock itself, so never send one per second. Clear it when it is over.
+
+```kotlin
+val status = PenLabStatusClient(applicationContext, "dev.example.penlab.recorder") // your manifest id
+
+fun publish(recordedMs: Long, paused: Boolean) =
+  status.show(
+    PluginStatus(
+      label = "Recording",
+      elapsedMs = recordedMs,                                  // the timer's value now...
+      atElapsedRealtimeMs = SystemClock.elapsedRealtime(),     // ...measured at this moment
+      paused = paused,
+      actions = listOf(
+        if (paused) StatusAction("resume", "Resume", PluginStatus.ICON_RESUME) else StatusAction("pause", "Pause", PluginStatus.ICON_PAUSE),
+        StatusAction("stop", "Stop and save", PluginStatus.ICON_STOP),
+      ),
+      open = "controls",                                       // one of your screen ids, or null
+    )
+  )
+
+status.clear() // when it ends
+```
+
+Send it from the place where the state really changes (your service), not from the button handlers: then a pause from your notification updates the chip too.
+
+| `PluginStatus` field | Default | Meaning |
+|---|---|---|
+| `label` | required | What is going on, at most 40 characters (`MAX_LABEL`). Shown when there is no timer; always read out by screen readers. |
+| `elapsedMs`, `atElapsedRealtimeMs` | no timer | The timer's value and when it was measured, on `SystemClock.elapsedRealtime()` (the clock both apps share). |
+| `paused` | `false` | The timer stands still and the chip says "paused". |
+| `live` | `true` | Red dot. Use `false` for work that is not recording or sending anything. |
+| `actions` | none | At most three (`MAX_ACTIONS`) `StatusAction(id, label, icon)`. `icon` is `ICON_PAUSE`, `ICON_RESUME` or `ICON_STOP`; any other value (or none) shows `label` as text. |
+| `open` | none | The `id` of one of your `screen` capabilities, opened by a tap on the time. |
+
+### When a button is tapped
+
+PenLab calls your service's `run` with `PenLabBridge.CAP_STATUS_ACTION` (`"penlab:status-action"`); `PluginCall.statusAction` is the button's `id`. Do the action and answer at once with `PluginResult.None` (or `Error` / `Message` text for PenLab to show), then send the new status. The call has the same 10 second limit as the media controls. A slow or failed answer only shows a message: it does **not** switch your plugin off, so a recording is never cut short by a missed tap.
+
+```kotlin
+override fun onRun(call: PluginCall): PluginResult =
+  when (call.statusAction) {
+    "pause" -> { recorder.pause(); PluginResult.None }
+    "stop" -> { recorder.stop(); PluginResult.None }
+    else -> PluginResult.Error("Nothing to do for ${call.capabilityId}.")
+  }
+```
+
+### What PenLab guarantees
+
+- **Only switched-on plugins.** PenLab's exported service `dev.penlab.app/.plugins.host.PluginStatusService` (`PenLabBridge.HOST_STATUS_SERVICE`, AIDL `IPenLabStatusHost`) takes statuses only from apps that declare a `dev.penlab.PLUGIN` service, and shows one only while the plugin whose `id` it names is on and belongs to the calling app. Switch the plugin off and its chip goes; switch it on again while it still runs and the chip is back.
+- **No stale chips.** Every call carries a binder object of your process; PenLab watches it and removes your chip when your process dies. If PenLab's process restarts, `PenLabStatusClient` sends your last status again by itself.
+- **One per plugin, two at a time.** A plugin has one status (a new one replaces it). PenLab shows at most two chips, oldest first; a third waits until one ends.
+- **Where it shows.** On the note screen, in normal and full screen. In Present mode only while the user shows the tools with the pencil button: a screen recording or the projector would otherwise show it to the class. Not on the library screen. Keep a notification as well: it is the control when PenLab is not in front.
+- **Calls never block you.** `setStatus` and `clearStatus` are `oneway`. With no PenLab installed, or a PenLab older than this feature (it has no status service, so the bind fails), every call does nothing.
+
+`PenLabStatusClient` keeps PenLab bound while a status is shown (from `show` until `clear`), like `PenLabHostClient` does for media.
+
+## Recording the page
+
+A screen recorder that films the whole screen also films PenLab's toolbar, its own status chip and every notification. With **page capture**, PenLab draws only the page into a Surface you hand over, typically your video encoder's input Surface: the paper and its ruling, PDF pages, pictures and text boxes, the committed ink, the line being written and the laser. All of PenLab's tools stay usable meanwhile, and Android's screen-capture dialog is not needed because nothing of the screen is captured.
+
+```text
+  your encoder's input Surface  --start(surface, w, h)-->  PenLab draws the page into it, fitted to w x h
+                                <--------------------------  (frames whenever the page changes; none while it is still)
+```
+
+### Asking for it
+
+1. Declare a [`pageCapture`](manifest.md#pagecapture) capability in your manifest. The user is told about it in the consent dialog and under Details in Settings.
+2. **Before** you commit to page capture (for a recorder: before you skip Android's capture dialog), ask with `PenLabPageCaptureClient.probe` from your activity. It answers on the main thread with a `PAGE_CAPTURE_*` code; anything but `PAGE_CAPTURE_OK` means: record some other way while your activity is still visible.
+3. In your service, off the main thread: `connect`, then `start(surface, width, height)`, and `release()` when the recording ends.
+
+```kotlin
+// Activity (main thread)
+PenLabPageCaptureClient.probe(this, "dev.example.penlab.recorder", 1500) { code ->
+  if (code == PenLabBridge.PAGE_CAPTURE_OK) startPageRecording()
+  else { toast(PenLabPageCaptureClient.describe(code)); startScreenRecording() }
+}
+
+// Service (worker thread)
+val capture = PenLabPageCaptureClient(applicationContext, "dev.example.penlab.recorder")
+capture.onLost = { code -> stopRecording("PenLab stopped drawing the page") }
+check(capture.connect(2000))
+val code = capture.start(encoderInputSurface, 1728, 1080)
+...
+capture.release()
+```
+
+| `PenLabBridge` code | Value | Meaning |
+|---|---|---|
+| `PAGE_CAPTURE_OK` | 0 | Allowed (check) or drawing (start). |
+| `PAGE_CAPTURE_NOT_A_PLUGIN` | 1 | Your app is not a plugin PenLab finds, or its manifest `id` is not the one you sent. |
+| `PAGE_CAPTURE_SWITCHED_OFF` | 2 | The user has your plugin switched off. |
+| `PAGE_CAPTURE_NOT_DECLARED` | 3 | Your manifest has no `pageCapture` capability. |
+| `PAGE_CAPTURE_BUSY` | 4 | Another app is capturing the page. |
+| `PAGE_CAPTURE_BAD_REQUEST` | 5 | No Surface, or a side outside 16..8192 pixels. |
+| `PAGE_CAPTURE_NO_SCREEN` | 6 | PenLab's screen is not open (for example, a quick-settings tile used in another app). |
+| `PAGE_CAPTURE_UNAVAILABLE` | -1 | Set by the client: no PenLab, an older PenLab, or no answer in time. |
+
+`describe(code)` gives a short sentence for the user.
+
+### What PenLab draws, and when
+
+- **The page, fitted, never cropped.** The user's view of the page (between the toolbars) is widened or heightened to your `width` / `height` shape, as on a projector, so the picture shows a little more page at the sides rather than cut anything off. Pass your encoder's real buffer size.
+- **Frames only when something changes.** While the user writes, pans or the laser fades, PenLab draws at the display's rate (up to 120 a second); on a still page it draws nothing. Repeat the last frame yourself if your encoder needs a steady rate (the Screen recorder's GL relay does).
+- **A first frame at once.** Right after `start`, PenLab draws the open page, or an empty desk when the library is open, so you can tell "PenLab draws" from "nothing arrives".
+- **No notebook.** When the notebook is closed (the library, or a locked folder's notebook closing as PenLab is left), PenLab draws an empty desk. When PenLab is left with the notebook still open (home, another app), the last frame stays. A notebook opened later, or PenLab's screen recreated (rotation), is followed from its first frame.
+- **How it looks.** Committed ink is drawn as round lines of the brush's base width, as on the projector: pressure-varying width, tilt and brush textures are not reproduced. The lasso and its handles, rulers and protractors, the eraser circle, menus, panels and chips are not drawn. A selection being dragged or resized shows at its new place when it is dropped (selected pictures are hidden during the drag); lines drawn along the ruler and straight lines show once finished; a text box shows its text once it is committed.
+
+### What PenLab guarantees
+
+- **Checked at every start, strictly.** PenLab's exported service `dev.penlab.app/.plugins.host.PageCaptureService` (`PenLabBridge.HOST_PAGE_CAPTURE_SERVICE`, AIDL `IPenLabPageCapture`) reads the calling app's own packages at `check` and `start`: one must be an installed plugin app whose manifest `id` is the one you send, that declares `pageCapture` and is switched on, and PenLab's screen must be open. One capture at a time; a second `start` from the same app replaces its capture.
+- **The Surface is held only while capturing.** PenLab lets go of it on `stop` (which returns once PenLab no longer draws into it), on a replacing `start`, and when your process dies (every call carries a binder object of your process that PenLab watches).
+- **PenLab restarting.** If PenLab's process dies while you capture, the client stays bound; when Android brings PenLab back, it starts the capture again on the same Surface, and calls `onLost` if PenLab refuses (its screen is not open then, for example). Until then your encoder gets no new frames.
+- **The pen comes first.** The page is drawn on its own thread from snapshots the note screen publishes at most once per frame; the pen's own path is unchanged. Drawing a second picture still costs the tablet some GPU time while you record.
+
 ## Media
 
 The `media` capability uses the same service-call channel (calls PenLab to the plugin, 10 s timeout) plus a second, reverse channel: PenLab offers an exported service, `dev.penlab.app/.plugins.host.MediaHostService`, which a media plugin binds through `PenLabHostClient`. See [media](media.md).
@@ -405,5 +539,7 @@ The bridge version stays 2 while changes are additive, so a plugin built with a 
 | `"open-target" in ScreenRequest.hostFeatures` | Screens | PenLab understands an `OpenNotebook` (`"type": "open"`) result. |
 | `"folder-menu" in ScreenRequest.hostFeatures` | Screens | PenLab supports `folderMenu` screen placement and `folderNotebooks` input. |
 | `"background-work" in ScreenRequest.hostFeatures` | Screens | PenLab takes over a screen's long work: a `"working"` result, then `penlab:work-result` (see [Handing long work to PenLab](#handing-long-work-to-penlab)). |
+| `"page-capture" in ScreenRequest.hostFeatures` | Screens | PenLab can draw the page into your Surface. A service, tile or activity of your own asks `PenLabPageCaptureClient.probe` instead: it answers `PAGE_CAPTURE_UNAVAILABLE` on an older PenLab (see [Recording the page](#recording-the-page)). |
+| `"plugin-status" in ScreenRequest.hostFeatures` | Screens | PenLab shows status chips and reads the manifest's `settings`. A service or tile cannot see host features and does not need to: `PenLabStatusClient` does nothing on an older PenLab (see [Showing an ongoing state](#showing-an-ongoing-state)). |
 
 See [versioning](index.md#versioning) for how these relate to `API_VERSION`.

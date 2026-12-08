@@ -108,6 +108,8 @@ fun SettingsSheet(
   onPluginConsent: (packageName: String) -> Unit = {},
   /** "Try again" on a plugin that crashed this session. */
   onPluginRetry: (packageName: String) -> Unit = {},
+  /** Opens a plugin's own settings screen (its manifest `settings`); null hides the Settings buttons. */
+  onPluginSettings: ((packageName: String) -> Unit)? = null,
   /** Picks a plugin's .apk from the device's files and hands it to Android's installer (null hides the row). */
   onInstallPlugin: (() -> Unit)? = null,
   /** Opens Android's uninstall prompt for a plugin app (null hides the button). */
@@ -546,6 +548,7 @@ fun SettingsSheet(
                 row = row,
                 onCheckedChange = { on -> if (!onPluginEnabled(row.packageName, on)) consentFor = row },
                 onUninstall = onUninstallPlugin?.let { u -> { u(row.packageName) } },
+                onSettings = onPluginSettings?.takeIf { row.canOpenSettings }?.let { open -> { open(row.packageName) } },
               )
               if (row.canRetry) {
                 TextButton(
@@ -687,7 +690,7 @@ fun SettingsSheet(
  * destructive action is one deliberate step away instead of a red word on every row.
  */
 @Composable
-private fun PluginSettingsRow(row: PluginRow, onCheckedChange: (Boolean) -> Unit, onUninstall: (() -> Unit)?) {
+private fun PluginSettingsRow(row: PluginRow, onCheckedChange: (Boolean) -> Unit, onUninstall: (() -> Unit)?, onSettings: (() -> Unit)? = null) {
   val scheme = MaterialTheme.colorScheme
   var showDetails by remember(row.packageName) { mutableStateOf(false) }
   val textStart = PenLabLayout.iconMedium + PenLabSpacing.md
@@ -715,24 +718,42 @@ private fun PluginSettingsRow(row: PluginRow, onCheckedChange: (Boolean) -> Unit
       }
       Switch(checked = row.switchOn, onCheckedChange = null, enabled = row.switchEnabled, colors = penLabSwitchColors())
     }
-    Row(
-      modifier =
-        Modifier
-          .padding(start = textStart - PenLabSpacing.sm)
-          .heightIn(min = PenLabSpacing.touchTarget)
-          .clip(PenLabShapes.small)
-          .clickable(role = Role.Button) { showDetails = !showDetails }
-          .padding(horizontal = PenLabSpacing.sm),
-      verticalAlignment = Alignment.CenterVertically,
-    ) {
-      Text("Details", color = scheme.primary, style = MaterialTheme.typography.labelLarge)
-      Spacer(Modifier.width(PenLabSpacing.xs))
-      Icon(
-        if (showDetails) PenLabIcons.ChevronUp else PenLabIcons.ChevronDown,
-        contentDescription = null,
-        tint = scheme.primary,
-        modifier = Modifier.size(PenLabLayout.iconSmall),
-      )
+    Row(Modifier.padding(start = textStart - PenLabSpacing.sm), verticalAlignment = Alignment.CenterVertically) {
+      // The plugin's own settings, where people look for them (they were only in the More menu and a tile's long press).
+      if (onSettings != null) {
+        Row(
+          modifier =
+            Modifier
+              .heightIn(min = PenLabSpacing.touchTarget)
+              .clip(PenLabShapes.small)
+              .clickable(role = Role.Button, onClickLabel = "Open ${row.name} settings", onClick = onSettings)
+              .padding(horizontal = PenLabSpacing.sm),
+          verticalAlignment = Alignment.CenterVertically,
+        ) {
+          Icon(PenLabIcons.Settings, contentDescription = null, tint = scheme.primary, modifier = Modifier.size(PenLabLayout.iconSmall))
+          Spacer(Modifier.width(PenLabSpacing.xs))
+          Text("Settings", color = scheme.primary, style = MaterialTheme.typography.labelLarge)
+        }
+        Spacer(Modifier.width(PenLabSpacing.sm))
+      }
+      Row(
+        modifier =
+          Modifier
+            .heightIn(min = PenLabSpacing.touchTarget)
+            .clip(PenLabShapes.small)
+            .clickable(role = Role.Button) { showDetails = !showDetails }
+            .padding(horizontal = PenLabSpacing.sm),
+        verticalAlignment = Alignment.CenterVertically,
+      ) {
+        Text("Details", color = scheme.primary, style = MaterialTheme.typography.labelLarge)
+        Spacer(Modifier.width(PenLabSpacing.xs))
+        Icon(
+          if (showDetails) PenLabIcons.ChevronUp else PenLabIcons.ChevronDown,
+          contentDescription = null,
+          tint = scheme.primary,
+          modifier = Modifier.size(PenLabLayout.iconSmall),
+        )
+      }
     }
     AnimatedVisibility(visible = showDetails) {
       Column(
@@ -777,6 +798,7 @@ internal fun pluginSubtitle(row: PluginRow): String =
     add(row.packageName)
     if (row.capabilities.isNotEmpty()) add(row.capabilities.joinToString(", "))
     if (row.readsFolderNotebooks) add("Reads notebook names in the folder it is opened from")
+    if (row.capturesPage) add("Can record the open page while it records (only the page, not the rest of the screen)")
     add(if (row.permissions.isEmpty()) "Declares no permissions" else "Declares: " + row.permissions.joinToString(", "))
     if (row.switchedOff) add("Stopped working: off until PenLab restarts")
   }.joinToString("\n")
@@ -786,6 +808,7 @@ internal fun pluginConsentText(row: PluginRow): String =
   "This plugin comes from another developer (${row.packageName}); PenLab cannot vouch for it.\n\n" +
     "When you use it, it receives what you give it: the ink and items you select, or the file you import with it. " +
     (if (row.readsFolderNotebooks) "It also reads the names of notebooks in the folder you open it from. " else "") +
+    (if (row.capturesPage) "While you record with it, it receives a video picture of the open page (only the page, not the rest of the screen). " else "") +
     "It can add things to your pages. " +
     (if (row.permissions.isEmpty()) "It declares no extra permissions." else "It declares these permissions: ${row.permissions.joinToString(", ")}.") +
     "\n\nYou can switch it off here at any time."

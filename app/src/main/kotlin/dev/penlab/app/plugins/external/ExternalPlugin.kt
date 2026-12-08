@@ -133,7 +133,8 @@ class ExternalEnv(val ioRoot: File)
  */
 class ExternalPlugin(
   private val manifest: ExternalManifest,
-  private val packageName: String,
+  /** The plugin app's Android package. */
+  val packageName: String,
   private val transport: PluginTransport,
   private val env: ExternalEnv,
   private val icons: Map<String, ImageBitmap> = emptyMap(),
@@ -141,6 +142,25 @@ class ExternalPlugin(
   override val id get() = manifest.id
   override val name get() = manifest.name
   override val apiVersion = API_VERSION
+
+  /** The `id` of the plugin's settings screen (manifest `settings`), or null. */
+  val settingsScreen: String? get() = manifest.settingsScreen
+
+  /**
+   * The user tapped button [action] on this plugin's status chip ([PenLabBridge.CAP_STATUS_ACTION]). Returns text the plugin
+   * wants shown (its `Error` or `Message`), else null. A plugin that cannot be reached throws [ExternalPluginException].
+   * Off the main thread: it blocks on the binder (up to [PluginTimeouts.MEDIA_MS], like the recording pill's buttons).
+   */
+  suspend fun statusAction(action: String): String? =
+    withContext(Dispatchers.IO) {
+      transport.call(PenLabBridge.CAP_STATUS_ACTION, PluginRequest.statusAction(action), Bundle(), PluginTimeouts.MEDIA_MS).orThrow(name).use {
+        when (val result = ResultCodec.decode(it.resultJson)) {
+          is dev.penlab.sdk.PluginResult.Error -> result.message
+          is dev.penlab.sdk.PluginResult.Message -> result.message
+          else -> null
+        }
+      }
+    }
 
   override fun capabilities(): List<Capability> =
     manifest.capabilities.mapNotNull { decl ->
@@ -151,6 +171,7 @@ class ExternalPlugin(
         is CapabilityDecl.ScreenDecl -> ExternalScreen(name, ComponentName(packageName, className(decl.activity, packageName)), decl.id, decl.label, decl.placement, icon, decl.inputs, transport)
         is CapabilityDecl.MediaDecl -> ExternalMedia(name, packageName, decl, transport, icon)
         is CapabilityDecl.RecogniserDecl -> null // read, not hosted yet
+        is CapabilityDecl.PageCaptureDecl -> null // a permission, not a menu entry: checked by PageCaptureService
       }
     }
 

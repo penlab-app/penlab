@@ -66,6 +66,15 @@ sealed interface CapabilityDecl {
     override val kind get() = "screen"
   }
 
+  /**
+   * Page capture (docs/plugins/bridge.md, "Recording the page"): the plugin may ask PenLab to draw the page into a Surface
+   * of its own (a screen recorder's video). PenLab refuses page capture to a plugin without this capability, and the
+   * consent dialog and the plugin's details in Settings say it can record the page.
+   */
+  class PageCaptureDecl(override val id: String, override val label: String) : CapabilityDecl {
+    override val kind get() = PenLabBridge.KIND_PAGE_CAPTURE
+  }
+
   /** Read but not hosted yet. */
   class RecogniserDecl(override val id: String, override val label: String) : CapabilityDecl {
     override val kind get() = "recogniser"
@@ -97,6 +106,11 @@ class ExternalManifest(
   val capabilities: List<CapabilityDecl>,
   /** What the plugin says it needs (e.g. "network", "microphone"); PenLab only lists it. */
   val permissions: List<String>,
+  /**
+   * The `id` of the plugin's own settings screen (the manifest's top-level `settings`), or null. PenLab opens it from the
+   * plugin's row in Settings › Plugins and from the gear on its status chip. Only set when it names one of [capabilities]' screens.
+   */
+  val settingsScreen: String? = null,
 )
 
 /** The outcome of reading a manifest: usable, or the reason it is not. */
@@ -147,7 +161,9 @@ object ManifestParser {
       val decl = capability(c) ?: continue
       if (seen.add(decl.kind + "/" + decl.id)) capabilities += decl
     }
-    return ManifestParse.Ok(ExternalManifest(id, name, version, capabilities, strings(o.optJSONArray("permissions"))))
+    // `settings` names one of this plugin's screens; anything else (a typo, a page action) is dropped and the plugin stays.
+    val settings = o.optString("settings").trim().takeIf { s -> capabilities.any { it is CapabilityDecl.ScreenDecl && it.id == s } }
+    return ManifestParse.Ok(ExternalManifest(id, name, version, capabilities, strings(o.optJSONArray("permissions")), settings))
   }
 
   private fun capability(c: JSONObject): CapabilityDecl? {
@@ -185,6 +201,7 @@ object ManifestParser {
         CapabilityDecl.ScreenDecl(id, label, activity, placement, icon, strings(c.optJSONArray("inputs")).filter { it in ScreenInputs.KNOWN }.toSet())
       }
       "recogniser" -> CapabilityDecl.RecogniserDecl(id, label)
+      PenLabBridge.KIND_PAGE_CAPTURE -> CapabilityDecl.PageCaptureDecl(id, label)
       "media" ->
         CapabilityDecl.MediaDecl(
           id, label,

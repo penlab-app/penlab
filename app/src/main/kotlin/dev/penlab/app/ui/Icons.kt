@@ -63,6 +63,7 @@ import com.adamglin.phosphoricons.duotone.LockSimple
 import com.adamglin.phosphoricons.duotone.LockSimpleOpen
 import com.adamglin.phosphoricons.duotone.MagnifyingGlass
 import com.adamglin.phosphoricons.duotone.Microphone
+import com.adamglin.phosphoricons.duotone.Play
 import com.adamglin.phosphoricons.duotone.Moon
 import com.adamglin.phosphoricons.duotone.PaintBucket
 import com.adamglin.phosphoricons.duotone.Pause
@@ -190,6 +191,8 @@ object PenLabIcons {
   val Idea: ImageVector get() = PhosphorIcons.Duotone.Lightbulb
   val Microphone: ImageVector get() = PhosphorIcons.Duotone.Microphone
   val Pause: ImageVector get() = PhosphorIcons.Duotone.Pause
+  /** Resume (a plugin status chip's "resume" button). */
+  val Play: ImageVector get() = PhosphorIcons.Duotone.Play
   val Stop: ImageVector get() = PhosphorIcons.Duotone.Stop
   val Sun: ImageVector get() = PhosphorIcons.Duotone.Sun
   val Moon: ImageVector get() = PhosphorIcons.Duotone.Moon

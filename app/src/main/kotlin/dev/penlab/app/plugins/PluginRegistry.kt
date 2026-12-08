@@ -212,6 +212,13 @@ class PluginRegistry(candidates: List<Plugin>, private val onDisabled: (message:
   fun folderMenuActions(): List<Entry<PageAction>> = entries<PageAction>().filter { (it.capability as? ScreenPageAction)?.placement == ScreenPlacement.FOLDER_MENU }
 
   /**
+   * The screen [screenId] of plugin [pluginId], whatever its placement, or null (not declared, or the plugin is off). For the
+   * status chip's time and gear and the Settings button on a plugin's row, which name a screen by id.
+   */
+  fun screen(pluginId: String, screenId: String): Entry<PageAction>? =
+    entries<PageAction>().firstOrNull { it.plugin.id == pluginId && it.capability is ScreenPageAction && it.capability.id == screenId }
+
+  /**
    * Runs [block] (a call into [plugin]) and catches anything it throws: the plugin is switched
    * off ([disable]) and the result is [Call.Failed]. Cancellation passes through. Two kinds of
    * throw are the device's fault, not the plugin's, and only fail the call: [IOException] (full

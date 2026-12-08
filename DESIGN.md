@@ -51,6 +51,11 @@ feedback, and a critique against usability heuristics, accessibility, edge cases
 - Titles use Bricolage Grotesque (variable, OFL, `res/font/bricolage.ttf`); body, labels and controls stay
   on the system face. Licence in `licenses/`.
 - Full screen is a button on the top bar, not in the ••• menu.
+- A plugin's ongoing state (a screen recording) is a chip beside the file island: dot, time, its buttons, a gear. The
+  state was invisible and pause/stop sat behind a menu; a chip shows it at a glance and stops it in one tap. It stays in
+  full screen. In Present mode it shows only with the tools (pencil button), because the projector and a screen
+  recording would put it in front of the class. Two chips at most; nothing pulses. Plugin settings also get a
+  Settings button on the plugin's row in Settings › Plugins (they were only in the More panel).
 - Pictures that act as ink (equations, diagrams, fills, covers) are shown on the dark page lightness-inverted
   with the hue kept (RGB invert + 180° hue turn), never a plain RGB inversion (that turned red cyan).
 

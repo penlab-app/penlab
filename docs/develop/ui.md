@@ -53,6 +53,7 @@ Decisions are **pure functions with tests** in `ui/LibraryLogic.kt` and `ui/Libr
 Hosts the canvas with `AndroidView(factory = { canvas })` and lays the chrome over it. The top chrome is `ui/CanvasTopChrome.kt`:
 
 - `FileChromePill` (left island): back, file name (tap for `FileQuickMenuPopover`: recent files, Rename, Move to folder, Turn), `⋮` (`FileOptionsPopover`: Export PDF, Share, Present mode, Projector view when a display is connected, Settings, Bug / idea, plus plugin entries).
+- Beside the left island, in one measured slot (`mediaPillWidthPx`, so a top-docked toolbar keeps clear of it): the recording pill of a media plugin (`ui/MediaPill.kt`) and the plugin status chips (`ui/PluginStatusChip.kt`, one per plugin status in `plugins/host/PluginStatusHost`, at most two). Where they show is `ScreenChrome.mediaPill` and `ScreenChrome.pluginStatus`.
 - `PageConfigChromePill` (right island): search, `− 100% +` (the number opens `ViewPanel` from `ui/ViewReadout.kt`: zoom and rotation presets and locks, fit/home, Draw with finger, Settings), full screen, and the page-config button.
 - `PageConfigPopover` with a `PenLabSegmentedControl` over `PageConfigTab` (`PAGES` for A4 notebooks only, `PAPER`, `LAYERS`): `PagesPanelContent` (`ui/PagesPanel.kt`: thumbnails, bookmarks, add/insert/delete), `PaperPanelContent` (`ui/ToolPanels.kt`), `LayersPanelContent`.
 - `ui/SearchUi.kt`: `SearchPanel` and `SearchStepper` for in-notebook search; `PenLabSearchField` and the result list for library search.

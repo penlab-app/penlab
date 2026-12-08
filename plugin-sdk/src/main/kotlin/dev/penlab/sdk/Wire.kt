@@ -92,6 +92,8 @@ class PluginRequest(
   val media: MediaRequest? = null,
   /** Only for [PenLabBridge.CAP_WORK_RESULT]: the task id the screen gave in its "working" result. */
   val task: String? = null,
+  /** Only for [PenLabBridge.CAP_STATUS_ACTION]: the id of the status chip's button the user tapped. */
+  val action: String? = null,
 ) {
   /** The selected page items (empty when nothing is selected or the host is older than items format 1). */
   val selectionItems: List<SelectionItem> get() = selection?.items.orEmpty()
@@ -117,6 +119,7 @@ class PluginRequest(
         put("source", JSONObject().put("displayName", it.displayName).put("mimeType", it.mimeType).put("suggestedTitle", it.suggestedTitle).put("file", it.file))
       }
       task?.let { put("task", it) }
+      action?.let { put("action", it) }
       media?.let {
         it.command?.let { command -> put("command", command) }
         it.ref?.let { ref -> put("ref", ref) }
@@ -143,6 +146,7 @@ class PluginRequest(
           o.optInt("itemsFormat", 0),
           if (o.has("command") || o.has("ref")) MediaRequest(o.optString("command").ifEmpty { null }, o.optString("ref").ifEmpty { null }, o.optLong("positionMs", 0L), o.optInt("recordingIndex", -1)) else null,
           o.optString("task").ifEmpty { null },
+          o.optString("action").ifEmpty { null },
         )
       }
 
@@ -161,6 +165,9 @@ class PluginRequest(
 
     /** The request JSON PenLab sends for [PenLabBridge.CAP_WORK_RESULT]: `{"task": [task], ...}`. */
     fun workResult(task: String): String = PluginRequest(PenLabBridge.CAP_WORK_RESULT, task = task).toJson()
+
+    /** The request JSON PenLab sends for [PenLabBridge.CAP_STATUS_ACTION]: `{"action": [action], ...}`. */
+    fun statusAction(action: String): String = PluginRequest(PenLabBridge.CAP_STATUS_ACTION, action = action).toJson()
 
     /** The selected items as the JSON array a request has under `selection.items` (a screen gets it as [PenLabScreenContract.EXTRA_SELECTION_ITEMS]). */
     fun selectionItemsJson(items: List<SelectionItem>): String = JSONArray().also { array -> items.forEach { array.put(itemJson(it)) } }.toString()

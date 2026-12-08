@@ -50,6 +50,10 @@ class PluginRow(
   val problem: String?,
   /** True if any declared screen asks for `folderNotebooks` (reads notebook names in the folder it opens from). */
   val readsFolderNotebooks: Boolean = false,
+  /** The plugin declares a settings screen (manifest `settings`): the row shows a Settings button while the plugin is on. */
+  val hasSettings: Boolean = false,
+  /** The plugin declares `pageCapture`: it may have PenLab draw the open page into its own video while it records. */
+  val capturesPage: Boolean = false,
 ) {
   /** What the switch shows: on only if the user wants it AND it is not crashed right now. */
   val switchOn: Boolean get() = enabled && !switchedOff
@@ -59,14 +63,25 @@ class PluginRow(
 
   /** Show "Try again": the user wants it on and it crashed this session. */
   val canRetry: Boolean get() = enabled && switchedOff
+
+  /** Show the Settings button: it declares a settings screen and is on (an off plugin's screens are not hosted). */
+  val canOpenSettings: Boolean get() = hasSettings && switchOn && problem == null
 }
 
 /** Finds plugin apps: every exported service with the `dev.penlab.PLUGIN` action (PenLab's manifest asks for visibility of those with `<queries>`). */
 class PluginScanner(private val context: Context) {
+  fun scan(): List<DiscoveredPlugin> = discover(context.packageManager.queryIntentServices(Intent(PenLabBridge.ACTION), PackageManager.GET_META_DATA), withIcons = true)
+
+  /**
+   * The plugin apps among [packages] only, without icons: what [dev.penlab.app.plugins.host.PageCaptureService] reads for
+   * the app that calls it (a binder thread; nothing here touches the screen).
+   */
+  fun scanPackages(packages: Collection<String>): List<DiscoveredPlugin> =
+    discover(packages.flatMap { context.packageManager.queryIntentServices(Intent(PenLabBridge.ACTION).setPackage(it), PackageManager.GET_META_DATA) }, withIcons = false)
+
   @Suppress("DEPRECATION")
-  fun scan(): List<DiscoveredPlugin> {
+  private fun discover(found: List<android.content.pm.ResolveInfo>, withIcons: Boolean): List<DiscoveredPlugin> {
     val pm = context.packageManager
-    val found = pm.queryIntentServices(Intent(PenLabBridge.ACTION), PackageManager.GET_META_DATA)
     return found
       .mapNotNull { it.serviceInfo }
       .filter { it.exported && it.packageName != context.packageName }
@@ -87,7 +102,7 @@ class PluginScanner(private val context: Context) {
             null -> DiscoveredPlugin(si.packageName, si.name, null, "the manifest could not be read", trusted)
             is ManifestParse.Rejected -> DiscoveredPlugin(si.packageName, si.name, null, parsed.reason, trusted)
             is ManifestParse.Ok -> {
-              val icons = buildMap {
+              val icons: Map<String, ImageBitmap> = if (!withIcons) emptyMap() else buildMap {
                 for (cap in parsed.manifest.capabilities) {
                   val iconName = cap.icon ?: continue
                   if (iconName !in this) {
@@ -244,6 +259,8 @@ object PluginRows {
       switchedOff = switchedOff && enabled,
       problem = plugin.problem ?: extraProblem,
       readsFolderNotebooks = readsFolderNames,
+      hasSettings = m?.settingsScreen != null,
+      capturesPage = m?.capabilities.orEmpty().any { it is CapabilityDecl.PageCaptureDecl },
     )
   }
 
@@ -254,5 +271,6 @@ object PluginRows {
       is CapabilityDecl.ScreenDecl -> "screen"
       is CapabilityDecl.RecogniserDecl -> "recogniser (not used yet)"
       is CapabilityDecl.MediaDecl -> "recording"
+      is CapabilityDecl.PageCaptureDecl -> "page recording"
     }
 }

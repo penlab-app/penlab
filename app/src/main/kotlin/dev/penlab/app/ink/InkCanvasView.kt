@@ -1119,7 +1119,7 @@ class InkCanvasView(
           // The committed stroke is in the chunk cache now. The projector keeps its own copy of the
           // line until a snapshot that contains the committed stroke has been published.
           strokes.keys.forEach { liveMirror.committed(it, projectorHistoryVersion) }
-          if (projectorSink != null) requestProjectorPublish()
+          if (hasProjectorSinks) requestProjectorPublish()
           pageChanged()
           inProgressView.removeFinishedStrokes(strokes.keys)
         }
@@ -1441,7 +1441,7 @@ class InkCanvasView(
           } else if (id != null) {
             inProgressView.finishStroke(event, penPointerId, id)
             // Pen-up: the projector keeps the line it drew live until the committed stroke arrives.
-            if (projectorSink != null) liveMirror.lift(id, SystemClock.uptimeMillis()) else liveMirror.end(id)
+            if (hasProjectorSinks) liveMirror.lift(id, SystemClock.uptimeMillis()) else liveMirror.end(id)
           }
           if (lassoGesture != LassoGesture.NONE) finishLasso()
           penStartLog.end(event, cancelled = false, snapped = shapeSnapped)
@@ -1966,15 +1966,33 @@ class InkCanvasView(
   var onViewMoved: () -> Unit = {}
 
   /**
-   * The projector's render thread, while Projector view is on (PROTOTYPE). The canvas publishes an
-   * immutable [ProjectorSnapshot] to it at most once per main-thread frame ([requestProjectorPublish]);
-   * the render thread draws from that and never touches this view. Set by ProjectorPresentation.
+   * Who draws the page elsewhere: the projector's render thread while Projector view is on, and page capture while a
+   * plugin records the page (PageCaptureHost). Each gets its own immutable [ProjectorSnapshot], fitted to its own size,
+   * at most once per main-thread frame ([requestProjectorPublish]); their render threads draw from those and never touch
+   * this view. Main thread only. A new list replaces the old on every change, so publishing can walk it freely.
    */
-  var projectorSink: dev.penlab.app.projector.ProjectorSink? = null
-    set(value) {
-      field = value
-      if (value == null) liveMirror.endAll() else requestProjectorPublish()
-    }
+  private var projectorSinks: List<ProjectorSinkState> = emptyList()
+
+  /**
+   * Any sink at all. A plain field, read on the pen path (pen-up, stroke committed) instead of the list: the same cost as
+   * the single `projectorSink != null` check it replaced.
+   */
+  private var hasProjectorSinks = false
+
+  /** Starts publishing snapshots to [sink] (no-op if it already gets them; a fresh snapshot is asked for either way). Main thread. */
+  fun addProjectorSink(sink: dev.penlab.app.projector.ProjectorSink) {
+    if (projectorSinks.none { it.sink === sink }) projectorSinks = projectorSinks + ProjectorSinkState(sink)
+    hasProjectorSinks = true
+    requestProjectorPublish()
+  }
+
+  /** Stops publishing to [sink]. When the last one goes, the live line stops being tracked. Main thread. */
+  fun removeProjectorSink(sink: dev.penlab.app.projector.ProjectorSink) {
+    if (projectorSinks.none { it.sink === sink }) return
+    projectorSinks = projectorSinks.filter { it.sink !== sink }
+    hasProjectorSinks = projectorSinks.isNotEmpty()
+    if (!hasProjectorSinks) liveMirror.endAll()
+  }
 
   private val projectorPublishPending = java.util.concurrent.atomic.AtomicBoolean(false)
   private val projectorPublishRunnable = Runnable {
@@ -1985,25 +2003,38 @@ class InkCanvasView(
     if (liveMirror.needsFrames || (laserOverlay != null && laserTrail.isVisible(SystemClock.uptimeMillis()))) requestProjectorPublish()
   }
 
-  /** Publishes a snapshot at the next animation frame (coalesced). Any thread. */
+  /** Publishes a snapshot to every sink at the next animation frame (coalesced). Nothing when there are none. */
   fun requestProjectorPublish() {
-    if (projectorSink != null && projectorPublishPending.compareAndSet(false, true)) postOnAnimation(projectorPublishRunnable)
+    if (hasProjectorSinks && projectorPublishPending.compareAndSet(false, true)) postOnAnimation(projectorPublishRunnable)
   }
 
   /** Bumped when strokes are added/removed, so the visible-stroke list is rebuilt only then or when the view moves. */
   private var projectorHistoryVersion = 0
   private var projectorContentVersion = 0L
-  private var projectorSceneVersion = 0L
-  private var projectorBuiltVersion = -1
-  private var projectorBuiltContentVersion = -1L
-  private var projectorBuiltHidden: Set<Int>? = null
-  private val projectorBuiltMatrix = FloatArray(9)
-  private val projectorMatrixValues = FloatArray(9)
-  private var projectorStrokes: List<dev.penlab.app.projector.ProjectorInk> = emptyList()
-  private var projectorPages: List<ProjectorPage> = emptyList()
-  private var projectorItems: List<ProjectorItem> = emptyList()
-  private var projectorBuiltPdfBitmaps: List<Bitmap?> = emptyList()
   private val projectorPageRect = RectF()
+
+  /**
+   * What one sink was last sent, so its visible strokes, pages and items are only rebuilt when something changed for
+   * it (each sink has its own shape, so its own visible area and matrix).
+   */
+  private class ProjectorSinkState(val sink: dev.penlab.app.projector.ProjectorSink) {
+    var sceneVersion = 0L
+    var builtVersion = -1
+    var builtContentVersion = -1L
+    var builtHidden: Set<Int>? = null
+    val builtMatrix = FloatArray(9)
+    val matrixValues = FloatArray(9)
+    var strokes: List<dev.penlab.app.projector.ProjectorInk> = emptyList()
+    var pages: List<ProjectorPage> = emptyList()
+    var items: List<ProjectorItem> = emptyList()
+    var builtPdfBitmaps: List<Bitmap?> = emptyList()
+    val pageToProjector = Matrix()
+    val inverse = Matrix()
+    val source = RectF()
+    val target = RectF()
+    val visible = RectF()
+    var zoom = 1f
+  }
 
   private fun invalidateProjectorContent() {
     projectorContentVersion++
@@ -2011,137 +2042,148 @@ class InkCanvasView(
   }
 
   private fun publishProjector() {
-    val sink = projectorSink ?: return
-    val widthPx = sink.targetWidth
-    val heightPx = sink.targetHeight
+    val sinks = projectorSinks
+    if (sinks.isEmpty()) return
     val layout = pageLayout
     val desk = if (layout == null) InkColors.pageOnScreen(darkPage) else InkColors.deskOnScreen(darkPage)
+    // Fit and rebuild per sink first; the live line and the laser are copied once and shared by every snapshot.
+    val ready = sinks.filter { prepareProjector(it, layout, desk) }
+    if (ready.isEmpty()) return
+    val live = liveMirror.active
+    val livePts = if (live) liveMirror.copyPoints() else null
+    // Lines waiting for their committed stroke go out with every snapshot until one built from history at or after
+    // their commit has been published to every sink (that snapshot carries the real stroke).
+    val pendingLines = liveMirror.dropCommitted(ready.minOf { it.builtVersion }, SystemClock.uptimeMillis())
+    val laserNow = SystemClock.uptimeMillis()
+    val laser = if (laserOverlay != null && laserTrail.isVisible(laserNow)) laserTrail.copy() else null
+    val accent = pageEdgeAccent
+    val screenScale = pageToScreen.mapRadius(1f).coerceAtLeast(1e-6f)
+    val laserWidth = LASER_WIDTH_DP * resources.displayMetrics.density / screenScale
+    for (st in ready) {
+      val edgePx = (if (accent != null) 1.5f * resources.displayMetrics.density else 1f) * st.zoom / screenScale
+      st.sink.onSnapshot(
+        ProjectorSnapshot(
+          matrix = st.matrixValues.copyOf(),
+          deskColor = desk,
+          pageColor = if (layout == null) 0 else InkColors.pageOnScreen(darkPage),
+          pages = st.pages,
+          strokes = st.strokes,
+          items = st.items,
+          imagesDir = imagesDir,
+          livePoints = livePts,
+          liveCount = livePts?.size?.div(2) ?: 0,
+          liveColor = liveMirror.colorArgb,
+          liveSize = liveMirror.size,
+          pendingLines = pendingLines,
+          pageStyle = pageStyle,
+          spacingMm = rulingMm,
+          unitsPerDp = if (layout == null) resources.displayMetrics.density else PAPER_UNITS_PER_DP,
+          darkPage = darkPage,
+          pageWidth = layout?.pageWidth ?: 0f,
+          pageHeight = layout?.pageHeight ?: 0f,
+          visible = floatArrayOf(st.visible.left, st.visible.top, st.visible.right, st.visible.bottom),
+          zoom = st.zoom,
+          edgeColor = if (layout == null) 0 else (accent ?: InkColors.pageEdgeOnScreen(darkPage)),
+          edgeWidthPx = edgePx.coerceAtLeast(1f),
+          sceneVersion = st.sceneVersion,
+          laser = laser,
+          laserWidth = laserWidth,
+        ),
+      )
+    }
+  }
+
+  /**
+   * Fits this view to [st]'s shape and rebuilds its visible strokes, pages and items if anything changed for it. Returns
+   * false when there is nothing to fit yet (it was then sent an empty snapshot) or the view cannot be inverted.
+   */
+  private fun prepareProjector(st: ProjectorSinkState, layout: PageLayout?, desk: Int): Boolean {
+    val sink = st.sink
+    val widthPx = sink.targetWidth
+    val heightPx = sink.targetHeight
     if (width == 0 || height == 0 || widthPx <= 0 || heightPx <= 0) {
       sink.onSnapshot(ProjectorSnapshot(null, desk, 0, emptyList(), emptyList(), emptyList(), imagesDir, null, 0, 0, 1f))
-      return
+      return false
     }
     val free = width - leftInset - rightInset
     val shown = if (free > 0f) dev.penlab.app.projector.Box(leftInset, 0f, width - rightInset, height.toFloat())
     else dev.penlab.app.projector.Box(0f, 0f, width.toFloat(), height.toFloat())
     val fitted = dev.penlab.app.projector.fitToAspect(shown, widthPx.toFloat() / heightPx)
-    projectorSource.set(fitted.left, fitted.top, fitted.right, fitted.bottom)
-    projectorTarget.set(0f, 0f, widthPx.toFloat(), heightPx.toFloat())
-    pageToProjector.setRectToRect(projectorSource, projectorTarget, Matrix.ScaleToFit.FILL)
-    pageToProjector.preConcat(pageToScreen)
-    if (!pageToProjector.invert(projectorInverse)) return
-    projectorVisible.set(projectorTarget)
-    projectorInverse.mapRect(projectorVisible)
-    pageToProjector.getValues(projectorMatrixValues)
+    st.source.set(fitted.left, fitted.top, fitted.right, fitted.bottom)
+    st.target.set(0f, 0f, widthPx.toFloat(), heightPx.toFloat())
+    st.pageToProjector.setRectToRect(st.source, st.target, Matrix.ScaleToFit.FILL)
+    st.pageToProjector.preConcat(pageToScreen)
+    if (!st.pageToProjector.invert(st.inverse)) return false
+    st.visible.set(st.target)
+    st.inverse.mapRect(st.visible)
+    st.pageToProjector.getValues(st.matrixValues)
 
-    val zoom = pageToProjector.mapRadius(1f)
+    val zoom = st.pageToProjector.mapRadius(1f)
+    st.zoom = zoom
     val hidden = layers.hidden
     val pdfDoc = pdf
     val mayRenderPdf = SystemClock.uptimeMillis() - lastPanZoomTime >= PAN_ZOOM_SETTLE_MS
     val wantedPdfWidth = if (layout != null) (layout.pageWidth * zoom).toInt().coerceAtLeast(1) else 0
-    var changed = projectorBuiltVersion != projectorHistoryVersion ||
-      projectorBuiltContentVersion != projectorContentVersion ||
-      projectorBuiltHidden != hidden ||
-      !projectorMatrixValues.contentEquals(projectorBuiltMatrix)
+    var changed = st.builtVersion != projectorHistoryVersion ||
+      st.builtContentVersion != projectorContentVersion ||
+      st.builtHidden != hidden ||
+      !st.matrixValues.contentEquals(st.builtMatrix)
     if (!changed && pdfDoc != null && layout != null) {
-      val first = layout.pageAt(projectorVisible.top)
-      val last = layout.pageAt(projectorVisible.bottom)
+      val first = layout.pageAt(st.visible.top)
+      val last = layout.pageAt(st.visible.bottom)
       var pdfIdx = 0
       for (i in first..last) {
         layout.rect(i, projectorPageRect)
-        if (!RectF.intersects(projectorPageRect, projectorVisible)) continue
+        if (!RectF.intersects(projectorPageRect, st.visible)) continue
         val pdfPage = layout.backgroundOf(i)
         if (pdfPage >= 0) {
           val bmp = pdfDoc.bitmapFor(pdfPage, wantedPdfWidth, mayRenderPdf)
-          if (pdfIdx >= projectorBuiltPdfBitmaps.size || projectorBuiltPdfBitmaps[pdfIdx] !== bmp) {
+          if (pdfIdx >= st.builtPdfBitmaps.size || st.builtPdfBitmaps[pdfIdx] !== bmp) {
             changed = true
             break
           }
           pdfIdx++
         }
       }
-      if (!changed && pdfIdx != projectorBuiltPdfBitmaps.size) changed = true
+      if (!changed && pdfIdx != st.builtPdfBitmaps.size) changed = true
     }
     if (changed) {
-      projectorBuiltVersion = projectorHistoryVersion
-      projectorBuiltContentVersion = projectorContentVersion
-      projectorBuiltHidden = hidden
-      System.arraycopy(projectorMatrixValues, 0, projectorBuiltMatrix, 0, 9)
-      val visible = chunkCache.strokesIn(projectorVisible).filter { !isHiddenLayer(it) }
+      st.builtVersion = projectorHistoryVersion
+      st.builtContentVersion = projectorContentVersion
+      st.builtHidden = hidden
+      System.arraycopy(st.matrixValues, 0, st.builtMatrix, 0, 9)
+      val visible = chunkCache.strokesIn(st.visible).filter { !isHiddenLayer(it) }
       // Highlighters sit under the ink.
-      projectorStrokes = (visible.filter { it.isHighlighter } + visible.filter { !it.isHighlighter }).map(::projectorInk)
+      st.strokes = (visible.filter { it.isHighlighter } + visible.filter { !it.isHighlighter }).map(::projectorInk)
       if (layout == null) {
-        projectorPages = emptyList()
-        projectorBuiltPdfBitmaps = emptyList()
+        st.pages = emptyList()
+        st.builtPdfBitmaps = emptyList()
       } else {
-        val first = layout.pageAt(projectorVisible.top)
-        val last = layout.pageAt(projectorVisible.bottom)
+        val first = layout.pageAt(st.visible.top)
+        val last = layout.pageAt(st.visible.bottom)
         val pages = ArrayList<ProjectorPage>()
         val bitmaps = ArrayList<Bitmap?>()
         for (i in first..last) {
           layout.rect(i, projectorPageRect)
-          if (!RectF.intersects(projectorPageRect, projectorVisible)) continue
+          if (!RectF.intersects(projectorPageRect, st.visible)) continue
           val pdfPage = if (pdfDoc != null) layout.backgroundOf(i) else -1
           val isPdf = pdfPage >= 0
           val bmp = if (isPdf) pdfDoc?.bitmapFor(pdfPage, wantedPdfWidth, mayRenderPdf) else null
           if (isPdf) bitmaps += bmp
           pages += ProjectorPage(projectorPageRect.left, projectorPageRect.top, projectorPageRect.right, projectorPageRect.bottom, isPdf, bmp)
         }
-        projectorPages = pages
-        projectorBuiltPdfBitmaps = bitmaps
+        st.pages = pages
+        st.builtPdfBitmaps = bitmaps
       }
-      projectorItems = items.mapNotNull { item ->
-        if (item.id in hiddenItems || !RectF.intersects(item.bounds(itemBox), projectorVisible)) return@mapNotNull null
+      st.items = items.mapNotNull { item ->
+        if (item.id in hiddenItems || !RectF.intersects(item.bounds(itemBox), st.visible)) return@mapNotNull null
         val light = layout?.let { isLightPage(it.pageAt(item.cy)) } ?: false
         ProjectorItem(item, onDarkPage = darkPage && !light)
       }
-      projectorSceneVersion++
+      st.sceneVersion++
     }
-    val live = liveMirror.active
-    val livePts = if (live) liveMirror.copyPoints() else null
-    // Lines waiting for their committed stroke go out with every snapshot until one built from
-    // history at or after their commit has been published (that snapshot carries the real stroke).
-    val pendingLines = liveMirror.dropCommitted(projectorBuiltVersion, SystemClock.uptimeMillis())
-    val laserNow = SystemClock.uptimeMillis()
-    val laser = if (laserOverlay != null && laserTrail.isVisible(laserNow)) laserTrail.copy() else null
-    val accent = pageEdgeAccent
-    val edgePx = (if (accent != null) 1.5f * resources.displayMetrics.density else 1f) * zoom /
-      pageToScreen.mapRadius(1f).coerceAtLeast(1e-6f)
-    sink.onSnapshot(
-      ProjectorSnapshot(
-        matrix = projectorMatrixValues.copyOf(),
-        deskColor = desk,
-        pageColor = if (layout == null) 0 else InkColors.pageOnScreen(darkPage),
-        pages = projectorPages,
-        strokes = projectorStrokes,
-        items = projectorItems,
-        imagesDir = imagesDir,
-        livePoints = livePts,
-        liveCount = livePts?.size?.div(2) ?: 0,
-        liveColor = liveMirror.colorArgb,
-        liveSize = liveMirror.size,
-        pendingLines = pendingLines,
-        pageStyle = pageStyle,
-        spacingMm = rulingMm,
-        unitsPerDp = if (layout == null) resources.displayMetrics.density else PAPER_UNITS_PER_DP,
-        darkPage = darkPage,
-        pageWidth = layout?.pageWidth ?: 0f,
-        pageHeight = layout?.pageHeight ?: 0f,
-        visible = floatArrayOf(projectorVisible.left, projectorVisible.top, projectorVisible.right, projectorVisible.bottom),
-        zoom = zoom,
-        edgeColor = if (layout == null) 0 else (accent ?: InkColors.pageEdgeOnScreen(darkPage)),
-        edgeWidthPx = edgePx.coerceAtLeast(1f),
-        sceneVersion = projectorSceneVersion,
-        laser = laser,
-        laserWidth = LASER_WIDTH_DP * resources.displayMetrics.density / pageToScreen.mapRadius(1f).coerceAtLeast(1e-6f),
-      ),
-    )
+    return true
   }
-
-  private val pageToProjector = Matrix()
-  private val projectorInverse = Matrix()
-  private val projectorSource = RectF()
-  private val projectorTarget = RectF()
-  private val projectorVisible = RectF()
 
   /** Zooms so a page fills the width of the screen, with a margin, and shows the top of page 1. */
   /**
@@ -2260,6 +2302,7 @@ class InkCanvasView(
    */
   override fun onSizeChanged(w: Int, h: Int, oldw: Int, oldh: Int) {
     super.onSizeChanged(w, h, oldw, oldh)
+    requestProjectorPublish() // the sinks' fitted views depend on this view's shape
     val layout = pageLayout ?: return
     if (oldw <= 0 || (w == oldw && h == oldh)) return
     pageToScreen.getValues(matrixValues)
@@ -3415,6 +3458,7 @@ class InkCanvasView(
     lastPanZoomTime = SystemClock.uptimeMillis()
     finishedView.invalidate()
     onViewMoved()
+    requestProjectorPublish() // every sink follows the view (one field check when there is none)
     // One more draw after the fingers stop, to refresh the cache for the new zoom.
     finishedView.postInvalidateDelayed(PAN_ZOOM_SETTLE_MS)
     if (hasAnySelection) {

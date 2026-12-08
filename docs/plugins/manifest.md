@@ -70,6 +70,7 @@ PenLab skips a service that is not `exported`, and it skips services of its own 
 | `apiVersion` | integer | yes | Must be exactly `2` (`PenLabBridge.API_VERSION`). |
 | `capabilities` | array | no | Defaults to an empty array. A plugin with no capabilities is valid; it just adds nothing. |
 | `permissions` | array of strings | no | Informational, see [below](#permissions). Blank entries are dropped. |
+| `settings` | string | no | The `id` of one of your `screen` capabilities that holds your settings. See [below](#settings). |
 
 Unknown top-level keys are ignored.
 
@@ -92,13 +93,29 @@ An array of free-form strings such as `"network"` or `"camera"`. PenLab does **n
 
 The permissions that Android actually enforces are the `<uses-permission>` entries in your own `AndroidManifest.xml`. Keep the two in step, and declare in the JSON everything the user should know about. See [security](security.md).
 
+### `settings`
+
+Names your settings screen, so people find it where they look for settings:
+
+- **Settings › Plugins** shows a **Settings** button on your plugin's row (while the plugin is on);
+- your [status chip](bridge.md#showing-an-ongoing-state), if you show one, gets a gear.
+
+```json
+"settings": "prefs",
+"capabilities": [
+  { "kind": "screen", "id": "prefs", "label": "Demo settings", "activity": ".SettingsActivity", "placement": "moreMenu" }
+]
+```
+
+The screen keeps its own `placement` too (above, it also stays in the More panel). Opened from Settings or the gear, it is started like any screen (for a result, with the theme and `hostFeatures`), but **without a notebook**: `notebookId` is empty, `pageIndex` is -1, and none of its `inputs` are prepared, because Settings can be opened from the library. Its answer places nothing. A value that is not the `id` of one of your screens is ignored and the plugin still loads. An older PenLab ignores the key (check `"plugin-status"` in `hostFeatures` if a screen needs to know).
+
 ## Capability fields
 
 Every capability is an object in the `capabilities` array. These fields are common to all kinds.
 
 | Field | Type | Required | Rules |
 |---|---|---|---|
-| `kind` | string | yes | One of `pageAction`, `screen`, `importer`, `media`, `recogniser`. Any other value is ignored (see [leniency](#what-is-lenient-and-what-is-not)). |
+| `kind` | string | yes | One of `pageAction`, `screen`, `importer`, `media`, `pageCapture`, `recogniser`. Any other value is ignored (see [leniency](#what-is-lenient-and-what-is-not)). |
 | `id` | string | yes | Same character rules as the plugin `id`. Becomes the `capabilityId` your service receives. |
 | `label` | string | yes | Button or menu text. Trimmed; must not be empty. |
 | `icon` | string | no | `pageAction`, `screen` and `media` only. See [icons](#icons). |
@@ -143,6 +160,16 @@ Reads a file type into a new notebook. See [importers](capabilities.md#importers
 
 PenLab does not require either list to be non-empty, but an importer with both empty is never chosen for any file. For a format that Android has no MIME type for, list `extensions` and leave `mimeTypes` empty. Do not claim `application/octet-stream` or `application/zip` to catch a custom format: that would send every unrelated binary file to your plugin.
 
+### `pageCapture`
+
+Asks for **page capture**: while the user records with your plugin, PenLab may draw the open page (and only the page) into a Surface of yours, such as your video encoder's input. See [Recording the page](bridge.md#recording-the-page).
+
+```json
+{ "kind": "pageCapture", "id": "page", "label": "Record only the page" }
+```
+
+Only `id` and `label` are read. It adds no button or menu entry. It is a permission the user is told about: the consent dialog says the plugin "receives a video picture of the open page", Settings › Plugins lists it under **Details**, and its row lists the label as "page recording". PenLab refuses page capture to a plugin without it. A capability without a valid `id` or `label` is dropped like any other, and then page capture is refused, so copy the line above. An older PenLab ignores the kind.
+
 ### `recogniser`
 
 Only `id` and `label` are read. PenLab lists it in Settings as "recogniser (not used yet)" and does nothing else with it: there is no host support yet, so declaring one has no effect.
@@ -182,6 +209,7 @@ PenLab is strict about the plugin as a whole and lenient about single capabiliti
 | Unknown `inputs` name | That name ignored |
 | Invalid `icon` | Icon ignored |
 | Unknown `placement` of a `media` capability | Default placement (`moreMenu`) |
+| `settings` that is not one of the plugin's screens | `settings` ignored |
 | Duplicate `kind` and `id` | First one wins |
 | Unknown keys anywhere | Ignored |
 

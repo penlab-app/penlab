@@ -2053,7 +2053,21 @@ class InkCanvasView(
     requestProjectorPublish()
   }
 
+  private val projectorTiming = dev.penlab.app.projector.RenderTiming("publish")
+
   private fun publishProjector() {
+    if (projectorSinks.isEmpty()) return
+    val started = System.nanoTime()
+    android.os.Trace.beginSection("InkCanvasView.publishProjector")
+    try {
+      publishProjectorNow()
+    } finally {
+      android.os.Trace.endSection()
+      projectorTiming.add(dev.penlab.app.projector.RenderTiming.PUBLISH, System.nanoTime() - started)
+    }
+  }
+
+  private fun publishProjectorNow() {
     val sinks = projectorSinks
     if (sinks.isEmpty()) return
     val layout = pageLayout

@@ -263,7 +263,22 @@ internal class PageRenderer(threadName: String, private val softwareFallback: Bo
     canvas.restore()
   }
 
+  private val timing = RenderTiming(threadName)
+  private var frameKind = RenderTiming.DIRECT
+
   private fun draw(surf: Surface, s: ProjectorSnapshot, now: Long, laserVisible: Boolean) {
+    val started = System.nanoTime()
+    android.os.Trace.beginSection("PageRenderer.draw")
+    try {
+      drawLocked(surf, s, now, laserVisible)
+    } finally {
+      android.os.Trace.endSection()
+      timing.add(frameKind, System.nanoTime() - started)
+    }
+  }
+
+  private fun drawLocked(surf: Surface, s: ProjectorSnapshot, now: Long, laserVisible: Boolean) {
+    frameKind = RenderTiming.DIRECT
     val canvas: Canvas = lock(surf) ?: return
     try {
       val m = s.matrix
@@ -280,6 +295,11 @@ internal class PageRenderer(threadName: String, private val softwareFallback: Bo
           cacheTracker.invalidate()
           ProjectorDrawMode.DIRECT
         }
+      frameKind = when (mode) {
+        ProjectorDrawMode.USE_CACHE -> RenderTiming.USE_CACHE
+        ProjectorDrawMode.REBUILD_CACHE -> RenderTiming.REBUILD
+        ProjectorDrawMode.DIRECT -> RenderTiming.DIRECT
+      }
       when (mode) {
         ProjectorDrawMode.USE_CACHE -> {
           val bmp = staticCache

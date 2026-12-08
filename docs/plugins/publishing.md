@@ -103,8 +103,18 @@ That repository's CI builds each plugin, attaches the APKs to a release and writ
  "plugins": [{"packageName": "org.example.wordcount", "pluginId": "wordcount", "name": "Word count",
    "summary": "Counts the words you wrote.", "versionCode": 12, "versionName": "0.3.0",
    "apk": "wordcount.apk", "url": "https://github.com/penlab-app/plugins/releases/download/<tag>/wordcount.apk",
-   "sha256": "<hex>", "sizeBytes": 1234567, "signingCertSha256": "<hex>", "minHostApi": 2}]}
+   "sha256": "<hex>", "sizeBytes": 1234567, "signingCertSha256": "<hex>", "minHostApi": 2,
+   "store": {"tagline": "Counts the words you wrote on each page.", "category": "Writing",
+     "description": ["A few short paragraphs."], "features": ["What it can do, one sentence each"],
+     "permissions": [{"name": "network", "label": "Internet", "why": "What it is used for."}],
+     "whatsNew": {"version": "0.3", "items": ["What changed in 0.3.x"]},
+     "requirements": ["PenLab 0.1.4 or newer"], "license": "MIT.", "sourceUrl": "https://...",
+     "icon": {"url": "https://github.com/penlab-app/plugins/releases/download/<tag>/wordcount-icon.png", "width": 512, "height": 512},
+     "screenshots": [{"url": "https://github.com/penlab-app/plugins/releases/download/<tag>/wordcount-shot-1.png", "width": 2560, "height": 1600, "caption": "..."}],
+     "updated": "2026-12-08"}}]}
 ```
+
+`store` (optional) is the plugin's page in **Get plugins**. The plugins repository writes it from a `store/listing.json` kept next to each plugin's code (plus an optional `store/icon.png` and `store/screenshots/`), and publishes the pictures as files of the same release. PenLab 0.1.3 and 0.1.4 ignore `store` (unknown fields) and show `name` and `summary`; when a plugin's manifest has no summary, the index uses the tagline there so those versions still show a line.
 
 What PenLab does with it (code: `app/.../plugins/catalog/`):
 
@@ -113,8 +123,9 @@ What PenLab does with it (code: `app/.../plugins/catalog/`):
 - **Checks before installing.** The download must have exactly `sizeBytes` bytes and the given `sha256`; the file must be the app `packageName`, signed with the certificate `signingCertSha256` (SHA-256 of the signing certificate, as `apksigner verify --print-certs` prints it; colons and upper case are accepted). If not, nothing is installed. After installing, the certificate is checked again; a plugin that fails is kept off.
 - **Compatibility.** Entries with `minHostApi` above the bridge version PenLab speaks (now **2**) are not shown (the page says how many need a newer PenLab). A `formatVersion` above 1 makes the page ask the user to update PenLab.
 - **Leniency.** Unknown fields are ignored. A malformed entry is left out; the others are still listed. `summary`, `versionName`, `pluginId` and `minHostApi` are optional (`minHostApi` defaults to 1). The `apk` field is informational: PenLab names the downloaded file by its SHA-256.
+- **Store pages.** `store` is read on its own after the entry's checks (`CatalogListing.kt`): a missing or broken `store`, or a bad field in it, never hides the plugin; that field is dropped and the page falls back to name and summary. Picture addresses must pass the same address rule as an APK and are fetched with the same redirect checks, at most 2 MB each. `whatsNew` is shown only when `version` is the series of `versionName` ("0.3" for 0.3.31). `accent` is carried but not drawn (the store uses PenLab's own colours). `CatalogBackwardsCompatTest` reads an index made by the plugins repository's script with a frozen copy of the 0.1.4 reader.
 - **Install.** Android's PackageInstaller session API, with the expected package name, so Android itself refuses another app. Android asks the user to confirm; PenLab holds `UPDATE_PACKAGES_WITHOUT_USER_ACTION`, so Android may skip the prompt for an update of a plugin PenLab installed.
-- **Privacy.** One anonymous GET for the index when the user opens the page, and one per install; User-Agent `PenLab-Android`, no cookies, nothing about the user.
+- **Privacy.** One anonymous GET for the index when the user opens the page, one per store picture shown (icons on the list, screenshots on a plugin's page; kept in memory for the session), and one per install; User-Agent `PenLab-Android`, no cookies, nothing about the user.
 
 ### Testing the catalog (debug builds)
 

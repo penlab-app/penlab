@@ -69,6 +69,25 @@ class CatalogDownloader(private val policy: UrlPolicy) {
   }
 
   /**
+   * A store picture (a plugin's icon or screenshot) as bytes, or null on any failure: a missing picture only leaves
+   * a gap on the plugin's page. Same rules as everything else here: the address must be one the index may name,
+   * every redirect is checked, and at most [maxBytes] are read.
+   */
+  fun fetchImage(url: String, maxBytes: Long = MAX_IMAGE_BYTES): ByteArray? {
+    if (!policy.allowsListed(url)) return null
+    return try {
+      val c = open(url)
+      try {
+        if (c.responseCode in 200..299) c.inputStream.use { dev.penlab.sdk.PluginFiles.readLimited(it, maxBytes) } else null
+      } finally {
+        c.disconnect()
+      }
+    } catch (e: IOException) {
+      null
+    }
+  }
+
+  /**
    * Downloads [plugin]'s APK into [dir] (named by its SHA-256, never by a name from the index), hashing
    * as it goes, and keeps it only if size and SHA-256 match the catalog. [onProgress] gets 0..1.
    */
@@ -141,11 +160,14 @@ class CatalogDownloader(private val policy: UrlPolicy) {
     throw IOException("too many redirects")
   }
 
-  private companion object {
+  companion object {
+    /** The plugins repository publishes screenshots of at most 1.5 MB; a little room above that. */
+    const val MAX_IMAGE_BYTES = 2L * 1024 * 1024
+
     /** The same generic name Updates.kt sends: it says which app asks, nothing about who. */
-    const val USER_AGENT = "PenLab-Android"
+    private const val USER_AGENT = "PenLab-Android"
 
     /** latest/download → tagged download → file host is two; a few spare. */
-    const val MAX_HOPS = 5
+    private const val MAX_HOPS = 5
   }
 }

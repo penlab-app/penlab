@@ -79,6 +79,16 @@ class CatalogDownloaderTest {
   private fun assertNothingLeft() = assertTrue(dir.listFiles().orEmpty().joinToString { it.name }, dir.listFiles().orEmpty().isEmpty())
 
   @Test
+  fun `store pictures follow checked redirects and are capped in size`() {
+    val d = CatalogDownloader(policy)
+    assertArrayEquals(apk, d.fetchImage("$base/hop1"))
+    assertEquals(null, d.fetchImage("$base/apk", maxBytes = 1000)) // bigger than allowed
+    assertEquals(null, d.fetchImage("$base/elsewhere")) // a redirect off the allowed origin
+    assertEquals(null, d.fetchImage("https://evil.example/a.png")) // never listed
+    assertEquals(null, d.fetchImage("$base/missing.json")) // 404: just no picture
+  }
+
+  @Test
   fun `a redirect chain is followed and the exact file kept`() {
     val r = CatalogDownloader(policy).downloadApk(plugin("/hop1"), dir) {}
     val file = (r as ApkDownload.Ok).file

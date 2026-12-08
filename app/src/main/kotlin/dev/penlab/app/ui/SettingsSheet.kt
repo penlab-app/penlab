@@ -61,6 +61,7 @@ import dev.penlab.app.ink.PressureSensitivity
 import dev.penlab.app.ink.StrokeSmoothing
 import dev.penlab.app.plugins.catalog.CatalogController
 import dev.penlab.app.plugins.external.PluginRow
+import dev.penlab.app.ui.store.PluginCatalogSheet
 import dev.penlab.app.ui.components.PenLabDialog
 import dev.penlab.app.ui.components.PenLabIconButton
 import dev.penlab.app.ui.components.PenLabMenuItem
@@ -139,8 +140,10 @@ fun SettingsSheet(
   // A plugin the catalog just installed: once its row appears, ask PenLab's usual consent for it here, so
   // installing from the catalog ends with the plugin switched on. Trusted, already consented or unusable
   // plugins are not asked about. Installed with the wrong certificate, it never gets here (kept off).
+  // Several plugins installed at once queue up: the next one is asked about only once the open dialog is answered.
   val consentWanted = catalog?.consentWanted
-  LaunchedEffect(pluginRows, consentWanted) {
+  LaunchedEffect(pluginRows, consentWanted, consentFor) {
+    if (consentFor != null) return@LaunchedEffect
     val row = pluginRows.firstOrNull { it.packageName == consentWanted } ?: return@LaunchedEffect
     catalog?.consentHandled()
     if (row.problem == null && !row.trusted && !row.enabled) consentFor = row
@@ -661,6 +664,7 @@ fun SettingsSheet(
       pluginRows = pluginRows,
       onInstallFromFile = onInstallPlugin,
       onCheckUpdates = onCheckUpdates,
+      onPluginSettings = onPluginSettings,
       onDismiss = { catalogOpen = false },
     )
   }

@@ -63,6 +63,7 @@ import com.adamglin.phosphoricons.duotone.LockSimple
 import com.adamglin.phosphoricons.duotone.LockSimpleOpen
 import com.adamglin.phosphoricons.duotone.MagnifyingGlass
 import com.adamglin.phosphoricons.duotone.Microphone
+import com.adamglin.phosphoricons.duotone.VideoCamera
 import com.adamglin.phosphoricons.duotone.Play
 import com.adamglin.phosphoricons.duotone.Moon
 import com.adamglin.phosphoricons.duotone.PaintBucket
@@ -87,6 +88,19 @@ import com.adamglin.phosphoricons.duotone.SquaresFour
 import com.adamglin.phosphoricons.duotone.ListBullets
 import com.adamglin.phosphoricons.duotone.Books
 import com.adamglin.phosphoricons.duotone.X
+import com.adamglin.phosphoricons.duotone.Bell
+import com.adamglin.phosphoricons.duotone.Globe
+import com.adamglin.phosphoricons.duotone.Screencast
+import com.adamglin.phosphoricons.duotone.FrameCorners
+import com.adamglin.phosphoricons.duotone.CloudSlash
+import com.adamglin.phosphoricons.duotone.Key
+import com.adamglin.phosphoricons.duotone.MathOperations
+import com.adamglin.phosphoricons.duotone.Clock
+import com.adamglin.phosphoricons.duotone.ShieldCheck
+import com.adamglin.phosphoricons.duotone.Camera
+import com.adamglin.phosphoricons.duotone.CheckCircle
+import com.adamglin.phosphoricons.duotone.CircleDashed
+import com.adamglin.phosphoricons.duotone.WarningCircle
 import com.adamglin.phosphoricons.fill.BookmarkSimple as FillBookmarkSimple
 
 /**
@@ -190,6 +204,7 @@ object PenLabIcons {
   val Settings: ImageVector get() = PhosphorIcons.Duotone.GearSix
   val Idea: ImageVector get() = PhosphorIcons.Duotone.Lightbulb
   val Microphone: ImageVector get() = PhosphorIcons.Duotone.Microphone
+  val VideoCamera: ImageVector get() = PhosphorIcons.Duotone.VideoCamera
   val Pause: ImageVector get() = PhosphorIcons.Duotone.Pause
   /** Resume (a plugin status chip's "resume" button). */
   val Play: ImageVector get() = PhosphorIcons.Duotone.Play
@@ -197,6 +212,21 @@ object PenLabIcons {
   val Sun: ImageVector get() = PhosphorIcons.Duotone.Sun
   val Moon: ImageVector get() = PhosphorIcons.Duotone.Moon
   val DeviceTablet: ImageVector get() = PhosphorIcons.Duotone.DeviceTablet
+
+  // "Get plugins": permission chips, capability tiles, the checks list and the category sidebar.
+  val Bell: ImageVector get() = PhosphorIcons.Duotone.Bell
+  val Globe: ImageVector get() = PhosphorIcons.Duotone.Globe
+  val Screencast: ImageVector get() = PhosphorIcons.Duotone.Screencast
+  val FrameCorners: ImageVector get() = PhosphorIcons.Duotone.FrameCorners
+  val Offline: ImageVector get() = PhosphorIcons.Duotone.CloudSlash
+  val Key: ImageVector get() = PhosphorIcons.Duotone.Key
+  val MathOperations: ImageVector get() = PhosphorIcons.Duotone.MathOperations
+  val Clock: ImageVector get() = PhosphorIcons.Duotone.Clock
+  val ShieldCheck: ImageVector get() = PhosphorIcons.Duotone.ShieldCheck
+  val Camera: ImageVector get() = PhosphorIcons.Duotone.Camera
+  val CheckCircle: ImageVector get() = PhosphorIcons.Duotone.CheckCircle
+  val CircleDashed: ImageVector get() = PhosphorIcons.Duotone.CircleDashed
+  val WarningCircle: ImageVector get() = PhosphorIcons.Duotone.WarningCircle
 }
 
 // Top-level aliases preserved for concise imports across existing and new UI screens.

@@ -1,0 +1,108 @@
+{
+  "formatVersion": 1,
+  "generatedAt": "2026-12-08T12:00:00Z",
+  "release": "v20261208-0000000",
+  "plugins": [
+    {
+      "packageName": "org.example.wordcount",
+      "pluginId": "org.example.wordcount",
+      "name": "Word count",
+      "summary": "Counts the words you wrote on each page.",
+      "versionCode": 31,
+      "versionName": "0.3.31",
+      "apk": "wordcount-0.3.31.apk",
+      "url": "https://github.com/penlab-app/plugins/releases/download/v20261208-0000000/wordcount-0.3.31.apk",
+      "sha256": "f3b94f5b3cbce184e4f4d1dc949110fc9dec576ae3a4eea771bc3492c86f9aae",
+      "sizeBytes": 359,
+      "signingCertSha256": "abababababababababababababababababababababababababababababababab",
+      "minHostApi": 2,
+      "store": {
+        "tagline": "Counts the words you wrote on each page.",
+        "category": "Writing",
+        "description": [
+          "Reads the handwriting on the page and counts the words.",
+          "Nothing leaves the tablet."
+        ],
+        "features": [
+          "Counts words per page",
+          "Counts words in a selection"
+        ],
+        "permissions": [],
+        "noPermissions": "Needs no permissions.",
+        "whatsNew": {
+          "version": "0.3",
+          "items": [
+            "Counts a selection too."
+          ]
+        },
+        "requirements": [
+          "PenLab 0.1.4 or newer"
+        ],
+        "license": "MIT.",
+        "sourceUrl": "https://example.org/wordcount",
+        "accent": "#3366cc",
+        "icon": {
+          "width": 512,
+          "height": 512,
+          "url": "https://github.com/penlab-app/plugins/releases/download/v20261208-0000000/wordcount-icon.png"
+        },
+        "screenshots": [
+          {
+            "width": 2560,
+            "height": 1600,
+            "caption": "The count under the page",
+            "url": "https://github.com/penlab-app/plugins/releases/download/v20261208-0000000/wordcount-shot-1.png"
+          }
+        ],
+        "updated": "2026-12-08"
+      }
+    },
+    {
+      "packageName": "org.example.metronome",
+      "pluginId": "org.example.metronome",
+      "name": "Metronome",
+      "summary": "Ticks while you practise.",
+      "versionCode": 31,
+      "versionName": "1.0.31",
+      "apk": "metronome-1.0.31.apk",
+      "url": "https://github.com/penlab-app/plugins/releases/download/v20261208-0000000/metronome-1.0.31.apk",
+      "sha256": "80bc5ce2dbbb53488ae0a2b612657ed4b024e598632f4e0804d17245863a8b0c",
+      "sizeBytes": 398,
+      "signingCertSha256": "abababababababababababababababababababababababababababababababab",
+      "minHostApi": 2,
+      "store": {
+        "tagline": "A quiet tick while you practise.",
+        "category": "Recording",
+        "description": [
+          "A tick at the tempo you pick."
+        ],
+        "features": [
+          "Tempo from 40 to 200"
+        ],
+        "permissions": [
+          {
+            "name": "notifications",
+            "label": "Notifications",
+            "why": "To stop it from the notification."
+          }
+        ],
+        "screenshots": [],
+        "updated": "2026-12-08"
+      }
+    },
+    {
+      "packageName": "org.example.plain",
+      "pluginId": "org.example.plain",
+      "name": "Plain",
+      "summary": "A plugin without a store listing.",
+      "versionCode": 31,
+      "versionName": "1.0.31",
+      "apk": "plain-1.0.31.apk",
+      "url": "https://github.com/penlab-app/plugins/releases/download/v20261208-0000000/plain-1.0.31.apk",
+      "sha256": "1c3d5196a249e4333dc6517aebe12820eb8aeb5f0b8f2676583d814dbed9c57a",
+      "sizeBytes": 364,
+      "signingCertSha256": "abababababababababababababababababababababababababababababababab",
+      "minHostApi": 2
+    }
+  ]
+}

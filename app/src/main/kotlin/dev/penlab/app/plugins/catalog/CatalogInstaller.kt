@@ -20,12 +20,12 @@ import java.io.File
  */
 object CatalogInstaller {
   /** What PackageManager says about an installed plugin. */
-  class Installed(val versionCode: Long, val hasLauncher: Boolean)
+  class Installed(val versionCode: Long, val hasLauncher: Boolean, val versionName: String? = null)
 
   fun installed(context: Context, pkg: String): Installed? {
     val pm = context.packageManager
     val info = runCatching { pm.getPackageInfo(pkg, 0) }.getOrNull() ?: return null
-    return Installed(info.longVersionCode, pm.getLaunchIntentForPackage(pkg) != null)
+    return Installed(info.longVersionCode, pm.getLaunchIntentForPackage(pkg) != null, info.versionName)
   }
 
   /** The SHA-256s of the certificates [pkg] is signed with (current and, after key rotation, past ones). Empty if unknown. */

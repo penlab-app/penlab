@@ -91,4 +91,5 @@ nav:
       - Handwriting search: develop/search.md
       - Build and release: develop/building.md
       - Testing: develop/testing.md
+      - Tablet emulator: develop/emulator.md
       - Contributing: develop/contributing.md

@@ -135,5 +135,6 @@ The detailed reference for each area:
 Also:
 
 - [Building and releasing](building.md)
+- The [tablet emulator](emulator.md): a Tab S9-sized Android emulator on the laptop for screenshots
 - The [plugin developer guide](../plugins/index.md) for the plugin contracts
 - [`DESIGN.md`](https://github.com/penlab-app/penlab/blob/main/DESIGN.md) for UI rules and the reasons behind them

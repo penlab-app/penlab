@@ -26,6 +26,8 @@ data class CatalogPlugin(
   val signingCertSha256: String,
   /** The lowest bridge API version the plugin works with. */
   val minHostApi: Int,
+  /** The plugin's page (`store`), or null for an entry without one: the catalog then shows name and summary. */
+  val listing: CatalogListing? = null,
 )
 
 /** What reading `index.json` gave. */
@@ -118,6 +120,8 @@ object CatalogIndex {
       sizeBytes = size,
       signingCertSha256 = cert,
       minHostApi = minHostApi,
+      // Read last and on its own: a broken listing drops to null and never costs the entry.
+      listing = CatalogListingReader.read(o.opt("store"), policy),
     )
   }
 

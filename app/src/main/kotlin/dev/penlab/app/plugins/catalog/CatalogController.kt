@@ -3,11 +3,15 @@ package dev.penlab.app.plugins.catalog
 import android.content.Context
 import android.content.Intent
 import android.content.pm.PackageInstaller
+import android.graphics.Bitmap
+import android.graphics.BitmapFactory
 import android.net.Uri
 import android.os.Handler
 import android.os.Looper
 import android.provider.Settings
+import android.util.LruCache
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import java.io.File
@@ -53,18 +57,14 @@ class CatalogController(
     data object NeedsNewerPenLab : ListState
   }
 
-  /** The running install's step, for its row. */
-  sealed interface Phase {
-    class Downloading(val progress: Float) : Phase
+  /** The plugin installing now and its step. Changes a few times per install, never per percent (see [progress]). */
+  class Busy(val packageName: String, val step: InstallStep)
 
-    /** Checking the file and handing it to Android. */
-    data object Preparing : Phase
-
-    /** Android's install prompt is up (or Android is installing). */
-    data object WithAndroid : Phase
-  }
-
-  class Busy(val packageName: String, val phase: Phase)
+  /**
+   * Several plugins being installed one after another (select mode), as the store's bottom bar shows it. [summary] is
+   * set once all are done, until [dismissBatch].
+   */
+  class Batch(val total: Int, val done: Int, val current: String?, val summary: String?)
 
   enum class NoteKind { DONE, INFO, WARNING, ERROR }
 
@@ -81,6 +81,16 @@ class CatalogController(
   var busy by mutableStateOf<Busy?>(null)
     private set
 
+  /**
+   * The running download's fraction, 0..1. Its own state, apart from [busy], so a tick redraws only what reads it
+   * (the button's fill, in the draw phase, and one small label) instead of the whole grid.
+   */
+  var progress by mutableFloatStateOf(0f)
+    private set
+
+  var batch by mutableStateOf<Batch?>(null)
+    private set
+
   var notes by mutableStateOf<Map<String, Note>>(emptyMap())
     private set
 
@@ -89,11 +99,23 @@ class CatalogController(
     private set
 
   /**
-   * A plugin just installed for the first time with the right certificate: Settings shows PenLab's usual
-   * consent dialog for it once its row appears (nothing to ask if it is Trusted or already consented).
+   * Plugins just installed for the first time with the right certificate, oldest first: Settings shows PenLab's usual
+   * consent dialog for each once its row appears (nothing to ask if it is Trusted or already consented). A queue, so
+   * installing several at once asks about every one of them, one at a time.
    */
-  var consentWanted by mutableStateOf<String?>(null)
-    private set
+  private var consentQueue by mutableStateOf<List<String>>(emptyList())
+
+  /** The plugin whose consent Settings should ask for next, or null. */
+  val consentWanted: String? get() = consentQueue.firstOrNull()
+
+  /**
+   * SHA-256s of PenLab's own signing certificates. A catalog entry signed with one of them is published by PenLab
+   * itself (the plugins repository signs with PenLab's key); the store says "PenLab" only then. Read once, lazily.
+   */
+  private val ownSigners: Set<String> by lazy { runCatching { CatalogInstaller.installedSigners(app, app.packageName) }.getOrDefault(emptySet()) }
+
+  /** "PenLab" when [plugin] is signed with PenLab's own key, else null (the catalog has no publisher field to trust). */
+  fun publisher(plugin: CatalogPlugin): String? = if (plugin.signingCertSha256 in ownSigners) "PenLab" else null
 
   /** A debug build reading a test index (shown in the catalog so nobody mistakes it for the real one). */
   var testIndex by mutableStateOf<String?>(null)
@@ -103,6 +125,46 @@ class CatalogController(
   private var listToken = 0
   private var op: Op? = null
   private var waitingForPermission: CatalogPlugin? = null
+
+  /** Select mode's plugins, while they install. */
+  private var queue: InstallQueue? = null
+  private var queued: Map<String, CatalogPlugin> = emptyMap()
+
+  /** Store pictures (icons, screenshots): two at a time, decoded small, kept in memory for the session. */
+  private val pictureWorker = Executors.newFixedThreadPool(2) { r -> Thread(r, "plugin-catalog-pictures").apply { isDaemon = true } }
+  private val pictures =
+    object : LruCache<String, Bitmap>(PICTURE_CACHE_BYTES) {
+      override fun sizeOf(key: String, value: Bitmap): Int = value.allocationByteCount
+    }
+
+  /**
+   * A store picture, decoded to at most [maxSidePx] on its longer side, delivered on the main thread (null when it
+   * could not be fetched or read). The address is checked against the same policy as the index; nothing about the
+   * user is sent, as for the list itself.
+   */
+  fun loadPicture(url: String, maxSidePx: Int, onLoaded: (Bitmap?) -> Unit) {
+    val key = "$maxSidePx|$url"
+    pictures.get(key)?.let { return onLoaded(it) }
+    val chosen = policy
+    pictureWorker.execute {
+      val bitmap = runCatching { CatalogDownloader(chosen).fetchImage(url)?.let { decode(it, maxSidePx) } }.getOrNull()
+      main.post {
+        if (bitmap != null) pictures.put(key, bitmap)
+        onLoaded(bitmap)
+      }
+    }
+  }
+
+  /** Decodes [bytes] with a power-of-two sample size so the longer side ends up near [maxSidePx]. */
+  private fun decode(bytes: ByteArray, maxSidePx: Int): Bitmap? {
+    val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
+    BitmapFactory.decodeByteArray(bytes, 0, bytes.size, bounds)
+    val longest = maxOf(bounds.outWidth, bounds.outHeight)
+    if (longest <= 0) return null
+    var sample = 1
+    while (longest / (sample * 2) >= maxSidePx) sample *= 2
+    return BitmapFactory.decodeByteArray(bytes, 0, bytes.size, BitmapFactory.Options().apply { inSampleSize = sample })
+  }
 
   /** One install: its own downloader (so cancel reaches it) and, once made, its session. */
   private inner class Op(val plugin: CatalogPlugin, val update: Boolean) {
@@ -170,13 +232,60 @@ class CatalogController(
 
   /** Install or Update on a row. */
   fun install(plugin: CatalogPlugin) {
-    if (op != null) return
+    if (op != null || queue != null) return
     notes = notes - plugin.packageName
     if (!app.packageManager.canRequestPackageInstalls()) {
       permissionFor = plugin
       return
     }
     start(plugin)
+  }
+
+  /**
+   * Select mode's "Install N plugins": downloads, checks and installs [plugins] one after another, each exactly as a
+   * single install (same checks, Android's own confirm for each first install). A failure is noted on its card and the
+   * next one starts; [batch] counts them and ends with a summary.
+   */
+  fun installAll(plugins: List<CatalogPlugin>) {
+    if (op != null || queue != null || plugins.isEmpty()) return
+    if (plugins.size == 1) return install(plugins.first())
+    val q = InstallQueue(plugins.map { it.packageName })
+    queue = q
+    queued = plugins.associateBy { it.packageName }
+    notes = notes - q.order.toSet()
+    batch = Batch(q.total, 0, null, null)
+    if (!app.packageManager.canRequestPackageInstalls()) {
+      // Asked once for the whole batch; the queue carries on from onResume.
+      permissionFor = plugins.first()
+      return
+    }
+    startNextQueued()
+  }
+
+  /** The bottom bar's Stop: cancels the running one and leaves the rest. */
+  fun stopBatch() {
+    val q = queue ?: return
+    q.stop()
+    if (op != null) cancel() else endQueue(q)
+  }
+
+  /** The summary's Done. */
+  fun dismissBatch() {
+    if (queue == null) batch = null
+  }
+
+  private fun startNextQueued() {
+    val q = queue ?: return
+    val next = q.advance()?.let(queued::get)
+    if (next == null) return endQueue(q)
+    batch = Batch(q.total, q.done, next.packageName, null)
+    start(next)
+  }
+
+  private fun endQueue(q: InstallQueue) {
+    queue = null
+    queued = emptyMap()
+    batch = Batch(q.total, q.done, null, q.summary())
   }
 
   /** The explanation's "Open Android settings": the install continues in [onResume] once allowed. */
@@ -189,16 +298,25 @@ class CatalogController(
 
   fun dismissPermission() {
     permissionFor = null
+    queue?.let { q ->
+      q.stop()
+      endQueue(q)
+    }
   }
 
   /** PenLab is in front again. */
   fun onResume() {
     waitingForPermission?.let { plugin ->
       waitingForPermission = null
+      val q = queue
       if (app.packageManager.canRequestPackageInstalls()) {
-        start(plugin)
+        if (q != null) startNextQueued() else start(plugin)
       } else {
         notes = notes + (plugin.packageName to Note("PenLab is not allowed to install apps yet, so nothing was installed.", NoteKind.INFO))
+        if (q != null) {
+          q.stop()
+          endQueue(q)
+        }
       }
     }
     refreshInstalled()
@@ -220,14 +338,15 @@ class CatalogController(
 
   /** Settings showed (or decided not to show) the consent dialog for [consentWanted]. */
   fun consentHandled() {
-    consentWanted = null
+    consentQueue = consentQueue.drop(1)
   }
 
   private fun start(plugin: CatalogPlugin) {
     if (op != null) return
     val o = Op(plugin, update = installed.containsKey(plugin.packageName))
     op = o
-    busy = Busy(plugin.packageName, Phase.Downloading(0f))
+    progress = 0f
+    busy = Busy(plugin.packageName, InstallStep.Downloading)
     Thread(
       {
         // Anything unexpected ends this install with a message instead of taking PenLab down.
@@ -250,7 +369,7 @@ class CatalogController(
         val percent = (f * 100).toInt()
         if (percent != lastPercent) {
           lastPercent = percent
-          main.post { if (op === o) busy = Busy(o.plugin.packageName, Phase.Downloading(f)) }
+          main.post { if (op === o) progress = f }
         }
       }
     val apk =
@@ -260,8 +379,18 @@ class CatalogController(
         is ApkDownload.Ok -> result.file.also { o.apk = it }
       }
     if (o.cancelled) return fail(o, null)
-    main.post { if (op === o) busy = Busy(o.plugin.packageName, Phase.Preparing) }
-    checkArchive(o.plugin, apk)?.let { return fail(o, Note(it, NoteKind.WARNING)) }
+    // The download only came back Ok because its size and SHA-256 equal the catalog's (CatalogDownloader checked both
+    // while reading). The card ticks them off one at a time, a moment apart so they can be read, then the signer.
+    step(o, InstallStep.Checking(passed = 1))
+    Thread.sleep(CHECK_TICK_MS)
+    step(o, InstallStep.Checking(passed = 2))
+    Thread.sleep(CHECK_TICK_MS)
+    val (problem, signerRead) = checkArchive(o.plugin, apk)
+    problem?.let { return fail(o, Note(it, NoteKind.WARNING)) }
+    // Certificates Android could not read from the file are not ticked: they are checked again after install.
+    step(o, if (signerRead) InstallStep.Checking(passed = 3) else InstallStep.Checking(passed = 2, signerAfterInstall = true))
+    Thread.sleep(CHECK_TICK_MS)
+    if (o.cancelled) return fail(o, null)
     try {
       o.sessionId = CatalogInstaller.createSession(app, o.plugin.packageName, apk.length())
       if (o.cancelled) {
@@ -269,10 +398,15 @@ class CatalogController(
         return fail(o, null)
       }
       CatalogInstaller.commit(app, o.sessionId, apk)
-      main.post { if (op === o) busy = Busy(o.plugin.packageName, Phase.WithAndroid) }
+      step(o, InstallStep.WithAndroid)
     } catch (e: Exception) {
       fail(o, Note("Could not hand the plugin to Android's installer.", NoteKind.ERROR))
     }
+  }
+
+  /** From the background thread: shows [s] on [o]'s card if it is still the running install. */
+  private fun step(o: Op, s: InstallStep) {
+    main.post { if (op === o) busy = Busy(o.plugin.packageName, s) }
   }
 
   /** From the background thread: [finish] on the main thread. */
@@ -283,16 +417,18 @@ class CatalogController(
   /**
    * Before Android sees it: the file must be the package the catalog lists, signed with the certificate it
    * lists. The SHA-256 already ties the file to the index; this catches an index whose fields disagree with
-   * its own file, before the user is asked anything. Null when fine.
+   * its own file, before the user is asked anything. Gives the problem (null when fine) and whether the
+   * certificates could be read and matched (false: they are checked after install instead).
    */
-  private fun checkArchive(plugin: CatalogPlugin, apk: File): String? {
-    val (pkg, signers) = CatalogInstaller.archive(app, apk) ?: return "Android cannot read the download as an app, so it was not installed."
-    if (pkg != plugin.packageName) return "The download is a different app ($pkg) than the plugin list says, so it was not installed."
+  private fun checkArchive(plugin: CatalogPlugin, apk: File): Pair<String?, Boolean> {
+    val (pkg, signers) = CatalogInstaller.archive(app, apk) ?: return "Android cannot read the download as an app, so it was not installed." to false
+    if (pkg != plugin.packageName) return "The download is a different app ($pkg) than the plugin list says, so it was not installed." to false
     // Empty: Android could not read the certificates from the file; they are checked again after install.
-    if (signers.isNotEmpty() && !CatalogChecks.signerMatches(plugin, signers)) {
-      return "The download is not signed with the key the plugin list names, so it was not installed."
+    if (signers.isEmpty()) return null to false
+    if (!CatalogChecks.signerMatches(plugin, signers)) {
+      return "The download is not signed with the key the plugin list names, so it was not installed." to false
     }
-    return null
+    return null to true
   }
 
   private fun onInstallEvent(e: InstallEvent) {
@@ -304,7 +440,7 @@ class CatalogController(
           CatalogInstaller.abandon(app, o.sessionId)
           finish(o, Note(CatalogChecks.installFailure(PackageInstaller.STATUS_FAILURE), NoteKind.ERROR))
         } else {
-          busy = Busy(o.plugin.packageName, Phase.WithAndroid)
+          busy = Busy(o.plugin.packageName, InstallStep.WithAndroid)
           launch(confirm)
         }
       }
@@ -317,7 +453,7 @@ class CatalogController(
             o.update -> Note("Updated to ${o.plugin.versionName}.", NoteKind.DONE)
             else -> Note("Installed.", NoteKind.DONE)
           }
-        if (signerOk && !o.update) consentWanted = pkg
+        if (signerOk && !o.update && pkg !in consentQueue) consentQueue = consentQueue + pkg
         onInstalled(pkg, signerOk, o.update)
         finish(o, note)
         refreshInstalled()
@@ -341,5 +477,33 @@ class CatalogController(
     }
     o.apk?.delete()
     if (note != null && current) notes = notes + (o.plugin.packageName to note)
+    val q = queue
+    if (current && q != null) {
+      val outcome =
+        when (note?.kind) {
+          NoteKind.DONE -> InstallQueue.Outcome.INSTALLED
+          // Installed, but with another key than listed: it is on the tablet (kept off), so not "failed".
+          NoteKind.WARNING -> if (o.sessionId >= 0 && installedNow(o.plugin.packageName)) InstallQueue.Outcome.INSTALLED else InstallQueue.Outcome.FAILED
+          NoteKind.ERROR -> InstallQueue.Outcome.FAILED
+          NoteKind.INFO, null -> InstallQueue.Outcome.CANCELLED
+        }
+      q.record(o.plugin.packageName, outcome)
+      batch = Batch(q.total, q.done, null, null)
+      // Next one after this frame, so the finished card settles first and Android's previous screen is gone.
+      main.post { if (queue === q && op == null) startNextQueued() }
+    }
+  }
+
+  private fun installedNow(pkg: String): Boolean = runCatching { CatalogInstaller.installed(app, pkg) != null }.getOrDefault(false)
+
+  private companion object {
+    /** About a dozen screenshots at page size. */
+    const val PICTURE_CACHE_BYTES = 24 * 1024 * 1024
+
+    /**
+     * Pause between two ticks of the checks list. The checks themselves take milliseconds; without a pause the card
+     * would open and close before anyone could read it. Three ticks add about half a second to an install.
+     */
+    const val CHECK_TICK_MS = 180L
   }
 }

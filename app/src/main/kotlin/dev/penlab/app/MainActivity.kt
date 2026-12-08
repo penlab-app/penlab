@@ -3680,6 +3680,62 @@ class MainActivity : ComponentActivity() {
         .maxByOrNull { it.refreshRate } ?: return
     window.attributes = window.attributes.apply { preferredDisplayModeId = fastest.modeId }
   }
+
+  /**
+   * Seams for the instrumented release QA suite (app/src/androidTest, docs/develop/qa.md). Each one only reads state or
+   * calls the same private function a button does; nothing here changes how the app behaves. Main thread, like the UI.
+   */
+  @androidx.annotation.VisibleForTesting
+  internal val qa = QaHooks()
+
+  @androidx.annotation.VisibleForTesting
+  internal inner class QaHooks {
+    /** Where notebooks are kept right now (the suite proves this is the .qa copy's private folder). */
+    val libraryRoot: File get() = location.root
+    val libraryIsShared: Boolean get() = location.isShared
+    val store: NotebookStore get() = notebooks
+    val library: List<NotebookInfo> get() = this@MainActivity.library
+    val libraryLoaded: Boolean get() = this@MainActivity.libraryLoaded
+    val folders: List<String> get() = this@MainActivity.folders
+    val openInfo: NotebookInfo? get() = open?.info
+    val openCanvas: InkCanvasView? get() = open?.canvas
+
+    /** The open notebook's saved page has been loaded into its canvas (the pen writes from then on). */
+    val openLoaded: Boolean get() = open?.loaded == true
+    val openSearch: HandwritingIndex? get() = open?.search
+    val projector: dev.penlab.app.projector.ProjectorController get() = this@MainActivity.projector
+    val plugins: PluginRegistry get() = this@MainActivity.plugins
+    val pluginRows: List<dev.penlab.app.plugins.external.PluginRow> get() = externalPlugins.rows
+
+    fun refreshLibrary() = io.execute { this@MainActivity.refreshLibrary() }
+
+    fun open(info: NotebookInfo) = openNotebook(info)
+
+    fun close() = closeNotebook()
+
+    fun switchTo(info: NotebookInfo) = this@MainActivity.switchTo(info)
+
+    fun save() = this@MainActivity.save()
+
+    fun turnOpen() = turnOpenNotebook()
+
+    fun delete(info: NotebookInfo) = deleteNotebook(info)
+
+    fun restore(info: NotebookInfo) = restoreNotebook(info)
+
+    /** Imports like Library › Import does, on the file thread; [done] gets the new notebook (or null) on the main thread. */
+    fun importFile(uri: Uri, fileName: String, folder: String, done: (NotebookInfo?) -> Unit) =
+      io.execute {
+        val info = this@MainActivity.importFile(uri, fileName, folder)
+        this@MainActivity.refreshLibrary()
+        main.post { done(info) }
+      }
+
+    /** Export PDF without the save picker: the same rendering, into [file]. */
+    fun renderPdf(info: NotebookInfo, file: File, dark: Boolean, done: (Boolean) -> Unit) = this@MainActivity.renderPdf(info, file, dark, done)
+
+    fun searchLibrary(query: String, onResults: (SearchGroups) -> Unit) = librarySearch.search(query, library, folders, onResults)
+  }
 }
 
 private const val AUTOSAVE_DELAY_MS = 400L

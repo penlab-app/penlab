@@ -93,4 +93,5 @@ nav:
       - Build and release: develop/building.md
       - Testing: develop/testing.md
       - Tablet emulator: develop/emulator.md
+      - Automated release QA: develop/qa.md
       - Contributing: develop/contributing.md

@@ -50,6 +50,9 @@ android {
     // Optional id suffix (e.g. -Ppenlab.idSuffix=.fresh) for a throwaway copy that installs beside the real app,
     // to test a true first run without clearing anyone's data. Never hand such a build out.
     providers.gradleProperty("penlab.idSuffix").orNull?.takeIf { it.isNotBlank() }?.let { applicationIdSuffix = it }
+    // The release QA suite (app/src/androidTest, docs/develop/qa.md). Its runner refuses to start unless the app under
+    // test is the side-by-side copy dev.penlab.app.qa, so it can never touch the real app's notebooks.
+    testInstrumentationRunner = "dev.penlab.app.qa.QaRunner"
   }
 
   signingConfigs {
@@ -104,6 +107,16 @@ android {
 
 kotlin {
   jvmToolchain(17)
+}
+
+// Instrumented tests install and run on a device. They are only allowed against the .qa copy (own app id, own data):
+// a plain debug build is dev.penlab.app, signed like the real app, and would install over it. tools/qa.sh passes the
+// suffix; anything else stops here before touching a device.
+val qaSuffix = providers.gradleProperty("penlab.idSuffix").orNull
+tasks.matching { it.name.startsWith("connected") || (it.name.startsWith("install") && it.name.contains("AndroidTest")) }.configureEach {
+  doFirst {
+    if (qaSuffix != ".qa") throw GradleException("Instrumented tests run only on the .qa copy: use tools/qa.sh (or -Ppenlab.idSuffix=.qa).")
+  }
 }
 
 dependencies {

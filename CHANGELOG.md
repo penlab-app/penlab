@@ -24,6 +24,7 @@ Work in progress, not released yet.
 
 ### Fixed
 
+- Page recording by a plugin now stops when the plugin is switched off, or switched off after a crash; a plugin switched off after a crash can no longer start one.
 - Undo after reopening a notebook could apply steps saved for different strokes when only the number of strokes matched. The saved undo history now carries a fingerprint of the strokes and is dropped if it does not match (history saved by older versions is dropped once).
 - A plugin adding a page to a notebook whose page file could not be read replaced the whole notebook with that one page. An unreadable page file is now never overwritten (turning a notebook was affected the same way); PenLab says it could not be read instead.
 - The last strokes saved when closing a notebook could be lost if the library search or the covers read that notebook at the same moment: their read deleted the save in progress. Reads now never touch a save that is still being written.

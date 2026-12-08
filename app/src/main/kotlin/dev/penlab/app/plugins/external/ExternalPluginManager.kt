@@ -141,6 +141,14 @@ class ExternalPluginManager(
   private val env = ExternalEnv(File(context.cacheDir, "plugin-io"))
   private var discovered: List<DiscoveredPlugin> = emptyList()
 
+  /** [discovered] is a real scan (before the first one, an empty list must not stop a running page capture). Main thread. */
+  private var hasScanned = false
+
+  init {
+    // A crash switch-off happens inside a call, on any thread: a page capture the plugin started must stop as well.
+    registry.onSwitchedOff = { main.post(::syncPageCapture) }
+  }
+
   /** What Settings lists. */
   var rows by mutableStateOf<List<PluginRow>>(emptyList())
     private set
@@ -166,6 +174,7 @@ class ExternalPluginManager(
         }
       main.post {
         discovered = scanned
+        hasScanned = true
         apply()
       }
     }
@@ -220,6 +229,19 @@ class ExternalPluginManager(
       PluginRows.row(it, consent.isEnabled(it.packageName, it.trusted), it.manifest?.id?.let(registry::isSwitchedOff) == true, duplicates[it.packageName])
     }
     version++
+    syncPageCapture()
+  }
+
+  /** Tells page capture which plugins may still capture, so one switched off (or crashed) stops recording the page. Main thread. */
+  private fun syncPageCapture() {
+    if (!hasScanned) return
+    val ids = discovered.mapNotNull { it.manifest?.id }
+    val mayCapture = discovered
+      .filter { p -> p.manifest?.capabilities.orEmpty().any { it is CapabilityDecl.PageCaptureDecl } && consent.isEnabled(p.packageName, p.trusted) }
+      .mapNotNull { it.manifest?.id }
+      .filter(registry::isEnabled)
+      .toSet()
+    dev.penlab.app.plugins.host.PageCaptureHost.pluginsChanged(mayCapture, ids.filter(registry::isSwitchedOff).toSet())
   }
 
   private companion object {

@@ -57,6 +57,13 @@ object PageCaptureHost {
   }
 
   private val main = Handler(Looper.getMainLooper())
+
+  /** Stops captures whose plugin was switched off ([pluginsChanged]): stopping waits up to 200 ms for the render thread. */
+  private val stopper = java.util.concurrent.Executors.newSingleThreadExecutor { Thread(it, "penlab-capture-stop") }
+
+  /** Plugin ids switched off for this session after a crash or timeout (the screen's PluginRegistry; the service has none). */
+  @Volatile private var switchedOffThisSession: Set<String> = emptySet()
+
   private val sessions = PageCaptureSessions<IBinder, Capture>() // guarded by this
   private var canvas: InkCanvasView? = null // main thread
   private var attachedTo: Pair<InkCanvasView, CaptureSink>? = null // main thread
@@ -137,6 +144,25 @@ object PageCaptureHost {
     release(gone.payload, gone.owner)
   }
 
+  /** True if [pluginId] crashed or timed out and is off until PenLab restarts (as last told by [pluginsChanged]). */
+  fun isSwitchedOffThisSession(pluginId: String): Boolean = pluginId in switchedOffThisSession
+
+  /**
+   * The plugins in use changed (a switch flipped, consent given, a rescan, a crash switch-off): [mayCapture] are the plugin
+   * ids that may capture now (on, not crashed, declaring `pageCapture`), [switchedOff] those off for this session after a
+   * crash. A running capture whose plugin is not in [mayCapture] is stopped, on a thread of its own, so this is safe to
+   * call from the main thread. Whether PenLab's screen is open is not checked here: a capture keeps its last frame while
+   * PenLab is left, on purpose (see [PageCaptureHost]).
+   */
+  fun pluginsChanged(mayCapture: Set<String>, switchedOff: Set<String>) {
+    switchedOffThisSession = switchedOff
+    stopper.execute {
+      val gone = synchronized(this) { sessions.stopUnless { it in mayCapture } } ?: return@execute
+      Log.i(TAG, "The capturing plugin was switched off: page capture stopped")
+      release(gone.payload, gone.owner)
+    }
+  }
+
   private fun onOwnerDied(owner: IBinder) {
     val gone = synchronized(this) { sessions.ownerDied(owner) } ?: return
     Log.i(TAG, "The capturing plugin's process died: page capture stopped")
@@ -177,7 +203,8 @@ object PageCaptureHost {
  * Exported, so every call is checked, and more strictly than plugin statuses because page pixels are private: at
  * [IPenLabPageCapture.check] and [IPenLabPageCapture.start], the calling app (its UID's packages, read fresh) must be an
  * installed plugin app whose manifest has the plugin id it sends and declares `pageCapture`, the user must have it
- * switched on, and PenLab's screen must be open ([PageCapturePolicy]). One capture at a time. Nothing here touches the
+ * switched on, and PenLab's screen must be open ([PageCapturePolicy]). One capture at a time. Switching the plugin off
+ * (or a crash switching it off) later stops its capture ([PageCaptureHost.pluginsChanged]). Nothing here touches the
  * canvas itself.
  */
 class PageCaptureService : Service() {
@@ -232,6 +259,7 @@ class PageCaptureService : Service() {
             manifestId = m?.id,
             declaresPageCapture = m?.capabilities.orEmpty().any { it is CapabilityDecl.PageCaptureDecl },
             switchedOn = m != null && consent.isEnabled(p.packageName, p.trusted),
+            switchedOffThisSession = m != null && PageCaptureHost.isSwitchedOffThisSession(m.id),
           )
         }
       } catch (e: Exception) {

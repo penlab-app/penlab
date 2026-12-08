@@ -95,7 +95,7 @@ class PageStore(
           val read = android.os.SystemClock.uptimeMillis()
           val history =
             try {
-              openDecryptedStream(historyFile, historyFileName).use { HistoryFile.read(it) }.takeIf { it.strokeCount == saved.strokes.size }
+              openDecryptedStream(historyFile, historyFileName).use { HistoryFile.read(it) }.takeIf { it.matches(saved.strokes) }
             } catch (_: Exception) {
               null // no history yet, or unreadable: undo just starts fresh
             }
@@ -225,7 +225,7 @@ class PageStore(
           val baos = java.io.ByteArrayOutputStream()
           PageFile.write(saved, baos)
           c.writeBytes(file.baseFile, fileName, baos.toByteArray())
-          snapshot.history?.let { (undo, redo) -> saveHistory(SavedHistory(snapshot.strokes.size, undo.map { it.toSaved() }, redo.map { it.toSaved() })) }
+          snapshot.history?.let { (undo, redo) -> saveHistory(SavedHistory(saved.strokes.size, undo.map { it.toSaved() }, redo.map { it.toSaved() }, PageFile.strokesHash(saved.strokes))) }
           Log.i(PERF, "save: convert ${converted - started} ms, write ${android.os.SystemClock.uptimeMillis() - converted} ms, ${snapshot.strokes.size} strokes, ${file.baseFile.length() / 1024} KB")
         } catch (e: Exception) {
           Log.e(TAG, "Saving failed; the previous save is kept", e)
@@ -239,7 +239,7 @@ class PageStore(
         val converted = android.os.SystemClock.uptimeMillis()
         PageFile.write(saved, stream)
         file.finishWrite(stream)
-        snapshot.history?.let { (undo, redo) -> saveHistory(SavedHistory(snapshot.strokes.size, undo.map { it.toSaved() }, redo.map { it.toSaved() })) }
+        snapshot.history?.let { (undo, redo) -> saveHistory(SavedHistory(saved.strokes.size, undo.map { it.toSaved() }, redo.map { it.toSaved() }, PageFile.strokesHash(saved.strokes))) }
         Log.i(PERF, "save: convert ${converted - started} ms, write ${android.os.SystemClock.uptimeMillis() - converted} ms, ${snapshot.strokes.size} strokes, ${file.baseFile.length() / 1024} KB")
       } catch (e: Exception) {
         Log.e(TAG, "Saving failed; the previous save is kept", e)

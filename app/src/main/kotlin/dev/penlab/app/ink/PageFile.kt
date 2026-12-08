@@ -119,6 +119,36 @@ object PageFile {
     }
   }
 
+  /**
+   * A fingerprint of [strokes] in order (everything [writeStroke] writes), kept with the undo history so it is
+   * only applied to the strokes it was saved for ([SavedHistory.matches]). Plain arithmetic over the arrays,
+   * no second serialisation: a few milliseconds for a large notebook.
+   */
+  fun strokesHash(strokes: List<SavedStroke>): Long {
+    var h = -0x340d631b7bdddcdbL // FNV-1a 64 offset basis
+    fun mix(v: Long) {
+      h = (h xor v) * 0x100000001b3L
+    }
+    mix(strokes.size.toLong())
+    for (s in strokes) {
+      mix(s.brushFamily.hashCode().toLong())
+      mix(s.colorArgb.toLong())
+      mix(s.size.toRawBits().toLong())
+      mix(s.epsilon.toRawBits().toLong())
+      mix(if (s.isHighlighter) 1L else 0L)
+      mix(s.toolType.toLong())
+      mix(s.strokeUnitLengthCm.toRawBits().toLong())
+      mix(s.points.size.toLong())
+      mix(s.points.contentHashCode().toLong())
+      mix(s.times.contentHashCode().toLong())
+      mix(s.layer.toLong())
+      mix(s.mediaMark)
+      mix(s.group)
+      mix(s.lineType.toLong())
+    }
+    return h
+  }
+
   internal fun writeStroke(out: DataOutputStream, stroke: SavedStroke) {
     out.writeUTF(stroke.brushFamily)
     out.writeInt(stroke.colorArgb)

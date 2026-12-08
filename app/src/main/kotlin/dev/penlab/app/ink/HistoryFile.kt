@@ -44,19 +44,33 @@ sealed class SavedEdit {
 
 /**
  * The undo and redo steps of a notebook, saved beside its strokes so undo still works after the
- * notebook is closed and opened again. [strokeCount] is how many strokes the page
- * had when this was written: if the strokes file does not match (a save of one finished but not
- * the other), the history is ignored rather than trusted.
+ * notebook is closed and opened again. [strokeCount] and [strokeHash] ([PageFile.strokesHash]) describe
+ * the strokes the page had when this was written: if the strokes file does not match (a save of one
+ * finished but not the other), the history is ignored rather than trusted ([matches]).
  */
-class SavedHistory(val strokeCount: Int, val undo: List<SavedEdit>, val redo: List<SavedEdit>)
+class SavedHistory(
+  val strokeCount: Int,
+  val undo: List<SavedEdit>,
+  val redo: List<SavedEdit>,
+  /** Null in files written before version 6, which kept only the count. */
+  val strokeHash: Long? = null,
+) {
+  /**
+   * Whether these steps were saved for exactly [strokes]. The count alone let stale steps through when a
+   * stroke was replaced (same count, other strokes); applied, they would undo the wrong strokes. A file
+   * without a hash (before version 6) never matches: losing undo once is harmless, wrong undo is not.
+   */
+  fun matches(strokes: List<SavedStroke>): Boolean =
+    strokeCount == strokes.size && strokeHash != null && strokeHash == PageFile.strokesHash(strokes)
+}
 
 /**
- * `notebook.history`: gzip, then `int magic "GRHS"`, `int version`, `int strokeCount`, then the
- * undo steps and the redo steps (each: `int count`, then each step as a tag byte and its data).
+ * `notebook.history`: gzip, then `int magic "GRHS"`, `int version`, `int strokeCount`, `long strokeHash`
+ * (version 6 and later), then the undo steps and the redo steps (each: `int count`, then each step as a tag byte and its data).
  */
 object HistoryFile {
   private const val MAGIC = 0x47524853 // "GRHS"
-  private const val VERSION = 5 // 2: strokes carry their layer; 3: and their audio mark; 4: and their line group; 5: layer edits carry hidden & current
+  private const val VERSION = 6 // 2: strokes carry their layer; 3: and their audio mark; 4: and their line group; 5: layer edits carry hidden & current; 6: strokeHash
   internal const val LEGACY_LAYER_CURRENT = -1
 
   /** Whether the file being read stores layers (set per read; reads run one at a time). */
@@ -79,6 +93,7 @@ object HistoryFile {
       out.writeInt(MAGIC)
       out.writeInt(VERSION)
       out.writeInt(history.strokeCount)
+      out.writeLong(history.strokeHash ?: 0L)
       writeList(out, history.undo)
       writeList(out, history.redo)
     }
@@ -93,7 +108,9 @@ object HistoryFile {
       hasAudio = version >= 3
       hasGroup = version >= 4
       hasLayerDetails = version >= 5
-      SavedHistory(data.readInt(), readList(data), readList(data))
+      val count = data.readInt()
+      val hash = if (version >= 6) data.readLong() else null
+      SavedHistory(count, readList(data), readList(data), hash)
     }
 
   private fun writeList(out: DataOutputStream, edits: List<SavedEdit>) {

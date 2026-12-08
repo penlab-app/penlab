@@ -81,7 +81,7 @@ class PageStore(
     if (dev.penlab.app.security.EncryptedFileCodec.isEncrypted(base)) {
       throw dev.penlab.app.security.NotebookDecryptionException("Encrypted file requires decryption key")
     }
-    return target.openRead()
+    return openCommitted(base)
   }
 
   /** Reads the page in the background and hands it to [onLoaded] on the main thread (null if none). */
@@ -279,6 +279,23 @@ class PageStore(
       SAVE_THREAD.submit {}.get()
     }
   }
+}
+
+/**
+ * Opens the last complete save of an [AtomicFile] for reading, from any thread, without touching a save in progress.
+ *
+ * Not [AtomicFile.openRead]: since Android 11 a save writes `<name>.new` and renames it over the file at the end, and
+ * `openRead()` deletes `<name>.new` whenever the file itself exists. Called from another thread while a save is running
+ * (the library search and the covers read notebooks on their own threads), it deleted the half-written save; the save's
+ * final rename then failed, which AtomicFile only logs, so the newest strokes were silently lost.
+ *
+ * Reading the file itself is safe at any moment: the rename that finishes a save is atomic, so an open stream sees
+ * either the whole previous save or the whole new one, and keeps reading the one it opened even after it is replaced.
+ * (AtomicFile's pre-Android 11 backup file, `<name>.bak`, is never written on the Android versions PenLab runs on.)
+ */
+internal fun openCommitted(base: File): java.io.InputStream {
+  if (!base.exists()) throw FileNotFoundException(base.path)
+  return java.io.FileInputStream(base)
 }
 
 // ---- Strokes <-> plain numbers -------------------------------------------------------------

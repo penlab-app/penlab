@@ -32,7 +32,7 @@
   --pl-ink:#e8f1ff; --pl-ink-2:#aec5e6; --pl-ink-3:#8ca9d2;
   --pl-line:rgba(200,222,255,.62); --pl-line-soft:rgba(200,222,255,.24);
   --pl-grid-minor:rgba(150,195,255,.055); --pl-grid-major:rgba(150,195,255,.11);
-  --pl-accent:#5aa2ff; --pl-annot:#4a95ff; --pl-accent-text:#8cc0ff; --pl-on-accent:#04142b;
+  --pl-accent:#5aa2ff; --pl-annot:#4690fa; --pl-accent-text:#8cc0ff; --pl-on-accent:#04142b;
   --pl-warn:#fb923c;
   --pl-shadow:0 1px 0 rgba(0,0,0,.2),0 22px 40px -18px rgba(0,0,0,.6);
   --md-primary-fg-color:#5aa2ff; --md-primary-fg-color--light:#8cc0ff; --md-primary-fg-color--dark:#3b82f6;
@@ -131,14 +131,16 @@ body{
 /* h2 ends in a dimension rule: a hairline between two end ticks */
 .md-typeset h2{font-size:1.65em;line-height:1.15;margin:2.4em 0 .9em;display:flex;align-items:center;gap:.6em}
 .md-typeset h2::after{content:"";order:5;flex:1;height:9px;min-width:2rem;border-left:1px solid var(--pl-line);border-right:1px solid var(--pl-line);background:linear-gradient(var(--pl-line),var(--pl-line)) center/100% 1px no-repeat}
-.md-typeset h2 .headerlink{order:3;margin-left:0}
+.md-typeset h2 .headerlink{order:6;margin-left:0}
+/* The permalink sits just past the rule's end tick, so the rule runs from the heading to the column edge */
+@media screen and (min-width:45em){.md-typeset h2{position:relative}.md-typeset h2 .headerlink{position:absolute;right:-1.1em}}
 .md-typeset h3{font-size:1.28em;margin:1.8em 0 .7em}
 .md-typeset a{text-decoration:underline;text-decoration-thickness:1px;text-underline-offset:.22em}
 .md-typeset a:hover{text-decoration-thickness:2px}
 .md-typeset .headerlink{color:var(--pl-ink-3);text-decoration:none}
 .md-typeset hr{border-bottom:1px solid var(--pl-line-soft)}
 .md-typeset img{border:1px solid var(--pl-line);border-radius:2px;box-shadow:var(--md-shadow-z1)}
-.md-typeset figcaption{font-size:.72rem;color:var(--pl-ink-3)}
+.md-typeset figcaption{font-size:.72rem;font-style:normal;color:var(--pl-ink-3)}
 .md-typeset ::marker{color:var(--pl-accent-text)}
 .md-typeset ol>li::marker{font-family:var(--pl-mono);font-size:.9em;font-weight:500}
 .md-typeset mark{background:rgba(37,99,235,.18);color:inherit}
@@ -191,7 +193,7 @@ body{
 .pl-tb-cell:first-child{border-left:0}
 .pl-tb-label{display:block;font:500 .6rem/1 var(--pl-mono);letter-spacing:.12em;text-transform:uppercase;color:var(--pl-ink-3);margin-bottom:.5rem}
 .pl-tb-value{display:block;font-size:.8rem;color:var(--pl-ink);line-height:1.35}
-a.pl-tb-value{width:fit-content;text-decoration:underline;text-decoration-thickness:1px;text-underline-offset:.22em}
+a.pl-tb-value{width:fit-content;padding-block:.6rem;margin-block:-.6rem;text-decoration:underline;text-decoration-thickness:1px;text-underline-offset:.22em}
 a.pl-tb-value:hover{color:var(--pl-ink);text-decoration-thickness:2px}
 .pl-tb-value.pl-big{font:600 1.3rem/1.1 var(--pl-cond)}
 .pl-tb-links{display:grid;grid-template-columns:repeat(4,1fr);border-top:1px solid var(--pl-line)}
@@ -222,6 +224,11 @@ html{scrollbar-color:var(--pl-line-soft) transparent}
   .md-typeset h1{font-size:2em}
   .md-typeset h2{font-size:1.45em}
 }
+/* Phones: headings often wrap, so the dimension rule runs full width under the heading instead of beside it */
+@media screen and (max-width:44.9375em){
+  .md-typeset h2{display:block}
+  .md-typeset h2::after{display:block;width:100%;min-width:0;margin-top:.45em}
+}
 
 /* Drawing-in animation for dimension and assembly lines (home hero, plugins assembly).
    Lines carry pathLength="1"; reduced motion shows everything at once. */
@@ -236,9 +243,10 @@ html{scrollbar-color:var(--pl-line-soft) transparent}
 .md-typeset .pl-lede{font-size:1.18em;line-height:1.55;color:var(--pl-ink-2);max-width:36em}
 
 /* Exploded assembly: a plugin is a separate app that PenLab finds by itself */
-.md-typeset .pl-asm:focus-visible{outline-offset:3px}
-.md-typeset .pl-asm{margin:1.8em 0 2.2em;padding:clamp(12px,2.4vw,28px);border:1px solid var(--pl-line-soft);background:var(--pl-panel);overflow-x:auto}
-.pl-asm svg{display:block;width:100%;min-width:520px;height:auto;overflow:visible}
+.md-typeset .pl-asm{display:block;width:auto;margin:1.8em 0 2.2em;padding:clamp(12px,2.4vw,28px);border:1px solid var(--pl-line-soft);background:var(--pl-panel)}
+.pl-asm svg{display:block;width:100%;height:auto;overflow:visible}
+.pl-asm .pl-asm-tall{display:none;max-width:22rem;margin-inline:auto}
+@media screen and (max-width:44.9375em){.pl-asm .pl-asm-wide{display:none}.pl-asm .pl-asm-tall{display:block}}
 .pl-asm .ln{fill:none;stroke:var(--pl-line);stroke-width:1.6}
 .pl-asm .ln.soft{stroke:var(--pl-line-soft)}
 .pl-asm .ln.box{fill:var(--pl-panel)}
@@ -251,6 +259,7 @@ html{scrollbar-color:var(--pl-line-soft) transparent}
 .pl-asm .t2{font:600 27px var(--pl-cond);fill:var(--pl-ink)}
 .pl-asm .mono{font:500 13px var(--pl-mono);letter-spacing:.14em;fill:var(--pl-ink-2)}
 .pl-asm .chiptxt{font:500 14px var(--pl-mono);fill:var(--pl-ink)}
+.pl-asm-tall .t1{font-size:28px}.pl-asm-tall .t2{font-size:32px}.pl-asm-tall .mono{font-size:19px}.pl-asm-tall .chiptxt{font-size:19px}
 
 /* A screenshot pinned on drafting film, with corner marks and a detail letter.
    The film is always light (the screenshots are light), so its text colours are fixed. */
@@ -265,6 +274,15 @@ html{scrollbar-color:var(--pl-line-soft) transparent}
 /* Trusted / Not verified: a spec table */
 .md-typeset .pl-spec table:not([class]) td:first-child{font-family:var(--pl-cond);font-size:1.15em;font-weight:600;color:var(--pl-ink);min-width:9em}
 .md-typeset .pl-spec table:not([class]) td:last-child{color:var(--pl-ink);font-weight:600}
+@media screen and (max-width:44.9375em){
+  .md-typeset .pl-spec table:not([class]),.md-typeset .pl-spec tbody,.md-typeset .pl-spec tr,.md-typeset .pl-spec td{display:block}
+  .md-typeset .pl-spec thead{display:none}
+  .md-typeset .pl-spec tr+tr{border-top:1px solid var(--pl-line-soft)}
+  .md-typeset .pl-spec table:not([class]) td{border:0;padding:.3em 1em}
+  .md-typeset .pl-spec table:not([class]) td:first-child{min-width:0;padding-top:.9em}
+  .md-typeset .pl-spec table:not([class]) td:last-child{padding-bottom:.9em}
+  .md-typeset .pl-spec table:not([class]) td:last-child::before{content:"At first: ";font-weight:400;color:var(--pl-ink-2)}
+}
 .md-typeset .pl-spec .pl-sub{display:block;margin-top:.3em;font-family:var(--md-text-font-family);font-size:.8em;font-weight:400;color:var(--pl-ink-2)}
 
 /* Interactive preview (docs/assets/penlab.js). It is an illustration, not a screenshot. Light film in both themes. */
@@ -276,7 +294,7 @@ html{scrollbar-color:var(--pl-line-soft) transparent}
 .pl-demo .pl-box i{position:absolute;left:11%;height:9%;border-radius:99px;background:#9fb3d9}
 .pl-demo .pl-h{position:absolute;width:12px;height:12px;background:#fff;border:2px solid #2563eb;transition:opacity .3s}
 .pl-demo .pl-h.a{left:-7px;top:-7px}.pl-demo .pl-h.b{right:-7px;top:-7px}.pl-demo .pl-h.c{left:-7px;bottom:-7px}.pl-demo .pl-h.d{right:-7px;bottom:-7px}
-.pl-demo .pl-acts{position:absolute;right:-6px;top:-24px;display:flex;gap:6px;transition:opacity .3s}
+.pl-demo .pl-acts{position:absolute;right:-6px;top:-24px;display:flex;gap:6px;transition:opacity .3s,visibility .3s}
 .pl-demo .pl-acts button{width:44px;height:44px;margin:-6px 0;border:0;background:none;padding:0;cursor:pointer;display:grid;place-items:center;border-radius:50%}
 .pl-demo .pl-acts button span{width:32px;height:32px;border-radius:50%;display:grid;place-items:center;transition:transform .2s var(--pl-ease)}
 .pl-demo .pl-acts button:hover span{transform:scale(1.08)}
@@ -285,7 +303,7 @@ html{scrollbar-color:var(--pl-line-soft) transparent}
 .pl-demo .pl-acts svg{width:18px;height:18px;fill:none;stroke:currentColor;stroke-width:2;stroke-linecap:round;stroke-linejoin:round}
 .pl-demo .pl-acts button:focus-visible{outline:2px solid #2563eb;outline-offset:0}
 .pl-demo[data-state="kept"] .pl-box{border-color:transparent;background:transparent}
-.pl-demo[data-state="kept"] .pl-h,.pl-demo[data-state="kept"] .pl-acts,.pl-demo[data-state="gone"] .pl-acts{opacity:0;pointer-events:none}
+.pl-demo[data-state="kept"] .pl-h,.pl-demo[data-state="kept"] .pl-acts,.pl-demo[data-state="gone"] .pl-acts{opacity:0;visibility:hidden;pointer-events:none}
 .pl-demo[data-state="gone"] .pl-pv{opacity:0;transform:scale(.96)}
 .pl-demo .pl-demo-foot{display:flex;justify-content:space-between;align-items:center;gap:1rem;margin-top:.7rem;flex-wrap:wrap;font-size:.78rem}
 .pl-demo .pl-demo-msg{color:#3d5378;min-height:1.6em}

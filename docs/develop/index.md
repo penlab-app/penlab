@@ -36,7 +36,7 @@ The single activity. It owns the open notebook, the library state, settings, exp
 
 | File | What it does |
 |---|---|
-| `InkCanvasView.kt` | The drawing surface. Two layers: a bottom view of finished strokes, and a top Jetpack Ink `InProgressStrokesView` for the stroke under the pen (drawn straight to the front buffer, which is where the low latency comes from). It also handles every touch rule: pen vs finger, palm rejection, tap detection, lasso, erasing, shapes, pull-to-add-page, edge scrolling. |
+| `InkCanvasView.kt` | The drawing surface. Two layers: a bottom view of finished strokes, and a top Jetpack Ink `InProgressStrokesView` for the stroke under the pen (drawn straight to the front buffer, which is where the low latency comes from). It also handles every touch rule: pen vs finger, palm rejection, tap detection, lasso, erasing, shapes, the ghost page after the last one, edge scrolling. |
 | `InkStroke.kt` | A finished stroke as plain numbers (points, pressure, tilt, times, brush). The drawable Ink `Stroke` is built only when needed and kept in a small least-recently-used cache. This is what lets a 100-page notebook fit in memory. |
 | `StrokeChunkCache.kt` | Draws finished strokes fast by recording groups ("chunks") of them as `RenderNode`s. Only chunks near the screen stay recorded. |
 | `PageRasters.kt`, `TileRasters.kt` | Pictures of the ink for when you are zoomed far out: one bitmap per page for notebooks, square tiles for endless canvases. |
@@ -52,7 +52,7 @@ The single activity. It owns the open notebook, the library state, settings, exp
 | `Lasso.kt`, `SelectionHit.kt`, `PageItems.kt` | Selection handles and hit tests; page items (photos and text boxes) that are not ink. |
 | `Instruments.kt` | The ruler and the protractor. |
 | `InkColors.kt` | Paper colours versus screen colours (see the dark page below). |
-| `ViewMemory.kt`, `PullToAdd.kt`, `LiveStrokeMirror.kt`, `StressStrokes.kt` | Small pure helpers: remembering the view, the pull-to-add rule, projector hand-off, and a repeatable stress test. |
+| `ViewMemory.kt`, `ViewSettle.kt`, `GhostPage.kt`, `LiveStrokeMirror.kt`, `StressStrokes.kt` | Small pure helpers: remembering the view, the pan clamp and resize rules, the ghost page's rules, projector hand-off, and a repeatable stress test. |
 
 Pure Kotlin helpers sit apart from the `View` on purpose (`InkCanvasHelpers.kt`, `PressureCurve.kt`), so they can be unit-tested on the JVM without the native Ink library.
 

@@ -166,7 +166,9 @@ Open **Layers** from **More › Layers**, or from the page settings button at th
 
 ### Pages
 
-A4 notebooks grow as you write: if you write in the bottom fifth of the last page, a new page appears below. You can also pull the last page upward past its end and hold until the bar fills ("Pull to add a page", then "Release to add a page"). See [Notebooks](notebooks.md) for the page panel.
+A4 notebooks grow as you write. After the last page there is always a faint blank page waiting, in the notebook's paper style and size. Scroll down to it and write: your first stroke turns it into a real page, and a new faint page appears after it. Pasting, dropping a lasso selection, adding a text box or a photo on it works the same way.
+
+The faint page is not part of the notebook until you put something on it: it is not saved, not counted in the page number, not in the page panel or in exports. A two-finger tap (undo) right after the first stroke takes the stroke and the new page away together, and the faint page is back. Erasing everything on a page never deletes the page; use the page panel for that. See [Notebooks](notebooks.md) for the page panel.
 
 ## Paper
 

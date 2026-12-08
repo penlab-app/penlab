@@ -118,7 +118,7 @@ Conventions that are worth knowing before you change UI:
 
 ## Tests
 
-Unit tests live in `app/src/test/kotlin/dev/penlab/app/` (one folder per package above), plus tests for the plugin API and SDK in their own modules. They run on the JVM with no device. There are no instrumented tests in the repository. The `tools/qa/` folder has helper scripts for checking a build on a real tablet over `adb`.
+Unit tests live in `app/src/test/kotlin/dev/penlab/app/` (one folder per package above), plus tests for the plugin API and SDK in their own modules. They run on the JVM with no device. The instrumented release QA suite is in `app/src/androidTest` and runs with `tools/qa.sh` (see [Automated release QA](qa.md)). The `tools/qa/` folder has helper scripts for checking a build on a real tablet over `adb`.
 
 ## Where to read next
 
@@ -135,5 +135,6 @@ The detailed reference for each area:
 Also:
 
 - [Building and releasing](building.md)
+- The [tablet emulator](emulator.md): a Tab S9-sized Android emulator on the laptop for screenshots
 - The [plugin developer guide](../plugins/index.md) for the plugin contracts
 - [`DESIGN.md`](https://github.com/penlab-app/penlab/blob/main/DESIGN.md) for UI rules and the reasons behind them

@@ -5,7 +5,7 @@ Where the unit tests are, what they cover, how to run one, the conventions that 
 ## Unit tests
 
 - **Where**: `app/src/test/kotlin/dev/penlab/app/`, one folder per source package (`ink/`, `notes/`, `plugins/`, `projector/`, `search/`, `ui/`, `update/`), about 600 `@Test` functions in 62 files. The plugin modules have their own: `plugin-api/src/test/kotlin/dev/penlab/plugin/PluginDataTest.kt` and `plugin-sdk/src/test/kotlin/dev/penlab/sdk/` (`WireTest`, `StrokesBinaryTest`, `CallerPolicyTest`).
-- **How they run**: plain JVM tests with **JUnit 4** (`org.junit.Test`, `org.junit.Assert`, `TemporaryFolder` rules), no emulator or device. `app/build.gradle.kts` sets `testOptions.unitTests.isReturnDefaultValues = true`, so calls to `android.util.Log` and similar stubs in `android.jar` return defaults instead of throwing. JSON tests use the real `org.json` (`testImplementation(libs.org.json)`), because `android.jar`'s `org.json` is a stub. `kotlinx-coroutines-test` is available. There are **no instrumented (`androidTest`) tests** in the repository.
+- **How they run**: plain JVM tests with **JUnit 4** (`org.junit.Test`, `org.junit.Assert`, `TemporaryFolder` rules), no emulator or device. `app/build.gradle.kts` sets `testOptions.unitTests.isReturnDefaultValues = true`, so calls to `android.util.Log` and similar stubs in `android.jar` return defaults instead of throwing. JSON tests use the real `org.json` (`testImplementation(libs.org.json)`), because `android.jar`'s `org.json` is a stub. `kotlinx-coroutines-test` is available. The **instrumented** release QA suite (`app/src/androidTest`, run with `tools/qa.sh`) is described in [Automated release QA](qa.md).
 - **Working directory**: Gradle runs unit tests with the module directory (`app/`) as the working directory, which `TypographyDisciplineTest` relies on to read `src/main/kotlin`.
 
 ### Run them
@@ -51,7 +51,7 @@ The code is organised so that anything with a rule in it can be tested on the JV
 6. **A bug fix comes with a test that fails without it** where the logic can be reached without a device.
 7. **Source-scanning guards** are allowed for rules a compiler cannot see (`TypographyDisciplineTest`). If you add one, give it a "scanner recognises the pattern" test too, as that file does.
 
-What is **not** unit-tested, by nature: drawing on `InkCanvasView`, the Ink pen path, Compose layout, `ProjectorPresentation`, real PDF rendering, ML Kit. These are checked by hand on a device (below).
+What is **not** unit-tested, by nature: drawing on `InkCanvasView`, the Ink pen path, Compose layout, `ProjectorPresentation`, real PDF rendering, ML Kit. The instrumented suite (`tools/qa.sh`, [Automated release QA](qa.md)) covers most of them on a device; the rest is checked by hand (below).
 
 ## QA helper scripts (`tools/qa/`)
 
@@ -75,6 +75,9 @@ These helpers are meant to be safe to run on a device that has other apps on it:
 6. **Check on the pen.** Things only a human with a stylus can judge: latency, pressure feel, the side-button eraser, palm resting, two- and three-finger taps, pinch and rotate, hold-to-snap, the lasso, edge scrolling, and the projector with a real second display. Write down what you did and what you saw.
 
 ### A short manual checklist before a release
+
+Run `tools/qa.sh` first ([Automated release QA](qa.md)); then check by hand what it cannot:
+
 
 - Fresh copy (`.fresh`): Welcome sheet, first notebook, write, close, reopen (the ink is there).
 - Quick close and reopen a few times with new ink each time (the save thread ordering).

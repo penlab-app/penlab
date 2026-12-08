@@ -270,6 +270,10 @@ fun PenLabSearchField(
   reading: Pair<Int, Int>? = null,
   /** The keyboard's Search / Enter key: the caller opens the first result. */
   onSubmit: () -> Unit = {},
+  /** Grey text in the empty field. */
+  placeholder: String = "Search everything",
+  /** What TalkBack calls the field. */
+  description: String = "Search all notebooks",
 ) {
   // Only a touch may focus this field. When a notebook closes and the library comes back, Android
   // hands focus to the first focusable thing on the screen, which is this field: the cursor
@@ -314,7 +318,7 @@ fun PenLabSearchField(
         focused = it.isFocused
         if (!it.isFocused && !it.hasFocus) touched = false
       }
-      .semantics { contentDescription = "Search all notebooks" },
+      .semantics { contentDescription = description },
     decorationBox = { field ->
       Row(
         Modifier
@@ -335,7 +339,7 @@ fun PenLabSearchField(
           modifier = Modifier.padding(end = PenLabSpacing.sm).size(PenLabLayout.iconMedium),
         )
         androidx.compose.foundation.layout.Box(Modifier.weight(1f)) {
-          if (query.isEmpty()) Text("Search everything", color = MaterialTheme.colorScheme.onSurfaceVariant, style = MaterialTheme.typography.bodyMedium, maxLines = 1, overflow = TextOverflow.Ellipsis)
+          if (query.isEmpty()) Text(placeholder, color = MaterialTheme.colorScheme.onSurfaceVariant, style = MaterialTheme.typography.bodyMedium, maxLines = 1, overflow = TextOverflow.Ellipsis)
           field()
         }
         if (reading != null) {

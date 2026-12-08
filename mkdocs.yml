@@ -80,6 +80,7 @@ nav:
       - Security and trust: plugins/security.md
       - Testing and debugging: plugins/testing.md
       - Publishing: plugins/publishing.md
+      - Store clips: plugins/store-clips.md
       - FAQ: plugins/faq.md
   - Codebase:
       - Overview: develop/index.md
@@ -91,4 +92,6 @@ nav:
       - Handwriting search: develop/search.md
       - Build and release: develop/building.md
       - Testing: develop/testing.md
+      - Tablet emulator: develop/emulator.md
+      - Automated release QA: develop/qa.md
       - Contributing: develop/contributing.md

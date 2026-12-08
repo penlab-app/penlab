@@ -111,29 +111,38 @@ A plugin can also take a long job off your hands. The plugin's screen closes, an
 
 The easiest way to add a plugin. PenLab lists the plugins of the PenLab plugins collection (the `penlab-app/plugins` repository on GitHub) and installs one with a tap.
 
-1. Open **Settings › Plugins › Get plugins**. In a notebook, the toolbar's **More** panel also has **Get plugins** while no plugin has put anything there.
-2. Each plugin shows its name, one line about what it adds, its version and download size, and one button:
+1. Open **Settings › Plugins › Get plugins**. In a notebook, the toolbar's **More** panel also has **Get plugins** while no plugin has put anything there. A large sheet opens over the page.
+2. On the left are a **search** field and the **categories** with how many plugins each has (**All** first). Search looks at the names, the one-line descriptions, the categories and what each plugin can do; every word you type must match, in any order. If nothing matches, the sheet says so and offers **Clear search**. In a narrow window the categories become a row of chips under the search field.
+3. Each plugin is a card: its icon and download size, its name and category, a few lines about what it adds, the permissions it asks for (two, then "+2" for the rest), and one button:
 
     | Button | Meaning |
     |---|---|
-    | **Install** | Not on the tablet yet. |
-    | **Update** | A newer version is listed than the one installed. |
-    | **Open** | Installed and up to date; opens the plugin's own screen (only for plugins that have one). |
-    | **Installed** (with a tick) | Installed and up to date; nothing to open. |
+    | **Get** | Not on the tablet yet. |
+    | **Update to 1.0.31** | A newer version is listed. The card shows the first change, "New in 1.0 · ...". |
+    | **Settings** | Installed and up to date; opens the plugin's settings (or, for a plugin without any, takes you back to its row in Settings › Plugins). The card says "1.2.31 · installed". |
+    | **Open** | Installed and up to date; opens the plugin's own screen. |
+    | **Retry** | The last try failed and nothing was installed; the card says why. |
 
-3. Tap **Install**. The first time, PenLab explains that Android must allow it to install apps and opens that switch (**Allow from this source**). Switch it on and go back: the install carries on by itself.
-4. PenLab downloads the plugin (a progress bar with **Cancel**), checks that the file is exactly the one the list names (size and SHA-256 fingerprint) and that it is signed with the key the list names, then hands it to Android. Nothing is installed if a check fails; the row says why.
-5. Android shows its own install prompt. Confirm. (Play Protect may also ask, as in [Install PenLab](install.md#play-protect-app-scan-recommended).)
+    Tap anywhere else on a card to open the plugin's page: a header with the button, then what it does, **What it can do** as tiles, the **Permissions** it asks for and what each one is used for, **What's new** in this version, screenshots when the plugin has some, and **Details** (version, size, when it last changed, what it needs, licence, publisher, package name). **Publisher** says PenLab only when the plugin is signed with PenLab's own key. **Back** (the arrow, or Android's back gesture) returns to the cards. The words come from the plugin's makers; a plugin listed before pages existed shows its one line only.
+
+4. Tap **Get**. The first time, PenLab explains that Android must allow it to install apps and opens that switch (**Allow from this source**). Switch it on and go back: the install carries on by itself.
+5. The button follows each step:
+    - It fills up as the plugin downloads and shows the percentage. Tap it, or **Cancel**, to stop.
+    - **Checking**: the card opens to show the three checks ticking one by one: the size, the SHA-256 fingerprint and the signing certificate must all be exactly what the list names. If Android cannot read the certificate from the file, that line says "checked after install" instead of a tick.
+    - **Installing**: Android shows its own install prompt. Confirm. (Play Protect may also ask, as in [Install PenLab](install.md#play-protect-app-scan-recommended).)
+    - If a check fails, the card says **Failed. Nothing installed.** and why, and the button becomes **Retry**.
 6. A plugin from the PenLab team (Trusted) is on at once. Any other plugin then shows the usual consent dialog once (see [The consent dialog](#the-consent-dialog)); tap **Switch on**.
 
 **Update** works the same way, without the consent dialog (your choice is kept). Android may install an update without asking again when PenLab installed the first version.
 
-If the installed plugin turns out not to be signed with the key the list names, PenLab says so on its row and leaves it **off**. Check it in **Settings › Plugins** before switching it on.
+**Several at once.** Tap **Select** at the top, tap the plugins you want (a tap anywhere on a card ticks it; only those not installed or out of date can be picked), then **Install 3 plugins** at the bottom. They download and are checked one after another, with the same checks as one install. Android still asks to confirm each new plugin; that cannot be skipped. A plugin that fails gets **Retry** on its card and the others carry on. At the end one line sums it up ("2 installed, 1 failed"). **Stop** cancels the rest.
 
-If the list cannot be loaded (no internet, GitHub down, or the collection has not published a list yet), the page says so calmly with **Try again**; **Install a plugin from a file** is right below it. If the list is in a newer format than your PenLab reads, it asks you to update PenLab.
+If the installed plugin turns out not to be signed with the key the list names, PenLab says so on its card and leaves it **off**. Check it in **Settings › Plugins** before switching it on.
+
+While the list loads, grey cards show where the plugins will be. If it cannot be loaded (no internet, GitHub down, or the collection has not published a list yet), the sheet says so with **Try again**, next to an **Install from a file** tile. If the list is in a newer format than your PenLab reads, it asks you to update PenLab.
 
 !!! info "What Get plugins sends"
-    Opening the page makes one anonymous request to GitHub for the list; installing downloads the plugin file from GitHub. PenLab sends a generic app name ("PenLab-Android") and nothing about you, your notes or your device. Nothing is fetched until you open the page.
+    Opening the page makes one anonymous request to GitHub for the list, plus one for each plugin icon or screenshot shown (also from the plugins collection's GitHub releases); installing downloads the plugin file from GitHub. PenLab sends a generic app name ("PenLab-Android") and nothing about you, your notes or your device. Nothing is fetched until you open the page.
 
 ## Install a plugin from a file
 

@@ -93,8 +93,38 @@ UI colours are in `ui/theme/Color.kt`; ink and page colours in `ink/InkTool.kt` 
 The lasso, shapes, layers, colour wheel and size slider were added later, each behind a
 second tap or a panel so the default view stays small. The rest is still left out:
 
-auto-hiding toolbar, tooltips, onboarding. Each adds a mode or a control; the kill criterion is
-"too complicated or bloated".
+auto-hiding toolbar, onboarding. Each adds a mode or a control; the kill criterion is
+"too complicated or bloated". (Plain text tooltips are still out; tool demos on hover replaced
+them, see below. Onboarding later came back as the Welcome sheet.)
+
+## Tool demos on hover (added 8 Dec 2026, at the maintainer's request)
+
+Asked for in the maintainer's words: "U know how in photoshop when u hover over a tool it shows a
+little example video? Can we do that?" Hold the S Pen over a toolbar tool for 600 ms and a card
+opens beside it: a 2 to 4 second looping clip of the tool at work, its name and one line. With a
+finger, press and hold the tool for 500 ms (sliding along the toolbar then shows each tool's card;
+lifting closes it and does not pick the tool).
+
+- **Settings › Writing & input › Tool demos on hover**, on by default. Off turns off pen hover
+  and the finger long press together.
+- **Never while writing:** no card while the pen writes or just lifted, while the toolbar is
+  dragged or a panel is open; any touch closes it. The card takes no touches at all (the clip
+  is a non-clickable view outside Compose), so a pen landing on it writes on the page.
+- **Cost:** with the setting off, one boolean per hover or touch event. On, a hit test against
+  the toolbar's cell centres per hover event; state changes only when the card opens, moves or
+  closes. One player, created when the card opens and released when it closes.
+- **Placement:** where the tool's panel would open (beside a rail, under a top bar); from a
+  corner wheel, diagonally towards the middle of the screen.
+- **Reduced motion** (Animations off, or Android's Remove animations): the card shows the
+  clip's poster frame, the finished result, and nothing plays.
+- **TalkBack:** the card is informative only and hidden from accessibility; the tools keep their
+  descriptions.
+- **Clips** are recorded on dark paper by a debug-only player that replays synthetic
+  handwriting (never anyone's real notes): `tools/demos/`. Cells without a clip (fill, text)
+  get a text-only card; actions (undo, redo, More, paper, layers) get none.
+- **Look:** the mockup boards offered ten cards; until one is picked this follows the "rich card
+  beside the tool" option without its loop bar: the panel surface, a 16:10 clip window, the
+  name in titleSmall and the line in bodySmall.
 
 ## Toolbar that changes shape
 

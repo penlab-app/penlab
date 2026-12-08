@@ -602,6 +602,8 @@ fun DockedToolbar(
    * (see [PenRingsMenu]); null keeps the rectangular panel everywhere.
    */
   penRings: (@Composable (toolIndex: Int) -> Unit)? = null,
+  /** Tool demos on hover (see ToolDemos.kt); null draws none. */
+  toolDemos: ToolDemoState? = null,
   panel: @Composable () -> Unit,
 ) {
   val side = dock.side
@@ -731,6 +733,7 @@ fun DockedToolbar(
         dock.penRingGeometry(density.density) != null
       if (ringsFit) penRings!!(panelKey) else PanelBeside(dock, side, panelKey, panel)
     }
+    if (toolDemos != null && !dock.dragging) ToolDemoLayer(toolDemos, dock, side)
   }
 }
 

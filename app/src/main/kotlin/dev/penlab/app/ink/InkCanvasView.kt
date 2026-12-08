@@ -760,6 +760,10 @@ class InkCanvasView(
   private var laserGesture = false
   private val laserPoint = FloatArray(2)
 
+  /** For the QA suite: a copy of the live laser trail (the projector gets the same copy only on its frames). */
+  @androidx.annotation.VisibleForTesting
+  internal fun laserTrailCopy(): LaserTrail = laserTrail.copy()
+
   private fun addLaserSample(x: Float, y: Float, timeMs: Long) {
     laserPoint[0] = x
     laserPoint[1] = y

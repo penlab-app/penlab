@@ -221,6 +221,8 @@ class PageCaptureService : Service() {
       override fun start(pluginId: String?, args: Bundle?, owner: IBinder?): Int {
         val uid = Binder.getCallingUid()
         if (pluginId == null || args == null || owner == null) return PenLabBridge.PAGE_CAPTURE_BAD_REQUEST
+        // Before the Surface is unparcelled: a token whose death cannot be watched would leave the capture running.
+        if (!OwnerTokens.isRemote(owner)) return PenLabBridge.PAGE_CAPTURE_BAD_REQUEST
         val allowed = PageCaptureHost.availableFor(uid, decide(pluginId, uid))
         if (allowed != PenLabBridge.PAGE_CAPTURE_OK) {
           Log.w(TAG, "Refused page capture to $pluginId ($allowed)")

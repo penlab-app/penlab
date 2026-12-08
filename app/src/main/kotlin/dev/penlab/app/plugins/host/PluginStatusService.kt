@@ -94,6 +94,10 @@ class PluginStatusService : Service() {
       override fun setStatus(pluginId: String?, statusJson: String?, owner: IBinder?) {
         val uid = Binder.getCallingUid()
         if (pluginId == null || owner == null) return
+        if (!OwnerTokens.isRemote(owner)) {
+          Log.w(TAG, "Ignored a status from $pluginId: its owner token cannot be watched") // see OwnerTokens
+          return
+        }
         val status =
           PluginStatus.parse(statusJson) ?: run {
             Log.w(TAG, "Ignored a malformed status from $pluginId")

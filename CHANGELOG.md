@@ -24,6 +24,7 @@ Work in progress, not released yet.
 
 ### Fixed
 
+- A page capture or status chip could stay on for good when a plugin sent an owner token from PenLab's own process (its end can't be watched); such tokens are now refused.
 - SDK `PenLabPageCaptureClient`: a capture restarted after PenLab came back could reach PenLab after `stop()` and keep recording; restart and stop are now sent one after the other.
 - `tools/release.sh`: a failed release now always removes its tag (also from GitHub when it was already pushed), checks ANDROID_HOME before tagging, and refuses to release with untracked files in the tree.
 - Page recording by a plugin now stops when the plugin is switched off, or switched off after a crash; a plugin switched off after a crash can no longer start one.

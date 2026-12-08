@@ -2372,6 +2372,12 @@ class MainActivity : ComponentActivity() {
           }
         }
       },
+      onFailed = {
+        // The page file could not be read: it is left as it was, and so is the notebook's shape.
+        turningIds -= latest.id
+        if (pendingOpenAfterTurnId == latest.id) pendingOpenAfterTurnId = null
+        exportMessage = "“${latest.title}” could not be read, so it was not turned."
+      },
     )
   }
 
@@ -3455,7 +3461,6 @@ class MainActivity : ComponentActivity() {
             val newStrokes = dev.penlab.app.plugins.PluginStrokes.inDrawOrder(
               outcome.strokes.mapNotNull { dev.penlab.app.plugins.PluginStrokes.toInk(it, PageLayout.UNITS_PER_MM, 0f, yTop, updated.currentLayer, layerCount) }
             )
-            notebooks.write(updated)
             val store = notebooks.pageStore(updated)
             store.transformAndSave(
               transform = { loaded ->
@@ -3466,10 +3471,13 @@ class MainActivity : ComponentActivity() {
               },
               onComplete = {
                 io.execute {
+                  notebooks.write(updated) // the extra page only once its ink is saved
                   refreshLibrary()
                   main.post { openNotebook(updated, targetPage = newPageIdx) }
                 }
               },
+              // Never write over a notebook whose page file cannot be read: it would keep only the new page.
+              onFailed = { exportMessage = "“${existing.title}” could not be read, so nothing was added to it." },
             )
           }
         } else {

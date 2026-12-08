@@ -24,6 +24,7 @@ Work in progress, not released yet.
 
 ### Fixed
 
+- A plugin adding a page to a notebook whose page file could not be read replaced the whole notebook with that one page. An unreadable page file is now never overwritten (turning a notebook was affected the same way); PenLab says it could not be read instead.
 - The last strokes saved when closing a notebook could be lost if the library search or the covers read that notebook at the same moment: their read deleted the save in progress. Reads now never touch a save that is still being written.
 - A tap on empty page now lets go of a tapped photo or diagram with any tool, not only the lasso.
 - PDF pages no longer flicker between sharp and blurry when zoomed in: the pages made ahead of

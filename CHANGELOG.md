@@ -14,6 +14,8 @@ Work in progress, not released yet.
 - Pen options as spinning rings round the corner wheel (size, colour, pen, line), in place of the options panel in the wheel shape.
 - Library sidebar and a list view for the library, next to the cover grid.
 - Plugins can contribute their own stroke family and layer (in progress).
+- Plugin status chips (`plugin-status`): a plugin can show something that is going on (a screen recording, say) as a chip in the top bar, beside the file name, with a dot, a running time that stops while paused, its own buttons (pause, resume, stop) and a gear for its settings. A tap on the time opens the plugin's controls. Shown in normal and full screen; in Present mode only with the tools. The chip goes when the plugin is switched off or its app stops. SDK: `PluginStatus`, `PenLabStatusClient`, `penlab:status-action`.
+- A plugin can name its settings screen (manifest `settings`): Settings › Plugins then shows a Settings button on its row.
 - Plugin screens can hand long work to PenLab (`background-work`): the screen closes, PenLab shows a pill with a timer and stop, and places the result when it is ready, so text boxes and the keyboard work meanwhile.
 - A clear message when two plugins try to use the same plugin id.
 - **Get plugins** (Settings › Plugins, and the toolbar's More panel while it has no plugins): lists the PenLab plugins collection and installs or updates a plugin with one tap. Downloads come only from the `penlab-app/plugins` GitHub releases and are checked (size, SHA-256, package, signing certificate) before Android is asked; one anonymous request, nothing about you is sent.

@@ -70,6 +70,7 @@ PenLab skips a service that is not `exported`, and it skips services of its own 
 | `apiVersion` | integer | yes | Must be exactly `2` (`PenLabBridge.API_VERSION`). |
 | `capabilities` | array | no | Defaults to an empty array. A plugin with no capabilities is valid; it just adds nothing. |
 | `permissions` | array of strings | no | Informational, see [below](#permissions). Blank entries are dropped. |
+| `settings` | string | no | The `id` of one of your `screen` capabilities that holds your settings. See [below](#settings). |
 
 Unknown top-level keys are ignored.
 
@@ -91,6 +92,22 @@ PenLab loads a plugin only if `apiVersion` equals the bridge version it speaks. 
 An array of free-form strings such as `"network"` or `"camera"`. PenLab does **not** check them and they do **not** grant or restrict anything. They are what you tell the user: PenLab lists them under **Details** in Settings and repeats them in the consent dialog.
 
 The permissions that Android actually enforces are the `<uses-permission>` entries in your own `AndroidManifest.xml`. Keep the two in step, and declare in the JSON everything the user should know about. See [security](security.md).
+
+### `settings`
+
+Names your settings screen, so people find it where they look for settings:
+
+- **Settings › Plugins** shows a **Settings** button on your plugin's row (while the plugin is on);
+- your [status chip](bridge.md#showing-an-ongoing-state), if you show one, gets a gear.
+
+```json
+"settings": "prefs",
+"capabilities": [
+  { "kind": "screen", "id": "prefs", "label": "Demo settings", "activity": ".SettingsActivity", "placement": "moreMenu" }
+]
+```
+
+The screen keeps its own `placement` too (above, it also stays in the More panel). Opened from Settings or the gear, it is started like any screen (for a result, with the theme and `hostFeatures`), but **without a notebook**: `notebookId` is empty, `pageIndex` is -1, and none of its `inputs` are prepared, because Settings can be opened from the library. Its answer places nothing. A value that is not the `id` of one of your screens is ignored and the plugin still loads. An older PenLab ignores the key (check `"plugin-status"` in `hostFeatures` if a screen needs to know).
 
 ## Capability fields
 
@@ -182,6 +199,7 @@ PenLab is strict about the plugin as a whole and lenient about single capabiliti
 | Unknown `inputs` name | That name ignored |
 | Invalid `icon` | Icon ignored |
 | Unknown `placement` of a `media` capability | Default placement (`moreMenu`) |
+| `settings` that is not one of the plugin's screens | `settings` ignored |
 | Duplicate `kind` and `id` | First one wins |
 | Unknown keys anywhere | Ignored |
 

@@ -68,6 +68,14 @@ The notebook is created in the folder you have open. **Each folder remembers the
 
 You can turn an A4 notebook between portrait and landscape: use **Turn to landscape** or **Turn to portrait** from the card's menu, or from the menu under the file name inside the notebook. PDF notebooks cannot be turned.
 
+What happens to your writing when you turn:
+
+- **Every page keeps its own writing and the page count stays the same.** Nothing moves to another page.
+- **Writing that fits the turned page stays exactly where it was.** A page with a few lines at the top looks the same in landscape.
+- **Writing that does not fit is made smaller, just enough to fit**, keeping its distance from the top-left corner in proportion. A full portrait page becomes a slightly smaller page on the left of the landscape page, with room to its right. Nothing is left off the paper.
+- **Turning back undoes it exactly.** Turn a notebook to landscape and back to portrait, and every stroke, text box and picture is where it started, at its original size. If you wrote in the turned notebook somewhere the other shape has no room for (for example, on the right of a landscape page), that page is fitted again instead, so the new writing is never cut off.
+- Undo history is cleared by a turn.
+
 ## Inside a notebook
 
 The pill at the top left holds a back arrow and the notebook's name.

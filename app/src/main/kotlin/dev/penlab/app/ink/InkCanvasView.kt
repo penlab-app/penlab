@@ -4756,18 +4756,21 @@ class InkCanvasView(
 
   /**
    * Adds copies of the clipboard to the page, as one undo step, and selects them so they can
-   * be dragged into place. They land just below and right of where they were copied from if
-   * that is on screen, otherwise in the middle of the screen.
+   * be dragged into place (the Paste button and Ctrl+V). They land in the middle of the visible
+   * page area: where they were copied from may be another notebook's top-left corner, under the top
+   * bar (QA, 8 Dec). Pasting again while the last pasted copy is still on screen steps just below and
+   * right of it instead, so repeated pastes fan out rather than pile up.
    */
   fun paste() {
     if (clipboard.isEmpty() && clipboardItems.isEmpty()) return
     adoptClipboard()
     val visible = RectF(0f, 0f, width.toFloat(), height.toFloat()).also { screenToPage.mapRect(it) }
     val (dx, dy) =
-      if (RectF.intersects(visible, clipboardBounds)) {
+      if (hasLastPasted && lastPasted == clipboardBounds && RectF.intersects(visible, clipboardBounds)) {
         nudge() to nudge()
       } else {
-        (visible.centerX() - clipboardBounds.centerX()) to (visible.centerY() - clipboardBounds.centerY())
+        val area = visiblePageArea(visible)
+        (area.centerX() - clipboardBounds.centerX()) to (area.centerY() - clipboardBounds.centerY())
       }
     placeCopies(clipboard, clipboardItems, dx, dy, toLayer = layers.current)
     // Pasting again steps further along from this copy, not from the original: before that fix
@@ -4775,6 +4778,19 @@ class InkCanvasView(
     clipboard = history.strokes.filter { it in selection }
     clipboardItems = items.filter { it.id in selectedItems }
     clipboardBounds.offset(dx, dy)
+    lastPasted.set(clipboardBounds)
+    hasLastPasted = true
+  }
+
+  /** Where the last [paste] on this canvas put the clipboard (page units); see [paste]. */
+  private val lastPasted = RectF()
+  private var hasLastPasted = false
+
+  /** The part of the screen ([visible], page units) that shows paper: the pages' width on a paged notebook, else all of it. */
+  private fun visiblePageArea(visible: RectF): RectF {
+    val layout = pageLayout ?: return visible
+    val paper = RectF(0f, 0f, layout.pageWidth, layout.totalHeight)
+    return if (paper.intersect(visible)) paper else visible
   }
 
   /** Pastes centred on the spot where the pen was held to open the paste menu. */

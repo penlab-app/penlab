@@ -41,6 +41,11 @@ data class NotebookInfo(
   val recordings: List<String> = emptyList(),
   val hiddenLayers: List<Int> = emptyList(),
   val currentLayer: Int = 0,
+  /**
+   * What the last portrait/landscape turn did to each page, so turning back puts everything where it
+   * was (see PageTurn.kt). Null if the notebook was never turned.
+   */
+  val turn: TurnRecord? = null,
 )
 
 /**
@@ -206,6 +211,7 @@ class NotebookStore(
       setProperty("recordings", dev.penlab.app.plugins.host.RecordingRefs.encode(info.recordings))
       setProperty("hiddenLayers", info.hiddenLayers.joinToString(","))
       setProperty("currentLayer", info.currentLayer.toString())
+      info.turn?.let { setProperty("turn", it.encode()) }
     }
     val targetFile = File(File(library, info.id), META)
     val nbCrypto = cryptoFor(info)
@@ -383,9 +389,15 @@ class NotebookStore(
     if (!oldSinglePage.renameTo(target)) Log.e(TAG, "Could not move the old page into a notebook")
   }
 
-  private fun readInfo(dir: File): NotebookInfo? =
-    try {
-      val metaFile = File(dir, META)
+  private fun readInfo(dir: File): NotebookInfo? {
+    val metaFile = File(dir, META)
+    // A folder without notebook details is not a notebook (a leftover "stress" folder, something
+    // copied in over USB): skip it quietly. It logged on every library refresh, 60 times a session.
+    if (!metaFile.exists()) {
+      if (File(dir, STROKES).exists()) logOnce(dir, "Notebook details missing in ${dir.name}; it is left out of the library", null)
+      return null
+    }
+    return try {
       val props = Properties().apply {
         val c = crypto
         if (c != null) {
@@ -414,20 +426,30 @@ class NotebookStore(
         recordings = dev.penlab.app.plugins.host.RecordingRefs.decode(props.getProperty("recordings")),
         hiddenLayers = props.getProperty("hiddenLayers", "").split(",").mapNotNull { it.trim().toIntOrNull() },
         currentLayer = props.getProperty("currentLayer")?.toIntOrNull() ?: 0,
+        turn = TurnRecord.decode(props.getProperty("turn")),
       )
     } catch (_: dev.penlab.app.security.NotebookDecryptionException) {
       // Encrypted with a key not yet recovered on this device: skip cleanly without touching the folder.
       null
     } catch (e: Exception) {
-      Log.e(TAG, "Unreadable notebook details in ${dir.name}", e)
+      logOnce(dir, "Unreadable notebook details in ${dir.name}", e)
       null
     }
+  }
+
+  /** Logs a problem with notebook folder [dir] once per app session, not on every library refresh. */
+  private fun logOnce(dir: File, message: String, e: Exception?) {
+    if (loggedFolders.add(dir.absolutePath)) Log.e(TAG, message, e)
+  }
 
   private companion object {
     const val TAG = "NotebookStore"
     const val META = "notebook.properties"
     const val STROKES = "notebook.graphite"
     const val PDF = "document.pdf"
+
+    /** Notebook folders whose problem was already logged this session (see [logOnce]). */
+    val loggedFolders: MutableSet<String> = java.util.Collections.synchronizedSet(HashSet())
 
     /** Written inside a trashed notebook: when it was deleted (milliseconds). Removed again on restore. */
     const val TRASHED_AT = ".trashed-at"

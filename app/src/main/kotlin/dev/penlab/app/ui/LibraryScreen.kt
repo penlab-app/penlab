@@ -75,7 +75,6 @@ import dev.penlab.app.ink.PageStyle
 import dev.penlab.app.search.NoteMatch
 import dev.penlab.app.search.SearchGroups
 import dev.penlab.app.search.SearchTarget
-import dev.penlab.app.ui.components.PenLabChoiceChip
 import dev.penlab.app.ui.components.PenLabDialog
 import dev.penlab.app.ui.components.PenLabEmptyState
 import dev.penlab.app.ui.components.PenLabIconButton
@@ -423,9 +422,14 @@ fun LibraryScreen(
   }
   movingFolder?.let { folder ->
     val name = folder.substringAfterLast("/")
-    // Anywhere except inside itself.
-    val places = folders.filter { it != folder && !it.startsWith("$folder/") }
-    FolderMoveDialog(name, folder.substringBeforeLast("/", ""), places, onDismiss = { movingFolder = null }) { parent ->
+    MoveToFolderDialog(
+      itemName = name,
+      current = folder.substringBeforeLast("/", ""),
+      folders = folders,
+      folderColors = folderColors,
+      movingFolder = folder,
+      onDismiss = { movingFolder = null },
+    ) { parent ->
       movingFolder = null
       onRenameFolder(folder, if (parent.isEmpty()) name else "$parent/$name")
     }
@@ -437,10 +441,10 @@ fun LibraryScreen(
     }
   }
   moving?.let { notebook ->
-    MoveDialog(notebook, folders, onDismiss = { moving = null }) {
+    MoveToFolderDialog(notebook.title, notebook.folder, folders, folderColors, onDismiss = { moving = null }, onMove = {
       moving = null
       onMove(notebook, it)
-    }
+    })
   }
 }
 
@@ -1164,38 +1168,6 @@ internal fun EmptyFolderState(folderName: String, onNewNotebook: () -> Unit, onI
     secondaryActionLabel = "Import PDF",
     onSecondaryAction = onImportPdf,
   )
-}
-
-/** Pick the folder a notebook moves to. */
-@OptIn(ExperimentalLayoutApi::class)
-@Composable
-private fun MoveDialog(notebook: NotebookInfo, folders: List<String>, onDismiss: () -> Unit, onMove: (String) -> Unit) {
-  var target by remember { mutableStateOf(notebook.folder) }
-  PenLabDialog(title = "Move “${notebook.title}”", onDismiss = onDismiss, primaryLabel = "Move", onPrimaryClick = { onMove(target) }) {
-    FlowRow(Modifier.selectableGroup(), horizontalArrangement = Arrangement.spacedBy(PenLabSpacing.sm), verticalArrangement = Arrangement.spacedBy(PenLabSpacing.sm)) {
-      PenLabChoiceChip("No folder", target.isEmpty(), onClick = { target = "" })
-      for (f in folders) PenLabChoiceChip(f.replace("/", " › "), target == f, onClick = { target = f })
-    }
-  }
-}
-
-/** Where to move a folder: the top level or any other folder (not inside itself). */
-@OptIn(ExperimentalLayoutApi::class)
-@Composable
-private fun FolderMoveDialog(name: String, parent: String, places: List<String>, onDismiss: () -> Unit, onMove: (String) -> Unit) {
-  var target by remember { mutableStateOf(parent) }
-  PenLabDialog(
-    title = "Move folder “$name”",
-    onDismiss = onDismiss,
-    primaryLabel = "Move",
-    onPrimaryClick = { onMove(target) },
-    primaryEnabled = target != parent,
-  ) {
-    FlowRow(Modifier.selectableGroup(), horizontalArrangement = Arrangement.spacedBy(PenLabSpacing.sm), verticalArrangement = Arrangement.spacedBy(PenLabSpacing.sm)) {
-      PenLabChoiceChip("Top level", target.isEmpty(), onClick = { target = "" })
-      for (f in places) PenLabChoiceChip(f.replace("/", " › "), target == f, onClick = { target = f })
-    }
-  }
 }
 
 /** A folder's colour: its own, or the nearest parent's, or none. */

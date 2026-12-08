@@ -21,7 +21,7 @@ import java.util.Locale
 data class Crumb(val label: String, val path: String)
 
 /** The trail for [current]: "Notebooks", then each folder down to it ("A/B" gives 3 crumbs). */
-fun breadcrumbs(current: String, rootLabel: String = "Notebooks"): List<Crumb> {
+fun breadcrumbs(current: String, rootLabel: String = LIBRARY_ROOT_LABEL): List<Crumb> {
   val parts = current.split("/").filter { it.isNotEmpty() }
   return buildList {
     add(Crumb(rootLabel, ""))

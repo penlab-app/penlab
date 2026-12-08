@@ -24,6 +24,8 @@ Work in progress, not released yet.
 
 ### Fixed
 
+- Turning an A4 notebook to landscape no longer adds a page: ink near the bottom of a portrait page used to spill onto a new page (3 pages became 4). Each page's writing now stays on its own page, scaled down only if it does not fit the turned page, and turning back puts every stroke and item exactly where it was.
+- The library no longer logs "Unreadable notebook details" on every refresh for a folder in Documents/PenLab that is not a notebook (no notebook.properties); a damaged notebook is logged once per session.
 - A tap on empty page now lets go of a tapped photo or diagram with any tool, not only the lasso.
 - PDF pages no longer flicker between sharp and blurry when zoomed in: the pages made ahead of
   time could push the page in view out of memory, over and over.
@@ -36,6 +38,8 @@ Work in progress, not released yet.
 
 ### Changed
 
+- **Move to folder** is one cleaned-up dialog everywhere (library notebook, open notebook, folder): a scrollable folder tree with folder colours instead of a wall of chips, the current folder marked, Move only enabled once you pick another place, and **New folder…** to make a folder inside the chosen one (replaces the typed folder path).
+- The **Paste** button (and Ctrl+V) puts the pasted copy in the middle of the visible page, not where it was copied from (which in another notebook could be the top-left corner under the top bar). Pasting again steps along from the last copy as before.
 - The eraser grows sooner and more (up to 3x) when swept quickly.
 - Notebook covers on the canvas are cropped to fill the cover (in progress).
 - General cleanup of the code base.

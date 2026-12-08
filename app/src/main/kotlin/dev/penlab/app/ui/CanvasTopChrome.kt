@@ -10,8 +10,6 @@ import androidx.compose.foundation.interaction.collectIsPressedAsState
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.ExperimentalLayoutApi
-import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
@@ -29,8 +27,6 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.OutlinedTextField
-import androidx.compose.material3.OutlinedTextFieldDefaults
 import androidx.compose.material3.Text
 import androidx.compose.material3.ripple
 import androidx.compose.runtime.Composable
@@ -63,7 +59,6 @@ import dev.penlab.app.ui.components.PenLabMenuItem
 import dev.penlab.app.ui.components.PenLabMenuSectionTitle
 import dev.penlab.app.ui.components.PenLabPopoverSurface
 import dev.penlab.app.ui.components.insetPillClickable
-import dev.penlab.app.ui.components.PenLabChoiceChip
 import dev.penlab.app.ui.components.PenLabSegmentedControl
 import dev.penlab.app.ui.theme.PenLabComponentTokens
 import dev.penlab.app.ui.theme.PenLabLayout
@@ -337,7 +332,7 @@ fun FileQuickMenuPopover(
       )
       PenLabMenuItem(
         label = "Move to folder",
-        subtitle = current.folder.ifEmpty { "Top level" }.replace("/", " › "),
+        subtitle = current.folder.ifEmpty { LIBRARY_ROOT_LABEL }.replace("/", " › "),
         icon = PenLabIcons.Move,
         onClick = onMoveToFolder,
         iconWell = true,
@@ -709,63 +704,6 @@ fun PageConfigPopover(
             showHeading = false,
           )
         }
-      }
-    }
-  }
-}
-
-/** Clean dialog for moving the open notebook to another folder (or creating a new folder path). */
-@OptIn(ExperimentalLayoutApi::class)
-@Composable
-fun MoveNotebookDialog(
-  notebookTitle: String,
-  currentFolder: String,
-  folders: List<String>,
-  onDismiss: () -> Unit,
-  onMove: (String) -> Unit,
-) {
-  var folderInput by remember(currentFolder) { mutableStateOf(currentFolder) }
-  val scheme = MaterialTheme.colorScheme
-
-  PenLabDialog(
-    title = "Move notebook",
-    subtitle = "Choose a folder for “$notebookTitle” or type a new folder path.",
-    onDismiss = onDismiss,
-    primaryLabel = "Move",
-    onPrimaryClick = { onMove(folderInput) },
-  ) {
-    OutlinedTextField(
-      value = folderInput,
-      onValueChange = { folderInput = it },
-      label = { Text("Folder (blank for top level)") },
-      singleLine = true,
-      colors =
-        OutlinedTextFieldDefaults.colors(
-          focusedTextColor = scheme.onSurface,
-          unfocusedTextColor = scheme.onSurface,
-          focusedBorderColor = scheme.primary,
-          unfocusedBorderColor = scheme.outlineVariant,
-          focusedLabelColor = scheme.primary,
-          unfocusedLabelColor = scheme.onSurfaceVariant,
-          cursorColor = scheme.primary,
-        ),
-      modifier = Modifier.fillMaxWidth(),
-    )
-    FlowRow(
-      horizontalArrangement = Arrangement.spacedBy(PenLabSpacing.sm),
-      verticalArrangement = Arrangement.spacedBy(PenLabSpacing.sm),
-    ) {
-      PenLabChoiceChip(
-        label = "Top level",
-        selected = folderInput.trim().isEmpty(),
-        onClick = { folderInput = "" },
-      )
-      for (folder in folders) {
-        PenLabChoiceChip(
-          label = folder.replace("/", " › "),
-          selected = folderInput.trim() == folder,
-          onClick = { folderInput = folder },
-        )
       }
     }
   }

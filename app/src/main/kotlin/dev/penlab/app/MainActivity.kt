@@ -104,7 +104,8 @@ import dev.penlab.app.notes.cleanFolder
 import dev.penlab.app.notes.IncomingPdf
 import dev.penlab.app.notes.syncNotebookMetadata
 import dev.penlab.app.notes.turnNotebookInfo
-import dev.penlab.app.notes.turnShiftDy
+import dev.penlab.app.notes.turnContent
+import dev.penlab.app.notes.TurnRecord
 import dev.penlab.app.ui.BarHeight
 import dev.penlab.app.ui.laserAfterTap
 import dev.penlab.app.ui.laserAvailable
@@ -119,7 +120,7 @@ import dev.penlab.app.ui.FileQuickMenuPopover
 import dev.penlab.app.ui.MORE_CELL
 import dev.penlab.app.ui.MenuAction
 import dev.penlab.app.ui.MoreToolsPanel
-import dev.penlab.app.ui.MoveNotebookDialog
+import dev.penlab.app.ui.MoveToFolderDialog
 import dev.penlab.app.ui.PageConfigChromePill
 import dev.penlab.app.ui.PageConfigPopover
 import dev.penlab.app.ui.PageConfigTab
@@ -1210,6 +1211,7 @@ class MainActivity : ComponentActivity() {
               dock = toolDock,
               recentNotebooks = recentNotebooks,
               folders = folders,
+              folderColors = folderColors,
               folderColorFor = { folder -> dev.penlab.app.ui.folderColor(folder, folderColors) },
               onBack = ::closeNotebook,
               onSwitchNotebook = ::switchTo,
@@ -2339,9 +2341,10 @@ class MainActivity : ComponentActivity() {
   }
 
   /**
-   * Turns a plain A4 notebook between portrait and landscape: the pages swap width and height,
-   * and each page's ink keeps its place from the page's top-left corner (ink past the new edge
-   * stays, just off the paper). Undo history is cleared: its positions no longer fit.
+   * Turns a plain A4 notebook between portrait and landscape: the pages swap width and height and
+   * each page's content stays on its own page, fitted to the turned page (rules in PageTurn.kt:
+   * same page count, nothing off the paper, turning back is exact). Undo history is cleared: its
+   * positions no longer fit.
    */
   private fun turnNotebook(info: NotebookInfo) {
     if (open?.info?.id == info.id) {
@@ -2350,23 +2353,21 @@ class MainActivity : ComponentActivity() {
     }
     val latest = library.firstOrNull { it.id == info.id } ?: info
     if (latest.id in turningIds) return
-    val turned = turnNotebookInfo(latest, System.currentTimeMillis()) ?: return
+    val shape = turnNotebookInfo(latest, System.currentTimeMillis()) ?: return
     turningIds += latest.id
     val store = notebooks.pageStore(latest)
+    // Set on the save thread by the transform, read in onComplete (posted after the save). No page
+    // file yet means nothing to move: the old record no longer describes anything, so it is dropped.
+    var record: TurnRecord? = null
     store.transformAndSave(
       transform = { page ->
         page ?: return@transformAndSave null
-        val strokes = page.strokes.map { s ->
-          val dy = turnShiftDy(s.bounds.centerY(), latest.pageHeightMm, turned.pageHeightMm, latest.pageCount)
-          if (dy == 0f) s else s.translated(0f, dy)
-        }
-        val items = page.items.map { item ->
-          val dy = turnShiftDy(item.cy, latest.pageHeightMm, turned.pageHeightMm, latest.pageCount)
-          if (dy == 0f) item else item.mapped(android.graphics.Matrix().apply { setTranslate(0f, dy) })
-        }
-        PageSnapshot(strokes, page.pageStyle, FloatArray(9).also { android.graphics.Matrix().getValues(it) }, items)
+        val moved = turnContent(page.strokes, page.items, latest, shape)
+        record = moved.record
+        PageSnapshot(moved.strokes, page.pageStyle, FloatArray(9).also { android.graphics.Matrix().getValues(it) }, moved.items)
       },
       onComplete = {
+        val turned = shape.copy(turn = record)
         io.execute {
           notebooks.write(turned)
           writeCover(turned)
@@ -2563,9 +2564,9 @@ class MainActivity : ComponentActivity() {
       pdfPages = current.canvas.pageLayout?.backgrounds ?: current.info.pdfPages,
       now = System.currentTimeMillis(),
     )
-    val turned = turnNotebookInfo(synced, synced.modified) ?: return
-    if (turned.id in turningIds) return
-    turningIds += turned.id
+    val shape = turnNotebookInfo(synced, synced.modified) ?: return
+    if (shape.id in turningIds) return
+    turningIds += shape.id
     val turnGen = ++openGeneration
     main.removeCallbacks(saveNow)
     val snapshot = current.canvas.snapshot()
@@ -2573,15 +2574,9 @@ class MainActivity : ComponentActivity() {
     current.pdf?.close()
     current.search?.close()
     open = null
-    val strokes = snapshot.strokes.map { s ->
-      val dy = turnShiftDy(s.bounds.centerY(), synced.pageHeightMm, turned.pageHeightMm, synced.pageCount)
-      if (dy == 0f) s else s.translated(0f, dy)
-    }
-    val items = snapshot.items.map { item ->
-      val dy = turnShiftDy(item.cy, synced.pageHeightMm, turned.pageHeightMm, synced.pageCount)
-      if (dy == 0f) item else item.mapped(android.graphics.Matrix().apply { setTranslate(0f, dy) })
-    }
-    val turnedSnapshot = PageSnapshot(strokes, snapshot.pageStyle, FloatArray(9).also { android.graphics.Matrix().getValues(it) }, items)
+    val moved = turnContent(snapshot.strokes, snapshot.items, synced, shape)
+    val turned = shape.copy(turn = moved.record)
+    val turnedSnapshot = PageSnapshot(moved.strokes, snapshot.pageStyle, FloatArray(9).also { android.graphics.Matrix().getValues(it) }, moved.items)
     store.saveFresh(turnedSnapshot) {
       io.execute {
         notebooks.write(turned)
@@ -3669,6 +3664,7 @@ private fun NoteScreen(
   dock: ToolDock,
   recentNotebooks: List<NotebookInfo>,
   folders: List<String>,
+  folderColors: Map<String, Int>,
   folderColorFor: (String) -> Int?,
   onBack: () -> Unit,
   onSwitchNotebook: (NotebookInfo) -> Unit,
@@ -5207,10 +5203,11 @@ private fun NoteScreen(
     }
 
     if (movingNotebook) {
-      MoveNotebookDialog(
-        notebookTitle = notebookInfo.title,
-        currentFolder = notebookInfo.folder,
+      MoveToFolderDialog(
+        itemName = notebookInfo.title,
+        current = notebookInfo.folder,
         folders = folders,
+        folderColors = folderColors,
         onDismiss = { movingNotebook = false },
         onMove = { folder ->
           movingNotebook = false

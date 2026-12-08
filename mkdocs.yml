@@ -11,8 +11,8 @@ theme:
   language: en
   custom_dir: overrides
   font:
-    text: Hanken Grotesk
-    code: Roboto Mono
+    text: IBM Plex Sans
+    code: IBM Plex Mono
   icon:
     logo: penlab/mark
     repo: fontawesome/brands/github
@@ -44,7 +44,7 @@ extra_css:
   - assets/penlab.css
 
 extra_javascript:
-  - assets/plugin-demo.js
+  - assets/penlab.js
 
 markdown_extensions:
   - admonition

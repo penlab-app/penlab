@@ -24,6 +24,8 @@ Work in progress, not released yet.
 
 ### Fixed
 
+- Laser pointer: the trail is one smooth, continuous line instead of a string of dots (each joint drew the see-through glow twice).
+
 - A plugin you switched on stays covered by your consent only as long as it is the same: if an update adds something sensitive (page recording, reading notebook names, a new permission) or it comes signed by another certificate, it is switched off until you agree again. A key change the plugin proves with Android's signing lineage does not ask. Plugins you allowed before this version are not asked again.
 - Plugin status updates no longer cost one screen redraw each: a burst shares one, and statuses from plugins that are switched off cause none.
 - Tapping "Install the update" twice started two downloads into the same file, which could end with no APK to install. A second tap now does nothing while the download runs, each download has its own temporary file, and a download that cannot be put in place is reported as failed.

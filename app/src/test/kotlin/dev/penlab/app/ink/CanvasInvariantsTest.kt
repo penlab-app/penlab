@@ -379,10 +379,9 @@ class CanvasInvariantsTest {
   // ---- shouldTapClearSelection ---------------------------------------------------------------
 
   @Test
-  fun tapOnEmptyPageClearsSelectionWithAnyToolButNotWhilePresenting() {
-    assertTrue(shouldTapClearSelection(hasSelection = true, presenting = false))
-    assertFalse(shouldTapClearSelection(hasSelection = false, presenting = false))
-    assertFalse(shouldTapClearSelection(hasSelection = true, presenting = true))
+  fun tapOnEmptyPageClearsSelectionWithAnyTool() {
+    assertTrue(shouldTapClearSelection(hasSelection = true))
+    assertFalse(shouldTapClearSelection(hasSelection = false))
   }
 
   @Test

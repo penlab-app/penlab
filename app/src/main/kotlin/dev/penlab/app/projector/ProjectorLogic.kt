@@ -92,3 +92,58 @@ class StaticCacheTracker {
     cachedMatrix = null
   }
 }
+
+/**
+ * Where a lasso selection is drawn while it is dragged, resized or turned, as a page-to-page matrix in
+ * android.graphics.Matrix value order (scaleX, skewX, transX, skewY, scaleY, transY, 0, 0, 1).
+ *
+ * The same composition the tablet's selection overlay uses: move by ([dx], [dy]) after scaling by ([sx], [sy]) about
+ * ([ax], [ay]) after turning by [degrees] (clockwise on screen) about ([cx], [cy]); i.e. translate · scale · rotate.
+ * Untouched values (0 move, scale 1, 0 degrees) give the identity. Pure so the projector's copy of the drag can be
+ * tested against the tablet's.
+ */
+fun selectionDragMatrix(
+  dx: Float,
+  dy: Float,
+  sx: Float,
+  sy: Float,
+  ax: Float,
+  ay: Float,
+  degrees: Float,
+  cx: Float,
+  cy: Float,
+): FloatArray {
+  val radians = Math.toRadians(degrees.toDouble())
+  val cos = kotlin.math.cos(radians).toFloat()
+  val sin = kotlin.math.sin(radians).toFloat()
+  // Rotation about (cx, cy).
+  val rotTx = cx - cos * cx + sin * cy
+  val rotTy = cy - sin * cx - cos * cy
+  return floatArrayOf(
+    sx * cos, -sx * sin, sx * rotTx + ax * (1f - sx) + dx,
+    sy * sin, sy * cos, sy * rotTy + ay * (1f - sy) + dy,
+    0f, 0f, 1f,
+  )
+}
+
+/**
+ * The area a projector sink's stroke and item lists were culled to: the visible area grown by [pad] of its size on
+ * every side, so that panning within it reuses the lists (the main thread rebuilds them only when the view leaves the
+ * area or zooms in far enough that most of it is off screen). The render thread still skips what is outside the
+ * visible area, so the extra margin costs it a bounds check per stroke, not a draw.
+ */
+fun paddedCull(visible: Box, pad: Float = CULL_PAD): Box {
+  val dx = visible.width * pad
+  val dy = visible.height * pad
+  return Box(visible.left - dx, visible.top - dy, visible.right + dx, visible.bottom + dy)
+}
+
+/** Whether lists culled to [cull] still serve [visible]: it lies inside and is not a small part of it (zoomed far in). */
+fun cullStillCovers(cull: Box, visible: Box, maxAreaRatio: Float = CULL_MAX_AREA_RATIO): Boolean {
+  if (visible.width <= 0f || visible.height <= 0f) return false
+  val inside = visible.left >= cull.left && visible.top >= cull.top && visible.right <= cull.right && visible.bottom <= cull.bottom
+  return inside && cull.width * cull.height <= maxAreaRatio * visible.width * visible.height
+}
+
+const val CULL_PAD = 0.5f
+const val CULL_MAX_AREA_RATIO = 9f

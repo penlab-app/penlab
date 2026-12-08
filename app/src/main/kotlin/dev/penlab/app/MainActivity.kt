@@ -3907,7 +3907,7 @@ private fun NoteScreen(
   val viewBeforePresent = remember { ViewMemory() }
   DisposableEffect(present) {
     // Order matters: every call below re-clamps the view with the rules in force at that moment.
-    canvas.presenting = present // hides the selection box and handles, stops new selections, lets the page start at the very top
+    canvas.presenting = present // drops the selection on entry, hides the search highlight, lets the page start at the very top
     if (present) {
       viewBeforePresent.keep(canvas.currentView())
       canvas.setSideInsets(0f, 0f)

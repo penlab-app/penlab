@@ -1756,6 +1756,9 @@ class InkCanvasView(
   private fun pagesChanged() {
     clearThumbnails()
     rasters.invalidateAll() // page numbers moved
+    // Ink on PDF pages keeps its paper colour on a dark notebook: the projector's lists are rebuilt (they are kept
+    // while only the view moves).
+    invalidateProjectorContent()
     freshInk.clear()
     // The last page was deleted while showing it: go to the new last page, and let the page
     // counter catch up (it showed "5 / 4").
@@ -2011,6 +2014,18 @@ class InkCanvasView(
   /** Bumped when strokes are added/removed, so the visible-stroke list is rebuilt only then or when the view moves. */
   private var projectorHistoryVersion = 0
   private var projectorContentVersion = 0L
+
+  /**
+   * A lasso gesture is moving the selection ([hideSelection] hid the originals): the projector leaves them out of the
+   * page and draws [projectorMovingStrokes] / [projectorMovingItems] moved by the drag instead. Main thread only.
+   */
+  private var projectorMoving = false
+  /** Bumped when [projectorMoving] starts or ends, so the moving lists are rebuilt once per gesture, not per frame. */
+  private var projectorMovingVersion = 0
+  private var projectorMovingBuilt = -1
+  private var projectorMovingPreview: List<InkStroke>? = null
+  private var projectorMovingStrokes: List<dev.penlab.app.projector.ProjectorInk> = emptyList()
+  private var projectorMovingItems: List<ProjectorItem> = emptyList()
   private val projectorPageRect = RectF()
 
   /**
@@ -2028,6 +2043,9 @@ class InkCanvasView(
     var pages: List<ProjectorPage> = emptyList()
     var items: List<ProjectorItem> = emptyList()
     var builtPdfBitmaps: List<Bitmap?> = emptyList()
+    /** The area (page units) [strokes] and [items] were culled to: a margin around the view, see paddedCull. */
+    var cull = dev.penlab.app.projector.Box(0f, 0f, 0f, 0f)
+    val cullRect = RectF()
     val pageToProjector = Matrix()
     val inverse = Matrix()
     val source = RectF()
@@ -2041,7 +2059,21 @@ class InkCanvasView(
     requestProjectorPublish()
   }
 
+  private val projectorTiming = dev.penlab.app.projector.RenderTiming("publish")
+
   private fun publishProjector() {
+    if (projectorSinks.isEmpty()) return
+    val started = System.nanoTime()
+    android.os.Trace.beginSection("InkCanvasView.publishProjector")
+    try {
+      publishProjectorNow()
+    } finally {
+      android.os.Trace.endSection()
+      projectorTiming.add(dev.penlab.app.projector.RenderTiming.PUBLISH, System.nanoTime() - started)
+    }
+  }
+
+  private fun publishProjectorNow() {
     val sinks = projectorSinks
     if (sinks.isEmpty()) return
     val layout = pageLayout
@@ -2056,6 +2088,15 @@ class InkCanvasView(
     val pendingLines = liveMirror.dropCommitted(ready.minOf { it.builtVersion }, SystemClock.uptimeMillis())
     val laserNow = SystemClock.uptimeMillis()
     val laser = if (laserOverlay != null && laserTrail.isVisible(laserNow)) laserTrail.copy() else null
+    updateProjectorMoving()
+    val movingMatrix =
+      if (projectorMoving && lassoGesture != LassoGesture.LINE_END) {
+        dev.penlab.app.projector.selectionDragMatrix(
+          moveDx, moveDy, resizeScaleX, resizeScaleY, resizeAnchorX, resizeAnchorY, rotateAngle, rotateCenterX, rotateCenterY,
+        )
+      } else {
+        null
+      }
     val accent = pageEdgeAccent
     val screenScale = pageToScreen.mapRadius(1f).coerceAtLeast(1e-6f)
     val laserWidth = LASER_WIDTH_DP * resources.displayMetrics.density / screenScale
@@ -2088,8 +2129,40 @@ class InkCanvasView(
           sceneVersion = st.sceneVersion,
           laser = laser,
           laserWidth = laserWidth,
+          movingStrokes = projectorMovingStrokes,
+          movingItems = projectorMovingItems,
+          movingMatrix = movingMatrix,
         ),
       )
+    }
+  }
+
+  /**
+   * Rebuilds the moving selection's lists for the projector when a gesture starts or ends, or when a dragged line end
+   * has a new preview (a handful of strokes); otherwise the same lists go out with every snapshot. Main thread.
+   */
+  private fun updateProjectorMoving() {
+    if (!projectorMoving) {
+      if (projectorMovingBuilt != -1) {
+        projectorMovingBuilt = -1
+        projectorMovingPreview = null
+        projectorMovingStrokes = emptyList()
+        projectorMovingItems = emptyList()
+      }
+      return
+    }
+    // Dragging one end of a straight line: the line as it will be if the pen lifts now, like the tablet shows it.
+    val preview = if (lassoGesture == LassoGesture.LINE_END && linePreview.isNotEmpty()) linePreview else null
+    if (projectorMovingBuilt == projectorMovingVersion && projectorMovingPreview === preview) return
+    projectorMovingBuilt = projectorMovingVersion
+    projectorMovingPreview = preview
+    val strokes = preview ?: history.strokes.filter { it in selection && !isHiddenLayer(it) }
+    projectorMovingStrokes = (strokes.filter { it.isHighlighter } + strokes.filter { !it.isHighlighter }).map(::projectorInk)
+    val layout = pageLayout
+    projectorMovingItems = items.mapNotNull { item ->
+      if (item.id !in selectedItems) return@mapNotNull null
+      val light = layout?.let { isLightPage(it.pageAt(item.cy)) } ?: false
+      ProjectorItem(item, onDarkPage = darkPage && !light)
     }
   }
 
@@ -2124,10 +2197,10 @@ class InkCanvasView(
     val pdfDoc = pdf
     val mayRenderPdf = SystemClock.uptimeMillis() - lastPanZoomTime >= PAN_ZOOM_SETTLE_MS
     val wantedPdfWidth = if (layout != null) (layout.pageWidth * zoom).toInt().coerceAtLeast(1) else 0
-    var changed = st.builtVersion != projectorHistoryVersion ||
+    val contentChanged = st.builtVersion != projectorHistoryVersion ||
       st.builtContentVersion != projectorContentVersion ||
-      st.builtHidden != hidden ||
-      !st.matrixValues.contentEquals(st.builtMatrix)
+      st.builtHidden != hidden
+    var changed = contentChanged || !st.matrixValues.contentEquals(st.builtMatrix)
     if (!changed && pdfDoc != null && layout != null) {
       val first = layout.pageAt(st.visible.top)
       val last = layout.pageAt(st.visible.bottom)
@@ -2152,9 +2225,20 @@ class InkCanvasView(
       st.builtContentVersion = projectorContentVersion
       st.builtHidden = hidden
       System.arraycopy(st.matrixValues, 0, st.builtMatrix, 0, 9)
-      val visible = chunkCache.strokesIn(st.visible).filter { !isHiddenLayer(it) }
-      // Highlighters sit under the ink.
-      st.strokes = (visible.filter { it.isHighlighter } + visible.filter { !it.isHighlighter }).map(::projectorInk)
+      // Strokes and items are culled to a margin around the view, so panning and small zooms keep the same lists (no
+      // per-frame work here, and the projector's renderer keeps its recording of them); rebuilt when the content
+      // changes or the view leaves that margin. Pages and PDF pictures below follow the view every time (a few).
+      val shownBox = dev.penlab.app.projector.Box(st.visible.left, st.visible.top, st.visible.right, st.visible.bottom)
+      val recull = contentChanged || !dev.penlab.app.projector.cullStillCovers(st.cull, shownBox)
+      if (recull) {
+        val cull = dev.penlab.app.projector.paddedCull(shownBox)
+        st.cull = cull
+        st.cullRect.set(cull.left, cull.top, cull.right, cull.bottom)
+        // A selection being dragged is not on the page meanwhile (hiddenFromRasters); it is sent as the moving copy.
+        val near = chunkCache.strokesIn(st.cullRect, hiddenFromRasters).filter { !isHiddenLayer(it) }
+        // Highlighters sit under the ink.
+        st.strokes = (near.filter { it.isHighlighter } + near.filter { !it.isHighlighter }).map(::projectorInk)
+      }
       if (layout == null) {
         st.pages = emptyList()
         st.builtPdfBitmaps = emptyList()
@@ -2175,10 +2259,12 @@ class InkCanvasView(
         st.pages = pages
         st.builtPdfBitmaps = bitmaps
       }
-      st.items = items.mapNotNull { item ->
-        if (item.id in hiddenItems || !RectF.intersects(item.bounds(itemBox), st.visible)) return@mapNotNull null
-        val light = layout?.let { isLightPage(it.pageAt(item.cy)) } ?: false
-        ProjectorItem(item, onDarkPage = darkPage && !light)
+      if (recull) {
+        st.items = items.mapNotNull { item ->
+          if (item.id in hiddenItems || !RectF.intersects(item.bounds(itemBox), st.cullRect)) return@mapNotNull null
+          val light = layout?.let { isLightPage(it.pageAt(item.cy)) } ?: false
+          ProjectorItem(item, onDarkPage = darkPage && !light)
+        }
       }
       st.sceneVersion++
     }
@@ -3282,15 +3368,19 @@ class InkCanvasView(
   private var lastPanZoomTime = 0L
 
   /**
-   * Present mode (projecting in class): the selection's box, handles and the search highlight are
-   * not shown, and no new selection is made, so only the page and the ink are on screen.
+   * Present mode (teaching from the tablet). The search highlight, the audio playback glow and the
+   * straight-line preview are not shown on the tablet, and the page may start at the very top.
+   * The lasso works as usual (select, move, resize, turn, and the selection buttons): the tablet
+   * shows the selection's box and handles, but the projector and page capture never draw them;
+   * they only show the selected ink and items moving with the pen (see [publishProjector]).
+   * Entering Present drops any selection, so presenting starts from a clean page.
    */
   var presenting = false
     set(value) {
       if (field == value) return
       field = value
       if (value) clearSelection()
-      selectionView.visibility = if (value) INVISIBLE else VISIBLE
+      selectionView.invalidate()
     }
 
   /** When true, two fingers no longer zoom (they still pan and turn, unless turning is locked). */
@@ -4044,7 +4134,6 @@ class InkCanvasView(
 
   /** Selects a single non-stroke [PageItem], replacing any active selection and showing handles/actions. */
   private fun selectSingleItem(item: PageItem) {
-    if (presenting) return
     if (lassoGesture.changesSelection) hideSelection(false)
     selection.clear()
     selectedItems.clear()
@@ -4090,7 +4179,7 @@ class InkCanvasView(
         }
         if (validTap) {
           val tapTarget =
-            if (!presenting && !tool.isText && (tool.isLasso || !fingerDrawEnabled())) {
+            if (!tool.isText && (tool.isLasso || !fingerDrawEnabled())) {
               eraserPoint[0] = event.x
               eraserPoint[1] = event.y
               screenToPage.mapPoints(eraserPoint)
@@ -4103,7 +4192,7 @@ class InkCanvasView(
             selectSingleItem(tapTarget)
             onPageTouched()
             lastTapUpTime = 0L
-          } else if (shouldTapClearSelection(hasAnySelection, presenting)) {
+          } else if (shouldTapClearSelection(hasAnySelection)) {
             // A tap on empty page lets go of the selection with any tool, not only the lasso: a
             // photo or diagram picked by a tap while the pen is out must be just as easy to drop.
             // This tap only deselects; it does not count towards a double-tap fit.
@@ -4219,6 +4308,7 @@ class InkCanvasView(
     applyLassoPoint()
     if (lassoGesture.edgeScrolls) noteDragPosition(event.getX(index), event.getY(index))
     selectionView.invalidate()
+    if (projectorMoving) requestProjectorPublish() // the projector shows the selection following the pen
   }
 
   /** Moves the running lasso gesture to the page point in [eraserPoint]. */
@@ -4340,6 +4430,7 @@ class InkCanvasView(
     screenToPage.mapPoints(eraserPoint)
     applyLassoPoint()
     selectionView.invalidate()
+    if (projectorMoving) requestProjectorPublish()
     postOnAnimation(edgeScroll)
   }
 
@@ -4675,10 +4766,15 @@ class InkCanvasView(
     hiddenFromRasters.clear()
     if (hide) hiddenFromRasters += selection
     pages.forEach(rasters::invalidate)
-    val hadHiddenItems = hiddenItems.isNotEmpty()
     hiddenItems.clear()
     if (hide) hiddenItems += selectedItems
-    if (hadHiddenItems || hiddenItems.isNotEmpty()) invalidateProjectorContent()
+    // The projector and page capture: the originals leave the page and come back as the moving copy (or the reverse).
+    val wasMoving = projectorMoving
+    projectorMoving = hide && hasAnySelection
+    if (wasMoving || projectorMoving) {
+      projectorMovingVersion++
+      invalidateProjectorContent()
+    }
   }
 
   /** Commits a resize: the selection is replaced by scaled copies, in one undo step. */
@@ -4866,7 +4962,7 @@ class InkCanvasView(
   }
 
   private fun selectInsideLasso() {
-    if (presenting || lassoPath.isEmpty()) return
+    if (lassoPath.isEmpty()) return
     val zoom = pageToScreen.mapRadius(1f)
     val tapTolerance = ITEM_TAP_TOLERANCE_DP * resources.displayMetrics.density / zoom
     val loopBounds = lassoBounds()
@@ -5039,9 +5135,12 @@ class InkCanvasView(
     }
 
     override fun onDraw(canvas: Canvas) {
-      drawSearchHit(canvas)
-      drawPlayback(canvas)
-      drawLiveRubberLine(canvas)
+      // Present mode keeps these off the tablet (as when this whole view was hidden there); the selection still shows.
+      if (!presenting) {
+        drawSearchHit(canvas)
+        drawPlayback(canvas)
+        drawLiveRubberLine(canvas)
+      }
       if (lassoGesture == LassoGesture.DRAWING && lassoPath.size > 1) {
         path.rewind()
         val count = lassoPath.size

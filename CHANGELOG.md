@@ -24,18 +24,6 @@ Work in progress, not released yet.
 
 ### Fixed
 
-- Laser pointer: the trail is one smooth, continuous line instead of a string of dots (each joint drew the see-through glow twice).
-
-- A plugin you switched on stays covered by your consent only as long as it is the same: if an update adds something sensitive (page recording, reading notebook names, a new permission) or it comes signed by another certificate, it is switched off until you agree again. A key change the plugin proves with Android's signing lineage does not ask. Plugins you allowed before this version are not asked again.
-- Plugin status updates no longer cost one screen redraw each: a burst shares one, and statuses from plugins that are switched off cause none.
-- Tapping "Install the update" twice started two downloads into the same file, which could end with no APK to install. A second tap now does nothing while the download runs, each download has its own temporary file, and a download that cannot be put in place is reported as failed.
-- A page capture or status chip could stay on for good when a plugin sent an owner token from PenLab's own process (its end can't be watched); such tokens are now refused.
-- SDK `PenLabPageCaptureClient`: a capture restarted after PenLab came back could reach PenLab after `stop()` and keep recording; restart and stop are now sent one after the other.
-- `tools/release.sh`: a failed release now always removes its tag (also from GitHub when it was already pushed), checks ANDROID_HOME before tagging, and refuses to release with untracked files in the tree.
-- Page recording by a plugin now stops when the plugin is switched off, or switched off after a crash; a plugin switched off after a crash can no longer start one.
-- Undo after reopening a notebook could apply steps saved for different strokes when only the number of strokes matched. The saved undo history now carries a fingerprint of the strokes and is dropped if it does not match (history saved by older versions is dropped once).
-- A plugin adding a page to a notebook whose page file could not be read replaced the whole notebook with that one page. An unreadable page file is now never overwritten (turning a notebook was affected the same way); PenLab says it could not be read instead.
-- The last strokes saved when closing a notebook could be lost if the library search or the covers read that notebook at the same moment: their read deleted the save in progress. Reads now never touch a save that is still being written.
 - A tap on empty page now lets go of a tapped photo or diagram with any tool, not only the lasso.
 - PDF pages no longer flicker between sharp and blurry when zoomed in: the pages made ahead of
   time could push the page in view out of memory, over and over.
@@ -48,6 +36,30 @@ Work in progress, not released yet.
 
 ### Changed
 
+- The eraser grows sooner and more (up to 3x) when swept quickly.
+- Notebook covers on the canvas are cropped to fill the cover (in progress).
+- General cleanup of the code base.
+
+## [0.1.5] - 2026-12-08
+
+### Fixed
+
+- Present mode: the lasso works (select, move, resize, copy, paste, delete). The tablet shows the selection box and buttons; the projector and page recordings show only the content moving, never the box or handles.
+- Laser pointer: the trail is one smooth, continuous line instead of a string of dots (each joint drew the see-through glow twice).
+- A plugin you switched on stays covered by your consent only as long as it is the same: if an update adds something sensitive (page recording, reading notebook names, a new permission) or it comes signed by another certificate, it is switched off until you agree again. A key change the plugin proves with Android's signing lineage does not ask. Plugins you allowed before this version are not asked again.
+- Plugin status updates no longer cost one screen redraw each: a burst shares one, and statuses from plugins that are switched off cause none.
+- Tapping "Install the update" twice started two downloads into the same file, which could end with no APK to install. A second tap now does nothing while the download runs, each download has its own temporary file, and a download that cannot be put in place is reported as failed.
+- A page capture or status chip could stay on for good when a plugin sent an owner token from PenLab's own process (its end can't be watched); such tokens are now refused.
+- SDK `PenLabPageCaptureClient`: a capture restarted after PenLab came back could reach PenLab after `stop()` and keep recording; restart and stop are now sent one after the other.
+- `tools/release.sh`: a failed release now always removes its tag (also from GitHub when it was already pushed), checks ANDROID_HOME before tagging, and refuses to release with untracked files in the tree.
+- Page recording by a plugin now stops when the plugin is switched off, or switched off after a crash; a plugin switched off after a crash can no longer start one.
+- Undo after reopening a notebook could apply steps saved for different strokes when only the number of strokes matched. The saved undo history now carries a fingerprint of the strokes and is dropped if it does not match (history saved by older versions is dropped once).
+- A plugin adding a page to a notebook whose page file could not be read replaced the whole notebook with that one page. An unreadable page file is now never overwritten (turning a notebook was affected the same way); PenLab says it could not be read instead.
+- The last strokes saved when closing a notebook could be lost if the library search or the covers read that notebook at the same moment: their read deleted the save in progress. Reads now never touch a save that is still being written.
+
+### Changed
+
+- Projector view is much lighter while you write: the page is cached in a GPU layer at the projector's size (same pixels), so each committed stroke costs about 11 to 17 ms of projector drawing instead of 72 to 82 ms (5 to 15 ms instead of 105 to 175 ms on a throttled tablet), and panning no longer rebuilds the stroke list on the main thread every frame.
 - A4 notebooks: a faint blank page now always waits after the last page. Writing on it (or pasting,
   dropping a selection, adding a text box or photo) makes it a real page, in one undo step with
   what was placed; a new faint page then appears after it. The faint page is never saved, counted,
@@ -55,9 +67,6 @@ Work in progress, not released yet.
   finger travel and a hold, and the page that appeared when writing in the bottom fifth of the last
   page (it left an empty page at the end of every notebook). Scrolling now stops when the faint page
   is fully in view.
-- The eraser grows sooner and more (up to 3x) when swept quickly.
-- Notebook covers on the canvas are cropped to fill the cover (in progress).
-- General cleanup of the code base.
 
 ## [0.1.4] - 2026-12-08
 

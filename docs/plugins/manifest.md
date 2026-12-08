@@ -115,7 +115,7 @@ Every capability is an object in the `capabilities` array. These fields are comm
 
 | Field | Type | Required | Rules |
 |---|---|---|---|
-| `kind` | string | yes | One of `pageAction`, `screen`, `importer`, `media`, `recogniser`. Any other value is ignored (see [leniency](#what-is-lenient-and-what-is-not)). |
+| `kind` | string | yes | One of `pageAction`, `screen`, `importer`, `media`, `pageCapture`, `recogniser`. Any other value is ignored (see [leniency](#what-is-lenient-and-what-is-not)). |
 | `id` | string | yes | Same character rules as the plugin `id`. Becomes the `capabilityId` your service receives. |
 | `label` | string | yes | Button or menu text. Trimmed; must not be empty. |
 | `icon` | string | no | `pageAction`, `screen` and `media` only. See [icons](#icons). |
@@ -159,6 +159,16 @@ Reads a file type into a new notebook. See [importers](capabilities.md#importers
 | `extensions` | array of strings | empty | File name extensions. A leading dot is removed and the text is lower-cased (`".CSV"` becomes `csv`). Blank entries are dropped. |
 
 PenLab does not require either list to be non-empty, but an importer with both empty is never chosen for any file. For a format that Android has no MIME type for, list `extensions` and leave `mimeTypes` empty. Do not claim `application/octet-stream` or `application/zip` to catch a custom format: that would send every unrelated binary file to your plugin.
+
+### `pageCapture`
+
+Asks for **page capture**: while the user records with your plugin, PenLab may draw the open page (and only the page) into a Surface of yours, such as your video encoder's input. See [Recording the page](bridge.md#recording-the-page).
+
+```json
+{ "kind": "pageCapture", "id": "page", "label": "Record only the page" }
+```
+
+Only `id` and `label` are read. It adds no button or menu entry. It is a permission the user is told about: the consent dialog says the plugin "receives a video picture of the open page", Settings › Plugins lists it under **Details**, and its row lists the label as "page recording". PenLab refuses page capture to a plugin without it. A capability without a valid `id` or `label` is dropped like any other, and then page capture is refused, so copy the line above. An older PenLab ignores the kind.
 
 ### `recogniser`
 

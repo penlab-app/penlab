@@ -149,6 +149,15 @@
             android:exported="true" />
 
         <!--
+          Page capture (docs/plugins/bridge.md, "Recording the page"): a plugin app binds this to have PenLab draw only the
+          page into its own Surface (a screen recorder's video). Exported, so it checks every caller itself, strictly: only
+          a plugin app that is switched on and declares "pageCapture", while PenLab's screen is open, one at a time.
+        -->
+        <service
+            android:name=".plugins.host.PageCaptureService"
+            android:exported="true" />
+
+        <!--
           Get plugins (plugins/catalog): Android reports each install session's progress here (through a
           PendingIntent PenLab made, so it need not be exported).
         -->

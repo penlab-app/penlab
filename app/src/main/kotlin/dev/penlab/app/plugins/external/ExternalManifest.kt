@@ -66,6 +66,15 @@ sealed interface CapabilityDecl {
     override val kind get() = "screen"
   }
 
+  /**
+   * Page capture (docs/plugins/bridge.md, "Recording the page"): the plugin may ask PenLab to draw the page into a Surface
+   * of its own (a screen recorder's video). PenLab refuses page capture to a plugin without this capability, and the
+   * consent dialog and the plugin's details in Settings say it can record the page.
+   */
+  class PageCaptureDecl(override val id: String, override val label: String) : CapabilityDecl {
+    override val kind get() = PenLabBridge.KIND_PAGE_CAPTURE
+  }
+
   /** Read but not hosted yet. */
   class RecogniserDecl(override val id: String, override val label: String) : CapabilityDecl {
     override val kind get() = "recogniser"
@@ -192,6 +201,7 @@ object ManifestParser {
         CapabilityDecl.ScreenDecl(id, label, activity, placement, icon, strings(c.optJSONArray("inputs")).filter { it in ScreenInputs.KNOWN }.toSet())
       }
       "recogniser" -> CapabilityDecl.RecogniserDecl(id, label)
+      PenLabBridge.KIND_PAGE_CAPTURE -> CapabilityDecl.PageCaptureDecl(id, label)
       "media" ->
         CapabilityDecl.MediaDecl(
           id, label,

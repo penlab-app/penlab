@@ -96,6 +96,29 @@ class PluginConsentTest {
   }
 }
 
+/** A plugin that may record the page says so before it is switched on, and in its details. */
+class PluginPageCaptureConsentTest {
+  @Test
+  fun theConsentAndDetailsSayItCanRecordThePage() {
+    val capturing = PluginRow("x.pkg", "X", listOf("Record only the page · page recording"), emptyList(), trusted = false, enabled = false, switchedOff = false, problem = null, capturesPage = true)
+    assertTrue("open page" in pluginConsentText(capturing))
+    assertTrue("not the rest of the screen" in pluginConsentText(capturing))
+    assertTrue("record the open page" in pluginSubtitle(capturing))
+    val plain = PluginRow("y.pkg", "Y", emptyList(), emptyList(), trusted = false, enabled = false, switchedOff = false, problem = null)
+    assertFalse("open page" in pluginConsentText(plain))
+    assertFalse("record the open page" in pluginSubtitle(plain))
+  }
+
+  @Test
+  fun theRowKnowsFromTheManifest() {
+    val json = """{ "id": "x", "name": "X", "apiVersion": 2, "capabilities": [ { "kind": "pageCapture", "id": "page", "label": "Record only the page" } ] }"""
+    val manifest = (ManifestParser.parse(json) as ManifestParse.Ok).manifest
+    val row = PluginRows.row(DiscoveredPlugin("x.pkg", "x.Service", manifest, null, trusted = false), enabled = false, switchedOff = false)
+    assertTrue(row.capturesPage)
+    assertEquals(listOf("Record only the page · page recording"), row.capabilities)
+  }
+}
+
 /** The Settings button on a plugin's row: only for a plugin that declares a settings screen and is on. */
 class PluginSettingsButtonTest {
   private fun row(hasSettings: Boolean, enabled: Boolean = true, switchedOff: Boolean = false, problem: String? = null) =

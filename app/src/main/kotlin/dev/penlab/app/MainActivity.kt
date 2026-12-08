@@ -1491,6 +1491,7 @@ class MainActivity : ComponentActivity() {
   override fun onStart() {
     super.onStart()
     projector.start()
+    dev.penlab.app.plugins.host.PageCaptureHost.screenOpen = true
     val filter = android.content.IntentFilter().apply {
       addAction(Intent.ACTION_PACKAGE_ADDED)
       addAction(Intent.ACTION_PACKAGE_REMOVED)
@@ -2789,6 +2790,7 @@ class MainActivity : ComponentActivity() {
     }
     dev.penlab.app.ui.theme.LauncherIcon.apply(this) // icon follows the look; see LauncherIcon
     projector.stop()
+    dev.penlab.app.plugins.host.PageCaptureHost.screenOpen = false
     runCatching { unregisterReceiver(packageReceiver) }
     super.onStop()
   }
@@ -3751,7 +3753,8 @@ private fun NoteScreen(
   // Laser pointer: a switch beside the tools, not a tool slot (never saved, so the pen, eraser... underneath is untouched
   // and "the previous tool comes back" by itself). Available only while someone else sees the page live.
   val screenRecording = rememberScreenRecording()
-  val laserAvailable = laserAvailable(present, projector.active, screenRecording)
+  // A plugin recording the page counts as being recorded (PageCaptureHost: the screen itself is not).
+  val laserAvailable = laserAvailable(present, projector.active, screenRecording || dev.penlab.app.plugins.host.PageCaptureHost.capturing)
   var laserWanted by remember { mutableStateOf(false) }
   val laserOn = nextLaserOn(laserWanted, laserAvailable)
   LaunchedEffect(laserAvailable) { laserWanted = nextLaserOn(laserWanted, laserAvailable) }
@@ -3968,6 +3971,11 @@ private fun NoteScreen(
     projector.attach(canvas)
     onDispose { projector.detach(canvas) }
   }
+  // ...and what a plugin recording the page draws (PageCaptureHost: it follows whichever notebook is open).
+  DisposableEffect(canvas) {
+    dev.penlab.app.plugins.host.PageCaptureHost.attach(canvas)
+    onDispose { dev.penlab.app.plugins.host.PageCaptureHost.detach(canvas) }
+  }
   LaunchedEffect(projector.offerPending) {
     if (projector.offerPending && !present) {
       projector.offerShown()
@@ -3992,7 +4000,7 @@ private fun NoteScreen(
       rulingMm = canvas.rulingMm
       contentVersion++
       onPageEdited()
-      canvas.requestProjectorPublish() // stroke committed, undo/redo, items, pages, layers, paper: every sink redraws
+      canvas.requestProjectorPublish() // stroke committed, undo/redo, items, pages, layers, paper: every sink (projector, page capture) redraws
     }
     canvas.onPageTouched = {
       jumpBack = null

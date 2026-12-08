@@ -133,6 +133,54 @@ object PenLabBridge {
   /** PenLab's exported status service (class name; its package is [HOST_PACKAGE]). [PenLabStatusClient] binds it. */
   const val HOST_STATUS_SERVICE = "dev.penlab.app.plugins.host.PluginStatusService"
 
+  // ---- Page capture: PenLab draws only the page into a plugin's Surface (IPenLabPageCapture) -----------------------
+
+  /**
+   * [PenLabScreenContract.EXTRA_HOST_FEATURES] value: this PenLab can draw the page into a plugin's Surface
+   * ([IPenLabPageCapture], [PenLabPageCaptureClient]). A service or tile finds out with [PenLabPageCaptureClient.check].
+   */
+  const val FEATURE_PAGE_CAPTURE = "page-capture"
+
+  /** The manifest capability `kind` a plugin declares to be allowed page capture. */
+  const val KIND_PAGE_CAPTURE = "pageCapture"
+
+  /** The version of [IPenLabPageCapture]. */
+  const val PAGE_CAPTURE_API_VERSION = 1
+
+  /** PenLab's exported page capture service (class name; its package is [HOST_PACKAGE]). [PenLabPageCaptureClient] binds it. */
+  const val HOST_PAGE_CAPTURE_SERVICE = "dev.penlab.app.plugins.host.PageCaptureService"
+
+  /** `start` args key: the [android.view.Surface] to draw into. */
+  const val PAGE_CAPTURE_SURFACE = "surface"
+
+  /** `start` args keys: the Surface's buffer size in pixels (each 16..8192). The page view is fitted into this shape, never cropped. */
+  const val PAGE_CAPTURE_WIDTH = "width"
+  const val PAGE_CAPTURE_HEIGHT = "height"
+
+  /** Page capture answer: allowed / started. */
+  const val PAGE_CAPTURE_OK = 0
+
+  /** Refused: the caller is not an installed PenLab plugin app whose manifest has this plugin id. */
+  const val PAGE_CAPTURE_NOT_A_PLUGIN = 1
+
+  /** Refused: the plugin is switched off in PenLab's Settings › Plugins. */
+  const val PAGE_CAPTURE_SWITCHED_OFF = 2
+
+  /** Refused: the plugin's manifest has no `pageCapture` capability. */
+  const val PAGE_CAPTURE_NOT_DECLARED = 3
+
+  /** Refused: another app is capturing the page right now. */
+  const val PAGE_CAPTURE_BUSY = 4
+
+  /** Refused: no Surface, or a size out of range. */
+  const val PAGE_CAPTURE_BAD_REQUEST = 5
+
+  /** Refused: PenLab's screen is not open (nothing to show; for example a quick-settings tile used from another app). */
+  const val PAGE_CAPTURE_NO_SCREEN = 6
+
+  /** Not an answer from PenLab: PenLab is not installed, too old, or did not answer in time (set by [PenLabPageCaptureClient]). */
+  const val PAGE_CAPTURE_UNAVAILABLE = -1
+
   /** Request file of an importer: the file the user picked. */
   const val FILE_SOURCE = "source"
 

@@ -798,6 +798,7 @@ internal fun pluginSubtitle(row: PluginRow): String =
     add(row.packageName)
     if (row.capabilities.isNotEmpty()) add(row.capabilities.joinToString(", "))
     if (row.readsFolderNotebooks) add("Reads notebook names in the folder it is opened from")
+    if (row.capturesPage) add("Can record the open page while it records (only the page, not the rest of the screen)")
     add(if (row.permissions.isEmpty()) "Declares no permissions" else "Declares: " + row.permissions.joinToString(", "))
     if (row.switchedOff) add("Stopped working: off until PenLab restarts")
   }.joinToString("\n")
@@ -807,6 +808,7 @@ internal fun pluginConsentText(row: PluginRow): String =
   "This plugin comes from another developer (${row.packageName}); PenLab cannot vouch for it.\n\n" +
     "When you use it, it receives what you give it: the ink and items you select, or the file you import with it. " +
     (if (row.readsFolderNotebooks) "It also reads the names of notebooks in the folder you open it from. " else "") +
+    (if (row.capturesPage) "While you record with it, it receives a video picture of the open page (only the page, not the rest of the screen). " else "") +
     "It can add things to your pages. " +
     (if (row.permissions.isEmpty()) "It declares no extra permissions." else "It declares these permissions: ${row.permissions.joinToString(", ")}.") +
     "\n\nYou can switch it off here at any time."

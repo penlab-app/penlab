@@ -171,6 +171,7 @@ class ExternalPlugin(
         is CapabilityDecl.ScreenDecl -> ExternalScreen(name, ComponentName(packageName, className(decl.activity, packageName)), decl.id, decl.label, decl.placement, icon, decl.inputs, transport)
         is CapabilityDecl.MediaDecl -> ExternalMedia(name, packageName, decl, transport, icon)
         is CapabilityDecl.RecogniserDecl -> null // read, not hosted yet
+        is CapabilityDecl.PageCaptureDecl -> null // a permission, not a menu entry: checked by PageCaptureService
       }
     }
 

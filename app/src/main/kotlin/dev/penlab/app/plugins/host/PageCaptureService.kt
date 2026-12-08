@@ -260,7 +260,7 @@ class PageCaptureService : Service() {
             packageName = p.packageName,
             manifestId = m?.id,
             declaresPageCapture = m?.capabilities.orEmpty().any { it is CapabilityDecl.PageCaptureDecl },
-            switchedOn = m != null && consent.isEnabled(p.packageName, p.trusted),
+            switchedOn = m != null && consent.isEnabled(p.consentSubject()),
             switchedOffThisSession = m != null && PageCaptureHost.isSwitchedOffThisSession(m.id),
           )
         }

@@ -785,6 +785,7 @@ private fun PluginSettingsRow(row: PluginRow, onCheckedChange: (Boolean) -> Unit
 internal fun pluginSummary(row: PluginRow): String {
   row.problem?.let { return "Cannot be used: $it" }
   if (row.switchedOff) return "Stopped working: off until PenLab restarts"
+  if (row.changedSinceConsent) return "Changed since you switched it on: switch it on to review"
   val adds = row.capabilities.map { it.substringBefore(" · ") }.distinct()
   val what = if (adds.isEmpty()) null else "Adds " + adds.joinToString(", ")
   val trust = if (row.trusted) "Trusted" else "Not verified: from another developer"
@@ -805,7 +806,8 @@ internal fun pluginSubtitle(row: PluginRow): String =
 
 /** What the one-time consent dialog says a plugin can reach. */
 internal fun pluginConsentText(row: PluginRow): String =
-  "This plugin comes from another developer (${row.packageName}); PenLab cannot vouch for it.\n\n" +
+  (if (row.changedSinceConsent) "It changed since you switched it on (it can reach more, or it is signed by another certificate), so PenLab asks again.\n\n" else "") +
+    "This plugin comes from another developer (${row.packageName}); PenLab cannot vouch for it.\n\n" +
     "When you use it, it receives what you give it: the ink and items you select, or the file you import with it. " +
     (if (row.readsFolderNotebooks) "It also reads the names of notebooks in the folder you open it from. " else "") +
     (if (row.capturesPage) "While you record with it, it receives a video picture of the open page (only the page, not the rest of the screen). " else "") +

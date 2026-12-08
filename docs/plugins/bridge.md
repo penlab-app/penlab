@@ -59,12 +59,12 @@ so it sees exactly the apps that offer a plugin service and nothing else. The SD
 
 ## The user's choice
 
-PenLab keeps two things per **package name** in a private preferences file: whether the plugin is switched on, and whether the user already accepted the consent dialog.
+PenLab keeps two things per **package name** in a private preferences file: whether the plugin is switched on, and what the user accepted in the consent dialog (the plugin's sensitive reach and signing certificate then; gaining reach or a new certificate asks again, see [security](security.md#the-consent-dialog)).
 
 | Plugin | Starting state | First switch-on |
 |---|---|---|
 | Trusted (same certificate as PenLab) | on | no dialog |
-| Not verified | off | consent dialog, once per package |
+| Not verified | off | consent dialog, once per package (again if it gains sensitive reach or another certificate) |
 
 Switching off never asks. Only plugins that are on are given to the registry; a plugin that is off contributes nothing to any menu and receives no calls. See [security](security.md) for the dialog's text.
 

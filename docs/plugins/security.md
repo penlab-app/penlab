@@ -27,7 +27,7 @@ The first time the user switches on a plugin that is not trusted, PenLab shows a
 >
 > You can switch it off here at any time.
 
-The user's consent is remembered per **package name**. Switching off never asks. The consent is not tied to a version or to the plugin's contents: after an update (same package name, same signing key) the plugin stays on without a new question. If you change your package name, you are a new plugin and users are asked again.
+The user's consent is remembered per **package name**, together with what it covered: the plugin's sensitive reach (a [`pageCapture`](manifest.md#pagecapture) capability, a screen that reads `folderNotebooks`, and each declared permission) and the SHA-256 of its signing certificate. Switching off never asks. An update that keeps the same signing key and gains nothing sensitive stays on without a new question; dropping something never asks either. An update that **adds** something sensitive, or an APK signed with **another certificate**, is switched off until the user agrees again, and the dialog then starts with "It changed since you switched it on". A key change you prove with Android's [key rotation](https://source.android.com/docs/security/features/apksigning/v3) (the new APK carries a lineage from the old key) counts as the same developer. Consents given in PenLab 0.1.4 and older are taken to cover the plugin as it is when the new PenLab first sees it. If you change your package name, you are a new plugin and users are asked again.
 
 ## Permissions
 

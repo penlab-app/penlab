@@ -1756,6 +1756,9 @@ class InkCanvasView(
   private fun pagesChanged() {
     clearThumbnails()
     rasters.invalidateAll() // page numbers moved
+    // Ink on PDF pages keeps its paper colour on a dark notebook: the projector's lists are rebuilt (they are kept
+    // while only the view moves).
+    invalidateProjectorContent()
     freshInk.clear()
     // The last page was deleted while showing it: go to the new last page, and let the page
     // counter catch up (it showed "5 / 4").
@@ -2040,6 +2043,9 @@ class InkCanvasView(
     var pages: List<ProjectorPage> = emptyList()
     var items: List<ProjectorItem> = emptyList()
     var builtPdfBitmaps: List<Bitmap?> = emptyList()
+    /** The area (page units) [strokes] and [items] were culled to: a margin around the view, see paddedCull. */
+    var cull = dev.penlab.app.projector.Box(0f, 0f, 0f, 0f)
+    val cullRect = RectF()
     val pageToProjector = Matrix()
     val inverse = Matrix()
     val source = RectF()
@@ -2191,10 +2197,10 @@ class InkCanvasView(
     val pdfDoc = pdf
     val mayRenderPdf = SystemClock.uptimeMillis() - lastPanZoomTime >= PAN_ZOOM_SETTLE_MS
     val wantedPdfWidth = if (layout != null) (layout.pageWidth * zoom).toInt().coerceAtLeast(1) else 0
-    var changed = st.builtVersion != projectorHistoryVersion ||
+    val contentChanged = st.builtVersion != projectorHistoryVersion ||
       st.builtContentVersion != projectorContentVersion ||
-      st.builtHidden != hidden ||
-      !st.matrixValues.contentEquals(st.builtMatrix)
+      st.builtHidden != hidden
+    var changed = contentChanged || !st.matrixValues.contentEquals(st.builtMatrix)
     if (!changed && pdfDoc != null && layout != null) {
       val first = layout.pageAt(st.visible.top)
       val last = layout.pageAt(st.visible.bottom)
@@ -2219,10 +2225,20 @@ class InkCanvasView(
       st.builtContentVersion = projectorContentVersion
       st.builtHidden = hidden
       System.arraycopy(st.matrixValues, 0, st.builtMatrix, 0, 9)
-      // A selection being dragged is not on the page meanwhile (hiddenFromRasters); it is sent as the moving copy.
-      val visible = chunkCache.strokesIn(st.visible, hiddenFromRasters).filter { !isHiddenLayer(it) }
-      // Highlighters sit under the ink.
-      st.strokes = (visible.filter { it.isHighlighter } + visible.filter { !it.isHighlighter }).map(::projectorInk)
+      // Strokes and items are culled to a margin around the view, so panning and small zooms keep the same lists (no
+      // per-frame work here, and the projector's renderer keeps its recording of them); rebuilt when the content
+      // changes or the view leaves that margin. Pages and PDF pictures below follow the view every time (a few).
+      val shownBox = dev.penlab.app.projector.Box(st.visible.left, st.visible.top, st.visible.right, st.visible.bottom)
+      val recull = contentChanged || !dev.penlab.app.projector.cullStillCovers(st.cull, shownBox)
+      if (recull) {
+        val cull = dev.penlab.app.projector.paddedCull(shownBox)
+        st.cull = cull
+        st.cullRect.set(cull.left, cull.top, cull.right, cull.bottom)
+        // A selection being dragged is not on the page meanwhile (hiddenFromRasters); it is sent as the moving copy.
+        val near = chunkCache.strokesIn(st.cullRect, hiddenFromRasters).filter { !isHiddenLayer(it) }
+        // Highlighters sit under the ink.
+        st.strokes = (near.filter { it.isHighlighter } + near.filter { !it.isHighlighter }).map(::projectorInk)
+      }
       if (layout == null) {
         st.pages = emptyList()
         st.builtPdfBitmaps = emptyList()
@@ -2243,10 +2259,12 @@ class InkCanvasView(
         st.pages = pages
         st.builtPdfBitmaps = bitmaps
       }
-      st.items = items.mapNotNull { item ->
-        if (item.id in hiddenItems || !RectF.intersects(item.bounds(itemBox), st.visible)) return@mapNotNull null
-        val light = layout?.let { isLightPage(it.pageAt(item.cy)) } ?: false
-        ProjectorItem(item, onDarkPage = darkPage && !light)
+      if (recull) {
+        st.items = items.mapNotNull { item ->
+          if (item.id in hiddenItems || !RectF.intersects(item.bounds(itemBox), st.cullRect)) return@mapNotNull null
+          val light = layout?.let { isLightPage(it.pageAt(item.cy)) } ?: false
+          ProjectorItem(item, onDarkPage = darkPage && !light)
+        }
       }
       st.sceneVersion++
     }

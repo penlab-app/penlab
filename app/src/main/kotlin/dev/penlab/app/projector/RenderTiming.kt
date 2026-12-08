@@ -48,14 +48,15 @@ internal class RenderTiming(private val label: String) {
   companion object {
     const val TAG = "PageRenderer"
     const val PERIOD_NS = 2_000_000_000L
-    /** Frame kinds on the render thread: how the static scene was drawn. */
+    /** Frame kinds on the render thread: how the static scene was drawn (a rebuild records it into the cache). */
     const val DIRECT = 0
     const val USE_CACHE = 1
     const val REBUILD = 2
-    const val NODE = 3
     /** Main-thread work: one publish to every sink. */
-    const val PUBLISH = 4
+    const val PUBLISH = 3
+    /** Render thread: the part of a frame spent in unlockCanvasAndPost (handing the frame to Android's renderer). */
+    const val POST = 4
     const val SLOTS = 5
-    private val NAMES = arrayOf("direct", "cached", "rebuild", "node", "publish")
+    private val NAMES = arrayOf("direct", "cached", "rebuild", "publish", "post")
   }
 }

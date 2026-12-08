@@ -22,7 +22,8 @@ import java.util.IdentityHashMap
  * Draws [ProjectorSnapshot]s (only the page: paper, ruling, PDF, items, committed ink, the live line, the laser) into any
  * [Surface], on its own render thread (HandlerThread + Choreographer on that thread), so frames never wait for the
  * tablet's UI thread. Draws only when a new snapshot arrived or a stroke is live, caching the committed static scene
- * during live writing so frames stay fast even on dense pages.
+ * during live writing so frames stay fast even on dense pages: in a GPU layer on a hardware canvas ([sceneNode]), in a
+ * software bitmap only after the software fallback.
  *
  * Used by the projector's window ([ProjectorSurfaceView]) and by page capture
  * ([dev.penlab.app.plugins.host.PageCaptureHost], a plugin's video). The drawing code is the projector's, moved here
@@ -91,8 +92,28 @@ internal class PageRenderer(threadName: String, private val softwareFallback: Bo
     }
   }
 
+  /**
+   * The static scene while a line is live, on a hardware canvas (the projector; page capture unless it fell back to
+   * software): recorded in projector pixels into a RenderNode drawn through a GPU layer, so live frames only composite
+   * that layer under the line, and a rebuild (a stroke committed, or the view moved while a line is live) is a GPU
+   * redraw instead of a CPU raster of every path plus an 8 MB texture upload. The layer is the canvas's size and drawn
+   * unscaled at (0, 0), so its pixels are the ones a direct draw would give. Render thread only.
+   */
+  private val sceneNode = android.graphics.RenderNode("PenLabProjectorScene").apply { setUseCompositingLayer(true, null) }
+
+  private fun recordScene(s: ProjectorSnapshot, width: Int, height: Int) {
+    sceneNode.setPosition(0, 0, width, height)
+    val recording = sceneNode.beginRecording(width, height)
+    try {
+      drawStaticScene(recording, s)
+    } finally {
+      sceneNode.endRecording()
+    }
+  }
+
   private fun releaseRenderResources() {
     cacheTracker.invalidate()
+    sceneNode.discardDisplayList()
     staticCache?.recycle()
     staticCache = null
     staticCacheCanvas = null
@@ -248,20 +269,27 @@ internal class PageRenderer(threadName: String, private val softwareFallback: Bo
     } else if (s.pageColor == 0 && style != null && v != null) {
       backgroundFor(s).draw(canvas, style, vis, s.zoom)
     }
+    // The canvas sends what lies near the view (it keeps the same lists while the view moves a little): only what is in
+    // view is drawn, as before, so a moving view costs no more than it did.
+    val cull = v != null
     if (s.items.isNotEmpty()) {
       val painter = itemPainterFor(s.imagesDir)
       for (pi in s.items) {
+        if (cull && !RectF.intersects(pi.item.bounds(itemBounds), vis)) continue
         painter.draw(canvas, pi.item, if (pi.onDarkPage) DARK_COLOR_MAP else LIGHT_COLOR_MAP)
       }
     }
     // Committed ink as round polylines (Ink's renderer draws nothing on this surface). Highlighters come first in the list.
     for (pi in s.strokes) {
+      if (cull && !RectF.intersects(pi.ink.bounds, vis)) continue
       inkPaint.color = pi.color
       inkPaint.strokeWidth = pi.size
       canvas.drawPath(pathOf(pi.ink), inkPaint)
     }
     canvas.restore()
   }
+
+  private val itemBounds = RectF()
 
   private val timing = RenderTiming(threadName)
   private var frameKind = RenderTiming.DIRECT
@@ -288,6 +316,7 @@ internal class PageRenderer(threadName: String, private val softwareFallback: Bo
       }
       val pts = s.livePoints
       val hasLive = (pts != null && s.liveCount > 0) || s.pendingLines.isNotEmpty() || laserVisible
+      val hardware = canvas.isHardwareAccelerated
       val mode =
         if (maxCacheDimensionOk(canvas.width, canvas.height)) {
           cacheTracker.decide(canvas.width, canvas.height, s.sceneVersion, m, hasLive)
@@ -301,7 +330,15 @@ internal class PageRenderer(threadName: String, private val softwareFallback: Bo
         ProjectorDrawMode.DIRECT -> RenderTiming.DIRECT
       }
       when (mode) {
-        ProjectorDrawMode.USE_CACHE -> {
+        ProjectorDrawMode.USE_CACHE -> if (hardware) {
+          // Android drops a RenderNode's recording (and its layer) once it is no longer drawn: check before use.
+          if (sceneNode.hasDisplayList()) {
+            canvas.drawRenderNode(sceneNode)
+          } else {
+            cacheTracker.invalidate()
+            drawStaticScene(canvas, s)
+          }
+        } else {
           val bmp = staticCache
           if (bmp != null && !bmp.isRecycled) {
             canvas.drawBitmap(bmp, 0f, 0f, null)
@@ -310,7 +347,11 @@ internal class PageRenderer(threadName: String, private val softwareFallback: Bo
             drawStaticScene(canvas, s)
           }
         }
-        ProjectorDrawMode.REBUILD_CACHE -> {
+        ProjectorDrawMode.REBUILD_CACHE -> if (hardware) {
+          recordScene(s, canvas.width, canvas.height)
+          cacheTracker.markBuilt(canvas.width, canvas.height, s.sceneVersion, m)
+          canvas.drawRenderNode(sceneNode)
+        } else {
           val bmp = ensureStaticCache(canvas.width, canvas.height)
           val cacheCanvas = if (bmp != null) staticCacheCanvas else null
           if (bmp != null && cacheCanvas != null) {
@@ -344,7 +385,9 @@ internal class PageRenderer(threadName: String, private val softwareFallback: Bo
         canvas.restore()
       }
     } finally {
+      val posting = System.nanoTime()
       surf.unlockCanvasAndPost(canvas)
+      timing.add(RenderTiming.POST, System.nanoTime() - posting)
     }
   }
 
@@ -372,6 +415,7 @@ internal class PageRenderer(threadName: String, private val softwareFallback: Bo
         if (!softwareFallback) return null
         Log.w(TAG, "lockHardwareCanvas failed; drawing in software from now on", e)
         software = true
+        cacheTracker.invalidate() // a scene cached in the GPU layer is no use to a software canvas
       }
     }
     return try {

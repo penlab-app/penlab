@@ -125,3 +125,25 @@ fun selectionDragMatrix(
     0f, 0f, 1f,
   )
 }
+
+/**
+ * The area a projector sink's stroke and item lists were culled to: the visible area grown by [pad] of its size on
+ * every side, so that panning within it reuses the lists (the main thread rebuilds them only when the view leaves the
+ * area or zooms in far enough that most of it is off screen). The render thread still skips what is outside the
+ * visible area, so the extra margin costs it a bounds check per stroke, not a draw.
+ */
+fun paddedCull(visible: Box, pad: Float = CULL_PAD): Box {
+  val dx = visible.width * pad
+  val dy = visible.height * pad
+  return Box(visible.left - dx, visible.top - dy, visible.right + dx, visible.bottom + dy)
+}
+
+/** Whether lists culled to [cull] still serve [visible]: it lies inside and is not a small part of it (zoomed far in). */
+fun cullStillCovers(cull: Box, visible: Box, maxAreaRatio: Float = CULL_MAX_AREA_RATIO): Boolean {
+  if (visible.width <= 0f || visible.height <= 0f) return false
+  val inside = visible.left >= cull.left && visible.top >= cull.top && visible.right <= cull.right && visible.bottom <= cull.bottom
+  return inside && cull.width * cull.height <= maxAreaRatio * visible.width * visible.height
+}
+
+const val CULL_PAD = 0.5f
+const val CULL_MAX_AREA_RATIO = 9f

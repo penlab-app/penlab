@@ -8,13 +8,21 @@ All notable changes to PenLab are listed here. The format follows
 
 ## [0.1.7] - 2026-12-09
 
-Work in progress, not released yet.
-
 ### Added
 
 - Tool demos on hover: hold the S Pen over a toolbar tool (or press and hold it with a finger) and a small card shows a short looping clip of the tool at work, with its name and one line on what it does. Pens, highlighter, both erasers, lasso, ruler and shapes, and the laser have clips; fill and text show text only. Never while writing; any touch closes it; reduced motion shows a still frame. Switch: Settings › Writing & input › Tool demos on hover (on by default).
 - For developers: a debug-only demo player that replays synthetic handwriting as real stylus input, used to record the clips (`tools/demos/`). Release builds contain none of it.
 - Automated release QA (`tools/qa.sh`, `app/src/androidTest`): builds a side-by-side `.qa` copy and runs the release checks on a tablet or emulator in minutes, with screenshots, frame times and a PASS/FAIL report per area; it can never touch the real app's notebooks. `--tool-demos-ab` also measures the tool demos' cost (ON vs OFF). See docs/develop/qa.md.
+- **Get plugins** has a page for each plugin: tap a plugin to see what it does, what it can do, the permissions it asks for and why, what's new in this version, screenshots when there are some, and details (version, size, last updated, what it needs, licence, package). The words come from the plugins collection's `index.json` (a new optional `store` object per plugin); older lists without it still work and show name and summary. The install button now reads **Get**. Installing and the checks before it are unchanged.
+- **Get plugins** is a new store sheet over the page: categories with counts and a search on the left (chips in a narrow window), cards in three columns on the right, and a page for each plugin with a header band, "What it can do" as tiles and each permission as a chip with its reason. One install button everywhere shows every step: it fills with the download's progress, the card opens to tick off the three checks (size, SHA-256, signing certificate) one by one, then "Installing" while Android asks. A failure says "Failed. Nothing installed." with Retry; an update shows its first change and "Update to x.y"; an installed plugin offers its Settings. Loading shows the grid's shape, and empty or offline lists sit next to an "Install from a file" tile. **Select** installs several plugins one after another (Android still confirms each new one) with one summary at the end. Colours follow the Blueprint and Copper looks. The checks before install are unchanged.
+- **Get plugins** can show short example clips on a plugin's page, before its screenshots: silent and looping, the poster first, only the clip in view plays, and reduced motion shows the poster only. They come from a new optional `clips` list in a listing's `store` object (format still 1; older PenLab versions ignore it) and are downloaded only while shown, checked like an APK (address, size, SHA-256) before they play.
+
+## Shipped in 0.1.2 to 0.1.6, not listed at the time
+
+These changes reached the app in releases between 0.1.2 and 0.1.6 but were left out of their notes.
+
+### Added
+
 - Laser pointer: a Laser button next to the tools, only while the page is being shown live (Present mode, Projector view, or while the app's window is being screen-recorded on Android 15+). The pen leaves a short red trail that fades out in under a second; it is never saved, never part of undo, and never in exports or sent to plugins. The S Pen side button still erases. Needs the normal permission `DETECT_SCREEN_RECORDING`.
 - Pen options as spinning rings round the corner wheel (size, colour, pen, line), in place of the options panel in the wheel shape.
 - Library sidebar and a list view for the library, next to the cover grid.
@@ -22,9 +30,6 @@ Work in progress, not released yet.
 - Plugin screens can hand long work to PenLab (`background-work`): the screen closes, PenLab shows a pill with a timer and stop, and places the result when it is ready, so text boxes and the keyboard work meanwhile.
 - A clear message when two plugins try to use the same plugin id.
 - **Get plugins** (Settings › Plugins, and the toolbar's More panel while it has no plugins): lists the PenLab plugins collection and installs or updates a plugin with one tap. Downloads come only from the `penlab-app/plugins` GitHub releases and are checked (size, SHA-256, package, signing certificate) before Android is asked; one anonymous request, nothing about you is sent.
-- **Get plugins** has a page for each plugin: tap a plugin to see what it does, what it can do, the permissions it asks for and why, what's new in this version, screenshots when there are some, and details (version, size, last updated, what it needs, licence, package). The words come from the plugins collection's `index.json` (a new optional `store` object per plugin); older lists without it still work and show name and summary. The install button now reads **Get**. Installing and the checks before it are unchanged.
-- **Get plugins** is a new store sheet over the page: categories with counts and a search on the left (chips in a narrow window), cards in three columns on the right, and a page for each plugin with a header band, "What it can do" as tiles and each permission as a chip with its reason. One install button everywhere shows every step: it fills with the download's progress, the card opens to tick off the three checks (size, SHA-256, signing certificate) one by one, then "Installing" while Android asks. A failure says "Failed. Nothing installed." with Retry; an update shows its first change and "Update to x.y"; an installed plugin offers its Settings. Loading shows the grid's shape, and empty or offline lists sit next to an "Install from a file" tile. **Select** installs several plugins one after another (Android still confirms each new one) with one summary at the end. Colours follow the Blueprint and Copper looks. The checks before install are unchanged.
-- **Get plugins** can show short example clips on a plugin's page, before its screenshots: silent and looping, the poster first, only the clip in view plays, and reduced motion shows the poster only. They come from a new optional `clips` list in a listing's `store` object (format still 1; older PenLab versions ignore it) and are downloaded only while shown, checked like an APK (address, size, SHA-256) before they play.
 - A daily check for a new PenLab release (in progress).
 - Stroke smoothing setting (Off / Light / Strong) under Pressure sensitivity. Light is how strokes were always drawn and stays the default; the tip of the line never lags the pen.
 - Open-source project files: CI, contributing guide, code of conduct, security policy, issue and
@@ -47,6 +52,7 @@ Work in progress, not released yet.
 - The eraser grows sooner and more (up to 3x) when swept quickly.
 - Notebook covers on the canvas are cropped to fill the cover (in progress).
 - General cleanup of the code base.
+
 
 ## [0.1.6] - 2026-12-08
 

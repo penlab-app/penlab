@@ -21,11 +21,13 @@ internal object PenBrushes {
    * was a setting, and old strokes look the same).
    */
   @OptIn(ExperimentalInkCustomBrushApi::class)
+  @android.annotation.SuppressLint("RestrictedApi") // public in Ink 1.0, marked library-group by lint: see pressureBehavior
   private fun inputModelFor(smoothing: StrokeSmoothing): BrushFamily.InputModel? =
     if (smoothing == StrokeSmoothing.LIGHT) null
     else BrushFamily.SlidingWindowModel(smoothing.windowMs, StrokeSmoothing.UPSAMPLING_HZ)
 
   @OptIn(ExperimentalInkCustomBrushApi::class)
+  @android.annotation.SuppressLint("RestrictedApi") // public in Ink 1.0, marked library-group by lint: see pressureBehavior
   private fun withSmoothing(family: BrushFamily, smoothing: StrokeSmoothing): BrushFamily =
     inputModelFor(smoothing)?.let { family.toBuilder().setInputModel(it).build() } ?: family
 

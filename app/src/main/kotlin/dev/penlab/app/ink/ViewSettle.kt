@@ -93,10 +93,11 @@ internal object ViewSettle {
    * Computes the screen-space translation delta needed to keep a notebook's pages in view for
    * any orientation (level, 90°/-90°, 180°, or arbitrary rotation).
    *
-   * - Vertical clamping keeps the notebook's topmost screen corner at or below [topLimit], and its
- *   bottommost corner (with [endPadding] below the end) at or below [bottomLimit] when the notebook
- *   is taller than the space between: a scroll stops with the end resting at the bottom. A short
- *   notebook stays at the top ([shiftDown]). The default [bottomLimit] leaves the bottom free.
+   * - Vertical clamping keeps the notebook's topmost screen corner at or below [topLimit]. In an
+ *   upright view (turned less than 45°) the end's lowest corner, with [endPadding] under it, also
+ *   stays at or below [bottomLimit] when the notebook is taller than the space between: a scroll
+ *   stops with the end resting at the bottom. A short notebook stays at the top ([shiftDown]). The
+ *   default [bottomLimit], and views turned further, leave the bottom free.
    * - Horizontal clamping uses the active page when near-vertical (`|cos| >= |sin|`) so tilted
    *   multi-page notebooks don't drift sideways due to off-screen pages, and uses the full
    *   notebook strip when turned sideways (`|sin| > |cos|`) so users can pan across all pages.
@@ -130,12 +131,12 @@ internal object ViewSettle {
     checkY(pageWidth, 0f)
     checkY(0f, totalHeight)
     checkY(pageWidth, totalHeight)
-    // The lowest corner, counting the padding under the end.
-    var maxY = Float.NEGATIVE_INFINITY
-    for (px in floatArrayOf(0f, pageWidth)) for (py in floatArrayOf(0f, totalHeight + endPadding)) {
-      val y = ky * px + sy * py + ty
-      if (y > maxY) maxY = y
-    }
+    // The lowest corner of the end, counting the padding under it. Only for an upright view (turned
+    // less than 45°): turned sideways or upside down the end is not at the bottom, and the view
+    // stays as free as it always was there.
+    val endY = totalHeight + endPadding
+    val upright = sy > kotlin.math.abs(ky)
+    val maxY = if (upright) maxOf(sy * endY + ty, ky * pageWidth + sy * endY + ty) else Float.POSITIVE_INFINITY
 
     val sideways = kotlin.math.abs(ky) > kotlin.math.abs(sx)
     val y0 = if (sideways) 0f else activePageTop

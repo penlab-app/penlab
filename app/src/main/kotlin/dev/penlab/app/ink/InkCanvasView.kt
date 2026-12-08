@@ -890,7 +890,6 @@ class InkCanvasView(
   val canClearCurrentPage: Boolean
     get() {
       val layout = pageLayout
-      if (middleOnGhost()) return false // the blank page after the last one: Clear must not reach the page above
       val top = layout?.top(currentPage) ?: 0f
       val bottom = if (layout != null) top + layout.pitch else 0f
       return canClearPage(
@@ -1596,8 +1595,9 @@ class InkCanvasView(
    */
   private fun turnGhostRealFor(centreY: Float): Boolean {
     val layout = pageLayout ?: return false
-    if (!GhostPage.turnsReal(layout.count, layout.pitch, centreY)) return false
-    changePages(layout.count + 1, GhostPage.backgroundsAfter(layout.backgrounds).takeIf { it.isNotEmpty() }) { it }
+    val count = GhostPage.countAfter(layout.count, layout.pitch, centreY)
+    if (count == layout.count) return false
+    changePages(count, GhostPage.backgroundsAfter(layout.backgrounds).takeIf { it.isNotEmpty() }) { it }
     return true
   }
 
@@ -1621,6 +1621,7 @@ class InkCanvasView(
     val count = GhostPage.repairedCount(layout.count, layout.pitch, centres)
     if (count == layout.count) return
     applyPages(SavedPages(count, layout.bookmarks.sorted(), GhostPage.backgroundsAfter(layout.backgrounds)))
+    post { historyChanged() } // once the notebook counts as open, so the restored count is saved
   }
 
   /**
@@ -1724,6 +1725,10 @@ class InkCanvasView(
   /** Puts a page count, bookmarks and PDF pages in place (a page change, its undo or redo). */
   private fun applyPages(state: SavedPages) {
     val layout = pageLayout ?: return
+    // Fewer pages (the last page deleted while showing it, or undoing the stroke that made the
+    // ghost real): the pan clamp brings the end back up if the view is now past it. A view still
+    // within the notebook stays put, so undo leaves the restored ghost where the page was.
+    if (state.count < layout.count && width > 0) post { viewMoved() }
     layout.count = state.count
     layout.bookmarks = state.bookmarks.toSet()
     layout.backgrounds = state.backgrounds
@@ -1735,12 +1740,8 @@ class InkCanvasView(
     clearThumbnails()
     rasters.invalidateAll() // page numbers moved
     freshInk.clear()
-    // Fewer pages (the last page deleted while showing it, or undoing the stroke that made the
-    // ghost real): the pan clamp brings the end back up if the view is now past it. A view that is
-    // still within the notebook stays put, so undo leaves the restored ghost where it was. And the
-    // page counter catches up (it showed "5 / 4").
+    // Let the page counter catch up (it showed "5 / 4" after deleting the last page).
     pageLayout?.let {
-      if (width > 0) post { viewMoved() }
       reportedPage = -1
       post { reportView() }
     }

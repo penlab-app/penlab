@@ -225,4 +225,42 @@ class ViewSettleTest {
     // Pulled down past the top limit: moved back up, whatever the end does.
     assertEquals(-400f, clampLevel(ty = 500f, end = 2 * 2970f + 120f).dy, 1e-3f)
   }
+
+  @Test
+  fun turnedViewsKeepAFreeBottomEvenWithTheEndLimitPassed() {
+    val end = 4 * 2970f + 3 * 120f
+    // 90°: the same matrix as clampPagesInViewUsesSwappedDimensionsAt90Degrees, now with the limit the
+    // canvas passes. The page's width fits the screen height; it is not pinned to the top.
+    val turned = ViewSettle.clampPagesInView(
+      matrixValues = floatArrayOf(0f, -1f, 3100f, 1f, 0f, 100f, 0f, 0f, 1f),
+      pageWidth = 2100f, pageHeight = 2970f, activePageTop = 0f, totalHeight = end,
+      screenWidth = 2560f, leftInset = 0f, rightInset = 0f, topLimit = 120f,
+      bottomLimit = 1600f, endPadding = 120f,
+    )
+    assertEquals(0f, turned.dy, 1e-3f)
+    // 180°: the end is at the top of the screen; only the top limit applies, as before.
+    val upsideDown = ViewSettle.clampPagesInView(
+      matrixValues = floatArrayOf(-1f, 0f, 2200f, 0f, -1f, 3200f, 0f, 0f, 1f),
+      pageWidth = 2100f, pageHeight = 2970f, activePageTop = 0f, totalHeight = 2970f,
+      screenWidth = 2560f, leftInset = 0f, rightInset = 0f, topLimit = 100f,
+      bottomLimit = 2560f, endPadding = 120f,
+    )
+    assertEquals(-130f, upsideDown.dy, 1e-3f)
+  }
+
+  @Test
+  fun aSlightlyTurnedViewStillStopsAtTheEnd() {
+    // 10° turn at scale 0.5, end far above the screen's bottom: pushed down.
+    val a = Math.toRadians(10.0)
+    val c = (0.5 * kotlin.math.cos(a)).toFloat()
+    val sn = (0.5 * kotlin.math.sin(a)).toFloat()
+    val end = 4 * 2970f + 3 * 120f
+    val delta = ViewSettle.clampPagesInView(
+      matrixValues = floatArrayOf(c, -sn, 400f, sn, c, -6000f, 0f, 0f, 1f),
+      pageWidth = 2100f, pageHeight = 2970f, activePageTop = 0f, totalHeight = end,
+      screenWidth = 1600f, leftInset = 0f, rightInset = 0f, topLimit = 100f, bottomLimit = 2560f,
+    )
+    val lowest = maxOf(c * end - 6000f, sn * 2100f + c * end - 6000f)
+    assertEquals(2560f - lowest, delta.dy, 1e-2f)
+  }
 }

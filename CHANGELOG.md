@@ -6,6 +6,8 @@ All notable changes to PenLab are listed here. The format follows
 
 ## [Unreleased]
 
+## [0.1.8] - 2026-12-09
+
 ### Added
 
 - Vector ink for plugins: a plugin can place an ink picture as SVG (filled shapes) instead of a PNG. PenLab keeps it as SVG and draws it as paths in the ink colour, sharp at any zoom, in thumbnails, on the projector and in PDF exports, and light on a dark page like other ink. The SVG can carry what it was made from (the LaTeX of an equation); a selected one goes back to the plugin as it is, so the plugin can edit it and replace it. New host feature `vector-ink` and `ResultItem.vectorInk` in the SDK; see docs/plugins/data-model.md, "Vector ink".

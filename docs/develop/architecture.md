@@ -25,7 +25,7 @@ settings.gradle.kts:  :app   :plugin-api   :plugin-sdk   :sample-plugin
 
 Everything plugin-related (manifest, capabilities, bridge, host code under `app/.../plugins/`) is documented in [the plugin docs](../plugins/index.md). This reference mentions plugins only where the app's own code calls into them.
 
-Third-party libraries in `app` (from `gradle/libs.versions.toml`): Jetpack Ink 1.0.0 (`androidx.ink:*`), `androidx.input:input-motionprediction`, ML Kit Digital Ink (`com.google.mlkit:digital-ink-recognition`), Compose with Material 3, Phosphor icons (`com.adamglin:phosphor-icon`).
+Third-party libraries in `app` (from `gradle/libs.versions.toml`): Jetpack Ink 1.1.0-alpha13 (`androidx.ink:*`; 1.1 fixes artifacts in finished strokes on some devices), `androidx.input:input-motionprediction`, ML Kit Digital Ink (`com.google.mlkit:digital-ink-recognition`), Compose with Material 3, Phosphor icons (`com.adamglin:phosphor-icon`).
 
 ## Packages of the app and how they depend on each other
 

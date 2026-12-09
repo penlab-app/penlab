@@ -3,9 +3,11 @@ package dev.penlab.app.ink
 import androidx.ink.brush.BrushBehavior
 import androidx.ink.brush.BrushFamily
 import androidx.ink.brush.BrushTip
-import androidx.ink.brush.EasingFunction
 import androidx.ink.brush.ExperimentalInkCustomBrushApi
 import androidx.ink.brush.StockBrushes
+import androidx.ink.brush.behavior.OutOfRange
+import androidx.ink.brush.behavior.SourceNode
+import androidx.ink.brush.behavior.TargetNode
 
 /**
  * The shapes of line each tool makes ("brush families" in Jetpack Ink). A family decides how
@@ -13,7 +15,7 @@ import androidx.ink.brush.StockBrushes
  */
 internal object PenBrushes {
   /** Round tip, same width however you press: a ballpoint or fineliner. */
-  private val ballpoint = StockBrushes.marker()
+  private val ballpoint = StockBrushes.marker(StockBrushes.MarkerVersion.V1) // pinned: saved notebooks must keep their look across Ink updates
 
   /**
    * The input model for a [StrokeSmoothing] level, or null for [StrokeSmoothing.LIGHT], which
@@ -21,13 +23,13 @@ internal object PenBrushes {
    * was a setting, and old strokes look the same).
    */
   @OptIn(ExperimentalInkCustomBrushApi::class)
-  @android.annotation.SuppressLint("RestrictedApi") // public in Ink 1.0, marked library-group by lint: see pressureBehavior
+  @android.annotation.SuppressLint("RestrictedApi") // public in Ink 1.0 and 1.1, marked library-group by lint: see pressureBehavior
   private fun inputModelFor(smoothing: StrokeSmoothing): BrushFamily.InputModel? =
     if (smoothing == StrokeSmoothing.LIGHT) null
-    else BrushFamily.SlidingWindowModel(smoothing.windowMs, StrokeSmoothing.UPSAMPLING_HZ)
+    else BrushFamily.InputModel.SlidingWindowModel(smoothing.windowMs, StrokeSmoothing.UPSAMPLING_HZ)
 
   @OptIn(ExperimentalInkCustomBrushApi::class)
-  @android.annotation.SuppressLint("RestrictedApi") // public in Ink 1.0, marked library-group by lint: see pressureBehavior
+  @android.annotation.SuppressLint("RestrictedApi") // public in Ink 1.0 and 1.1, marked library-group by lint: see pressureBehavior
   private fun withSmoothing(family: BrushFamily, smoothing: StrokeSmoothing): BrushFamily =
     inputModelFor(smoothing)?.let { family.toBuilder().setInputModel(it).build() } ?: family
 
@@ -35,7 +37,7 @@ internal object PenBrushes {
   private val ballpoints: Array<BrushFamily> =
     Array(StrokeSmoothing.entries.size) { withSmoothing(ballpoint, StrokeSmoothing.entries[it]) }
 
-  val highlighter = StockBrushes.highlighter()
+  val highlighter = StockBrushes.highlighter(version = StockBrushes.HighlighterVersion.V1) // pinned, as above
 
   /**
    * Calibrated pressure-pen and fountain-pen brush families, one pre-allocated [BrushFamily] per
@@ -44,29 +46,34 @@ internal object PenBrushes {
    *
    * Built with Ink's custom-brush API, which is still marked experimental (it may change in a
    * later Ink version; the stock brushes above will not). Lint flags the constructors as
-   * library-group-only, but they are public in Ink 1.0.
+   * library-group-only, but they are public (Ink 1.1 replaced the one-call behaviour with nodes).
    */
   @OptIn(ExperimentalInkCustomBrushApi::class)
   @android.annotation.SuppressLint("RestrictedApi")
   private fun pressureBehavior(spec: PressureCurveSpec): BrushBehavior =
+    // Ink 1.1 builds behaviours from nodes. This is what Ink 1.0's one-call form made of the same arguments
+    // (normalized pressure, clamped, linear, no response delay, every tool type): a source node straight into a
+    // size target, so strokes keep exactly the widths they had.
     BrushBehavior(
-      source = BrushBehavior.Source.NORMALIZED_PRESSURE,
-      target = BrushBehavior.Target.SIZE_MULTIPLIER,
-      sourceValueRangeStart = spec.sourceStart,
-      sourceValueRangeEnd = spec.sourceEnd,
-      targetModifierRangeStart = spec.minMultiplier,
-      targetModifierRangeEnd = spec.maxMultiplier,
-      sourceOutOfRangeBehavior = BrushBehavior.OutOfRange.CLAMP,
-      responseCurve = EasingFunction.Predefined.LINEAR,
-      responseTimeMillis = 0L,
-      enabledToolTypes = BrushBehavior.ALL_TOOL_TYPES,
+      TargetNode(
+        target = TargetNode.Target.SIZE_MULTIPLIER,
+        targetModifierRangeStart = spec.minMultiplier,
+        targetModifierRangeEnd = spec.maxMultiplier,
+        input =
+          SourceNode(
+            source = SourceNode.Source.NORMALIZED_PRESSURE,
+            sourceValueRangeStart = spec.sourceStart,
+            sourceValueRangeEnd = spec.sourceEnd,
+            sourceOutOfRangeBehavior = OutOfRange.CLAMP,
+          ),
+      )
     )
 
   @OptIn(ExperimentalInkCustomBrushApi::class)
   @android.annotation.SuppressLint("RestrictedApi")
   private fun buildPressureFamily(spec: PressureCurveSpec, inputModel: BrushFamily.InputModel?): BrushFamily =
     BrushFamily(
-      inputModel = inputModel ?: BrushFamily.DEFAULT_INPUT_MODEL,
+      inputModel = inputModel ?: BrushFamily.InputModel.DEFAULT_INPUT_MODEL,
       tip =
         BrushTip(
           scaleX = 1f,
@@ -80,7 +87,7 @@ internal object PenBrushes {
   @android.annotation.SuppressLint("RestrictedApi")
   private fun buildFountainFamily(spec: PressureCurveSpec, inputModel: BrushFamily.InputModel?): BrushFamily =
     BrushFamily(
-      inputModel = inputModel ?: BrushFamily.DEFAULT_INPUT_MODEL,
+      inputModel = inputModel ?: BrushFamily.InputModel.DEFAULT_INPUT_MODEL,
       tip =
         BrushTip(
           scaleX = 1f,

@@ -9,7 +9,7 @@ How to build PenLab from source, run its tests, make a test copy that sits besid
 - **Git, with the full history and tags.** The version comes from git (see below).
 - The **Gradle wrapper** is included (`./gradlew`, Gradle 9.1). There is nothing to install.
 
-Other versions are pinned in `gradle/libs.versions.toml` (Android Gradle Plugin 9.0.1, Kotlin 2.3.20, Jetpack Ink 1.0.0, ML Kit Digital Ink 19.0.0, Compose BOM 2026.03.01).
+Other versions are pinned in `gradle/libs.versions.toml` (Android Gradle Plugin 9.0.1, Kotlin 2.3.20, Jetpack Ink 1.1.0-alpha13, ML Kit Digital Ink 19.0.0, Compose BOM 2026.03.01).
 
 ## Build
 

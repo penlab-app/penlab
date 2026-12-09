@@ -3717,7 +3717,7 @@ class InkCanvasView(
       itemsNs = System.nanoTime() - t1
       canvas.restore()
 
-      if (layout != null && layout.pageWidth * pageToScreen.mapRadius(1f) < PageRasters.RASTER_BELOW_PX && abs(angleDegrees) < 0.5f) {
+      if (layout != null && PageRasters.drawsFromPicture(layout.pageWidth * pageToScreen.mapRadius(1f), width) && abs(angleDegrees) < 0.5f) {
         drawPagePictures(canvas, layout)
         return
       }

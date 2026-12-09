@@ -117,6 +117,19 @@ class PageRasters(private val onReady: (page: Int, version: Int) -> Unit) {
     /** Pages narrower than this on screen are drawn from pictures. */
     const val RASTER_BELOW_PX = 1000
 
+    /**
+     * Pictures only while a page fills less than this share of the view's width. On a tablet the fixed
+     * [RASTER_BELOW_PX] decides (2560 px x 0.6 is more than 1000), but a phone is barely wider than 1000 px: a
+     * page fitted to a 1080 px or 720 px screen, the normal view there, fell under the fixed limit and its ink was
+     * shown from a 768 or 1024 px picture, softer than the live ink, with every new stroke changing look as its page
+     * picture arrived.
+     */
+    private const val RASTER_BELOW_VIEW_SHARE = 0.6f
+
+    /** True if a page [pageWidthPx] wide on screen, in a view [viewWidthPx] wide, is drawn from its picture. Pure. */
+    fun drawsFromPicture(pageWidthPx: Float, viewWidthPx: Int): Boolean =
+      pageWidthPx < minOf(RASTER_BELOW_PX.toFloat(), viewWidthPx * RASTER_BELOW_VIEW_SHARE)
+
     private const val BUDGET_BYTES = 96 * 1024 * 1024
   }
 }

@@ -56,6 +56,7 @@ import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.semantics.Role
@@ -784,6 +785,8 @@ fun MoreToolsPanel(
    * for more tools ends up; once a plugin fills the panel, the catalog stays one step away in Settings.
    */
   onGetPlugins: (() -> Unit)? = null,
+  /** Phone-width bars: the toolbar cells that had no room on the bar ([DockOverflowRow]), shown first. */
+  toolbarOverflow: (@Composable () -> Unit)? = null,
 ) {
   val scheme = MaterialTheme.colorScheme
   PenLabPopoverSurface(
@@ -796,6 +799,10 @@ fun MoreToolsPanel(
       modifier = Modifier.fillMaxWidth().verticalScroll(rememberScrollState()),
       verticalArrangement = Arrangement.spacedBy(2.dp),
     ) {
+      if (toolbarOverflow != null) {
+        PenLabMenuSectionTitle("Tools")
+        toolbarOverflow()
+      }
       PenLabMenuSectionTitle("Insert")
       PenLabMenuTiles {
         PenLabMenuTile(label = "PDF", icon = PenLabIcons.Pdf, onClick = onAddFromPdf)
@@ -1510,6 +1517,9 @@ internal data class SelectionBarPlacement(
  * Places a floating selection or paste pill centred above the selection box, or flips it below
  * when there is not enough room under the top chrome, always clamped cleanly inside safe bounds.
  */
+/** Below this window width (dp) the selection bar keeps only Copy, Paste, Colour, Delete and More. */
+internal const val COMPACT_SELECTION_BAR_BELOW_DP = 600
+
 /** Gap (dp) leaving >=20dp clearance above the selection rotate knob so Delete never crowds it. */
 internal const val SELECTION_BAR_GAP_DP = 56f
 
@@ -1585,6 +1595,9 @@ fun SelectionActions(
   onRecolor: (paperColor: Int) -> Unit = {},
 ) {
   var colorOpen by remember { mutableStateOf(false) }
+  // Phone width: Copy, Paste, Colour, Delete and More stay on the bar; Cut, Duplicate and the flips move into More,
+  // so nothing scrolls out of sight.
+  val compact = LocalConfiguration.current.screenWidthDp < COMPACT_SELECTION_BAR_BELOW_DP
   val state =
     remember(hasClipboard, canFillSelection, pluginActions) {
       resolveSelectionBarState(
@@ -1613,15 +1626,17 @@ fun SelectionActions(
           onCopy()
         },
       )
-      SelectionPillAction(
-        stacked = true,
-        label = "Cut",
-        icon = PenLabIcons.Cut,
-        onClick = {
-          onMoreExpandedChange(false)
-          onCut()
-        },
-      )
+      if (!compact) {
+        SelectionPillAction(
+          stacked = true,
+          label = "Cut",
+          icon = PenLabIcons.Cut,
+          onClick = {
+            onMoreExpandedChange(false)
+            onCut()
+          },
+        )
+      }
       SelectionPillAction(
         stacked = true,
         label = "Paste",
@@ -1632,16 +1647,18 @@ fun SelectionActions(
           onPaste()
         },
       )
-      SelectionPillAction(
-        stacked = true,
-        label = "Duplicate",
-        icon = PenLabIcons.Duplicate,
-        contentDescription = "Duplicate selection",
-        onClick = {
-          onMoreExpandedChange(false)
-          onDuplicate()
-        },
-      )
+      if (!compact) {
+        SelectionPillAction(
+          stacked = true,
+          label = "Duplicate",
+          icon = PenLabIcons.Duplicate,
+          contentDescription = "Duplicate selection",
+          onClick = {
+            onMoreExpandedChange(false)
+            onDuplicate()
+          },
+        )
+      }
       // Colour: only when the selection has strokes to recolour (the same rule as Fill).
       if (canFillSelection && colorChoices.isNotEmpty()) {
         Box(contentAlignment = Alignment.Center) {
@@ -1693,28 +1710,30 @@ fun SelectionActions(
         },
       )
 
-      SelectionPillDivider()
+      if (!compact) {
+        SelectionPillDivider()
 
-      SelectionPillAction(
-        stacked = true,
-        label = "Flip H",
-        icon = PenLabIcons.FlipHorizontal,
-        contentDescription = "Mirror horizontally",
-        onClick = {
-          onMoreExpandedChange(false)
-          onMirror(true)
-        },
-      )
-      SelectionPillAction(
-        stacked = true,
-        label = "Flip V",
-        icon = PenLabIcons.FlipVertical,
-        contentDescription = "Mirror vertically",
-        onClick = {
-          onMoreExpandedChange(false)
-          onMirror(false)
-        },
-      )
+        SelectionPillAction(
+          stacked = true,
+          label = "Flip H",
+          icon = PenLabIcons.FlipHorizontal,
+          contentDescription = "Mirror horizontally",
+          onClick = {
+            onMoreExpandedChange(false)
+            onMirror(true)
+          },
+        )
+        SelectionPillAction(
+          stacked = true,
+          label = "Flip V",
+          icon = PenLabIcons.FlipVertical,
+          contentDescription = "Mirror vertically",
+          onClick = {
+            onMoreExpandedChange(false)
+            onMirror(false)
+          },
+        )
+      }
 
       SelectionPillDivider()
 
@@ -1738,6 +1757,15 @@ fun SelectionActions(
             properties = PopupProperties(focusable = true, dismissOnBackPress = true, dismissOnClickOutside = true),
           ) {
             SelectionMorePopover(
+              movedHere =
+                if (!compact) emptyList()
+                else
+                  listOf(
+                    MenuAction(PenLabIcons.Cut, "Cut", onClick = { onMoreExpandedChange(false); onCut() }),
+                    MenuAction(PenLabIcons.Duplicate, "Duplicate", onClick = { onMoreExpandedChange(false); onDuplicate() }),
+                    MenuAction(PenLabIcons.FlipHorizontal, "Flip horizontally", onClick = { onMoreExpandedChange(false); onMirror(true) }),
+                    MenuAction(PenLabIcons.FlipVertical, "Flip vertically", onClick = { onMoreExpandedChange(false); onMirror(false) }),
+                  ),
               showFill = state.showFill,
               pluginEntries = state.pluginEntries,
               onFill = {
@@ -1812,6 +1840,8 @@ private fun SelectionColourPopover(
 
 @Composable
 private fun SelectionMorePopover(
+  /** Phone width: the bar's actions that moved here (Cut, Duplicate, the flips), listed first. */
+  movedHere: List<MenuAction>,
   showFill: Boolean,
   pluginEntries: List<SelectionPluginMenuEntry>,
   onFill: () -> Unit,
@@ -1830,6 +1860,9 @@ private fun SelectionMorePopover(
       modifier = Modifier.verticalScroll(rememberScrollState()),
       verticalArrangement = Arrangement.spacedBy(2.dp),
     ) {
+      for (action in movedHere) {
+        PenLabMenuItem(label = action.label, icon = action.icon, onClick = action.onClick, iconWell = true)
+      }
       if (showFill) {
         PenLabMenuItem(
           label = "Fill selection",

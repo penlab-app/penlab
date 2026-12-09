@@ -18,6 +18,7 @@ import androidx.compose.foundation.interaction.collectIsPressedAsState
 import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.safeDrawing
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
@@ -166,6 +167,64 @@ internal fun toolHiddenFromBar(items: List<DockItem>, selectedIndex: Int): Boole
 internal fun fitDockItems(items: List<DockItem>, availableDp: Float, cellDp: Float, fixedDp: Float): List<DockItem> {
   if (availableDp <= 0f || fixedDp + items.size * cellDp <= availableDp) return items
   return items.filter { it !is DockItem.Undo && it !is DockItem.Redo }
+}
+
+/** What a phone-width bar shows, and what moved into the More panel ([overflowDockItems]). */
+internal data class DockFit(val shown: List<DockItem>, val overflow: List<DockItem>)
+
+/** Below this window width (dp) a top or bottom bar is a phone bar: one grip, no collapse button, overflow into More. */
+internal const val COMPACT_BAR_BELOW_DP = 600f
+
+/**
+ * Phone-width bars (DESIGN.md, "Phones"): the bar keeps every cell it has room for and puts the rest at the top of the
+ * More panel, instead of scrolling them out of sight (More itself scrolled off on a 360 dp phone). Undo and Redo leave
+ * first, as on short windows (the two- and three-finger taps cover them) and do not go to More. Then cells are kept in
+ * this order of need: the tool in use and the laser, the eraser, the lasso, the pens in their order, Fill and the other
+ * tools, Ruler & shapes, the rest. Kept cells stay in their bar order; [groupOf] says where a divider goes
+ * ([dividerDp] each). Without a More cell nothing can overflow, so the bar is returned as it is (and scrolls). Pure, unit-tested.
+ */
+internal fun overflowDockItems(
+  items: List<DockItem>,
+  tools: List<InkTool>,
+  selectedIndex: Int,
+  availableDp: Float,
+  cellDp: Float,
+  fixedDp: Float,
+  dividerDp: Float,
+  groupOf: (DockItem) -> Int,
+): DockFit {
+  fun length(list: List<DockItem>): Float {
+    var dividers = 0
+    for (i in 1 until list.size) if (groupOf(list[i]) != groupOf(list[i - 1])) dividers++
+    return fixedDp + list.size * cellDp + dividers * dividerDp
+  }
+  if (availableDp <= 0f || length(items) <= availableDp) return DockFit(items, emptyList())
+  val noHistory = items.filter { it !is DockItem.Undo && it !is DockItem.Redo }
+  if (length(noHistory) <= availableDp || DockItem.More !in noHistory) return DockFit(noHistory, emptyList())
+
+  fun need(item: DockItem): Int =
+    when (item) {
+      DockItem.More, DockItem.Laser -> 0
+      is DockItem.Tool -> {
+        val tool = tools.getOrNull(item.index)
+        when {
+          item.index == selectedIndex -> 0
+          tool == null -> 90
+          tool.isEraser -> 1
+          tool.isLasso -> 2
+          tool.kind == InkTool.Kind.PEN -> 10 + item.index
+          else -> 50 + item.index
+        }
+      }
+      DockItem.Instruments -> 70
+      else -> 80
+    }
+  val kept = HashSet<DockItem>()
+  for (item in noHistory.sortedBy(::need)) {
+    val trial = noHistory.filter { it in kept || it == item }
+    if (need(item) == 0 || length(trial) <= availableDp) kept += item
+  }
+  return DockFit(noHistory.filter { it in kept }, noHistory.filter { it !in kept })
 }
 
 /** Stands for the layers button where a cell number is needed. */
@@ -617,6 +676,8 @@ fun DockedToolbar(
   penRings: (@Composable (toolIndex: Int) -> Unit)? = null,
   /** Tool demos on hover (see ToolDemos.kt); null draws none. */
   toolDemos: ToolDemoState? = null,
+  /** The cells a phone-width bar had no room for (they belong at the top of the More panel: [DockOverflowRow]). */
+  onOverflow: (List<DockItem>) -> Unit = {},
   panel: @Composable () -> Unit,
 ) {
   val side = dock.side
@@ -657,9 +718,20 @@ fun DockedToolbar(
     }
   // Grips (2 x 22 or 24), collapse button (48), padding and up to three group dividers (9 each).
   val barFixedDp = 48f + 48f + 4f + 27f
-  val shownItems =
-    (if (!side.isCorner && dock.collapsed) collapsedToolbarItems(items, tools, selectedIndex) else items)
-      .let { if (side.isCorner) it else fitDockItems(it, barLengthDp, cellDp = 48f, fixedDp = barFixedDp) }
+  // A phone-width top or bottom bar: one grip, no collapse button, and what does not fit goes to More (overflowDockItems).
+  val compactBar = isHorizontalBar && configuration.screenWidthDp < COMPACT_BAR_BELOW_DP
+  val fit =
+    when {
+      side.isCorner -> DockFit(items, emptyList())
+      compactBar ->
+        overflowDockItems(items, tools, selectedIndex, barLengthDp, cellDp = 48f, fixedDp = 22f + 4f, dividerDp = 9f) { dockGroup(it, tools) }
+      else -> {
+        val base = if (dock.collapsed) collapsedToolbarItems(items, tools, selectedIndex) else items
+        DockFit(fitDockItems(base, barLengthDp, cellDp = 48f, fixedDp = barFixedDp), emptyList())
+      }
+    }
+  val shownItems = fit.shown
+  androidx.compose.runtime.SideEffect { onOverflow(fit.overflow) }
   // A tool picked from More (highlighter, text box...) has no cell on the bar: More shows it as active.
   val moreHoldsTool = toolHiddenFromBar(if (side.isCorner) items else shownItems, selectedIndex)
   val bottomBarSafeGap = maxOf(EdgeGap, 18.dp)
@@ -749,7 +821,7 @@ fun DockedToolbar(
     when {
       side.isVertical -> Rail(dock, side, shownItems, tools, insets, startGrip, endGrip, onDragStart, isPalm, cell, shapeLayer.align(if (side == DockSide.LEFT) Alignment.CenterStart else Alignment.CenterEnd))
       side.isCorner -> Wheel(dock, side, items, tools, selectedIndex, laserOn, darkPage, mmPerDp, insets, scope, onDragStart, onItem, isPalm, cell, shapeLayer)
-      else -> Bar(dock, side, shownItems, tools, insets, startGrip, endGrip, onDragStart, isPalm, cell, shapeLayer)
+      else -> Bar(dock, side, shownItems, tools, insets, startGrip, endGrip, onDragStart, isPalm, cell, shapeLayer, compact = compactBar)
     }
     if (dock.dragging) DragBall(dock, tools.getOrNull(selectedIndex), darkPage, mmPerDp)
 
@@ -892,6 +964,8 @@ private fun Bar(
   isPalm: () -> Boolean,
   cell: @Composable (DockItem, Boolean) -> Unit,
   modifier: Modifier,
+  /** Phone width: one grip and no collapse button (the cells that do not fit are in More). */
+  compact: Boolean = false,
 ) {
   val shape = CircleShape
   val isDark = LocalPenLabColors.current.isDark
@@ -917,8 +991,10 @@ private fun Bar(
       ) {
         Grip(vertical = false, modifier = startGrip)
         DockCells(items, tools, vertical = false, cell)
-        CollapseCell(dock = dock, vertical = false, onDragStart = onDragStart)
-        Grip(vertical = false, modifier = endGrip)
+        if (!compact) {
+          CollapseCell(dock = dock, vertical = false, onDragStart = onDragStart)
+          Grip(vertical = false, modifier = endGrip)
+        }
       }
     }
   ) { measurables, constraints ->
@@ -1910,6 +1986,50 @@ private fun dockGroup(item: DockItem, tools: List<InkTool>): Int =
     DockItem.Undo, DockItem.Redo -> 2
     else -> 1
   }
+
+/**
+ * The toolbar cells a phone-width bar had no room for, as a row of the same cells at the top of the More panel (see
+ * [overflowDockItems]): a tap does what it does on the bar. Wraps onto a second row if needed.
+ */
+@OptIn(androidx.compose.foundation.layout.ExperimentalLayoutApi::class)
+@Composable
+fun DockOverflowRow(
+  items: List<DockItem>,
+  tools: List<InkTool>,
+  selectedIndex: Int,
+  darkPage: Boolean,
+  mmPerDp: Float,
+  instrumentsActive: Boolean,
+  dock: ToolDock,
+  onItem: (DockItem) -> Unit,
+  modifier: Modifier = Modifier,
+) {
+  androidx.compose.foundation.layout.FlowRow(
+    modifier = modifier.fillMaxWidth().semantics { contentDescription = "More drawing tools" },
+    horizontalArrangement = Arrangement.Start,
+  ) {
+    for (item in items) {
+      DockCell(
+        item = item,
+        tools = tools,
+        selectedIndex = selectedIndex,
+        darkPage = darkPage,
+        mmPerDp = mmPerDp,
+        canUndo = true,
+        canRedo = true,
+        canClear = true,
+        instrumentsActive = instrumentsActive,
+        laserOn = false,
+        moreHoldsTool = false,
+        openPanelKey = null,
+        round = false,
+        compactHorizontal = true,
+        dock = dock,
+        onItem = onItem,
+      )
+    }
+  }
+}
 
 /** The cells in order, with a subtle hairline between pens, utilities, and history. */
 @Composable

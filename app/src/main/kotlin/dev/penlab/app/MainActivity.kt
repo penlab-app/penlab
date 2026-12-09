@@ -4376,6 +4376,8 @@ private fun NoteScreen(
     }
     DisposableEffect(canvas) { onDispose { toolDemos.dismiss() } }
 
+    // Toolbar cells a phone-width bar had no room for: they head the More panel (DockOverflowRow).
+    var dockOverflow by remember { mutableStateOf(emptyList<DockItem>()) }
     val onDockItem: (DockItem) -> Unit = { item ->
       canvas.onColorSampled = null
       eyedropperOn = false
@@ -4461,6 +4463,7 @@ private fun NoteScreen(
       },
       instrumentsActive = rulerOn || protractorOn,
       toolDemos = toolDemos,
+      onOverflow = { if (it != dockOverflow) dockOverflow = it },
       modifier = Modifier.fillMaxSize().graphicsLayer { alpha = topChromeAlpha }, // raises itself above other chrome while open (inside DockedToolbar)
       penRings =
         if (ringsAsPanel) null
@@ -4505,6 +4508,22 @@ private fun NoteScreen(
         MORE_CELL -> {
           MoreToolsPanel(
             canClear = canClear,
+            toolbarOverflow =
+              if (dockOverflow.isEmpty()) null
+              else {
+                {
+                  dev.penlab.app.ui.DockOverflowRow(
+                    items = dockOverflow,
+                    tools = tools,
+                    selectedIndex = if (laserOn) -1 else selected,
+                    darkPage = darkPage,
+                    mmPerDp = mmPerDp,
+                    instrumentsActive = rulerOn || protractorOn,
+                    dock = dock,
+                    onItem = onDockItem,
+                  )
+                }
+              },
             onAddFromPdf = {
               openPanel = null
               onAddFromPdf()

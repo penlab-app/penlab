@@ -221,4 +221,49 @@ class ToolbarPlacementTest {
     // Unknown size (not measured yet): unchanged.
     assertEquals(items, fitDockItems(items, availableDp = 0f, cellDp = 48f, fixedDp = 127f))
   }
+
+  // The default tools: 4 pens (0..3), eraser 4, lasso 5, fill 6, highlighter 7, text 8.
+  private val tools = dev.penlab.app.ink.InkTools.defaults
+  private val phoneBar =
+    listOf(DockItem.Tool(0), DockItem.Tool(1), DockItem.Tool(2), DockItem.Tool(3), DockItem.Tool(4), DockItem.Tool(5), DockItem.Tool(6),
+      DockItem.Instruments, DockItem.More, DockItem.Undo, DockItem.Redo)
+  private fun group(item: DockItem) = when (item) {
+    is DockItem.Tool -> if (tools[item.index].kind == InkTool.Kind.PEN) 0 else 1
+    DockItem.Undo, DockItem.Redo -> 2
+    else -> 1
+  }
+  private fun fit(available: Float, selected: Int = 0) =
+    overflowDockItems(phoneBar, tools, selected, available, cellDp = 48f, fixedDp = 26f, dividerDp = 9f, groupOf = ::group)
+
+  @Test
+  fun aPhoneBarKeepsMoreAndPutsWhatDoesNotFitInIt() {
+    // 360 dp phone: 336 dp. Room for 6 cells: 3 pens, eraser, lasso and More; the 4th pen, Fill and the ruler go to More.
+    val f = fit(336f)
+    assertEquals(listOf(DockItem.Tool(0), DockItem.Tool(1), DockItem.Tool(2), DockItem.Tool(4), DockItem.Tool(5), DockItem.More), f.shown)
+    assertEquals(listOf(DockItem.Tool(3), DockItem.Tool(6), DockItem.Instruments), f.overflow)
+  }
+
+  @Test
+  fun theToolInUseNeverLeavesTheBar() {
+    val f = fit(336f, selected = 6) // Fill in use
+    assertTrue(DockItem.Tool(6) in f.shown)
+    assertTrue(DockItem.More in f.shown)
+    assertFalse(DockItem.Tool(6) in f.overflow)
+  }
+
+  @Test
+  fun aWiderPhoneKeepsAllFourPens() {
+    // 412 dp phone: 388 dp. 4 pens, eraser, lasso, More.
+    val f = fit(388f)
+    assertEquals(listOf(DockItem.Tool(0), DockItem.Tool(1), DockItem.Tool(2), DockItem.Tool(3), DockItem.Tool(4), DockItem.Tool(5), DockItem.More), f.shown)
+    assertEquals(listOf(DockItem.Tool(6), DockItem.Instruments), f.overflow)
+  }
+
+  @Test
+  fun undoAndRedoNeverGoToMore() {
+    val f = fit(336f)
+    assertFalse(DockItem.Undo in f.overflow || DockItem.Redo in f.overflow)
+    // Room for everything: nothing moves.
+    assertEquals(phoneBar, fit(2000f).shown)
+  }
 }

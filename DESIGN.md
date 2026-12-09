@@ -138,9 +138,17 @@ PenLab is built for tablets, but it is used on S Pen phones too. Tablets keep ev
   and the bar's dividers go.
 - **Insets:** phones put the cutout and the 3-button nav bar at the sides in landscape, so the top islands,
   toolbar panels and dialogs keep clear of `safeDrawing`, not only the status bar.
+- **Toolbar** (`overflowDockItems` in `ToolDock.kt`): a top or bottom bar under 600 dp has one grip and no collapse
+  button, and never scrolls cells out of sight. Undo and Redo leave first (the finger taps cover them); then it keeps
+  what fits in this order of need: the tool in use, eraser, lasso, the pens in order, Fill, Ruler & shapes. **More**
+  always stays, and the cells that did not fit head the More panel as a "Tools" row (`DockOverflowRow`), working as
+  on the bar. On a 360 dp phone: three pens, eraser, lasso, More.
+- **Selection bar:** under 600 dp it keeps Copy, Paste, Colour, Delete and More; Cut, Duplicate and the flips move to
+  the top of More.
 - **Library** (`LocalCompactLibrary`): 16 dp gutters, 140 dp card minimum and 12 dp between cards (two notebooks a
-  row on 360 dp), "New" and an icon-only Import in the header, list rows with pages · date under the title, and
-  the folder controls on their own row.
+  row on 360 dp), "New" and an icon-only Import in the header (all four header buttons drawn 48 dp tall), list rows
+  with pages · date under the title. Inside a folder its controls get their own row; at the top level they stay
+  beside "Notebooks".
 - **Dialogs:** 16 dp padding outside and in, no 320 dp minimum width; long lists take at most 45% of the height.
 - **Ink:** page pictures (`PageRasters`) only below 60% of the view's width as well as below 1000 px, since a
   page fitted to a phone is under 1000 px and is not "zoomed out".

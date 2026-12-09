@@ -241,7 +241,7 @@ fun LibraryScreen(
       }
       Column(Modifier.weight(1f).fillMaxHeight()) {
       // Phone: the folder title shares its row with plugins, Lock, the view switch and Sort, which left it about
-      // 20 dp. There the controls get their own row under the title, and Sort shows only its icon.
+      // 20 dp. Inside a folder the controls get their own row under the title; Sort shows only its icon.
       val compactRow = LocalCompactLibrary.current
       val folderControls: @Composable RowScope.() -> Unit = {
         if (searchQuery.isBlank() && current.isNotEmpty()) {
@@ -286,7 +286,8 @@ fun LibraryScreen(
           Spacer(Modifier.width(libraryGutter()))
         }
       }
-      if (compactRow) {
+      // At the top level the title is the short "Notebooks", so the controls fit beside it even on a phone (a row saved).
+      if (compactRow && current.isNotEmpty()) {
         FolderTrail(current, folderColors, onGo = onFolderChange)
         Row(Modifier.fillMaxWidth().padding(start = libraryGutter()), horizontalArrangement = Arrangement.End, verticalAlignment = Alignment.CenterVertically, content = folderControls)
       } else {
@@ -504,13 +505,16 @@ private fun LibraryHeader(
         containerColor = PenLabComponentTokens.chipIdleBg,
         borderColor = scheme.outline,
         onClick = onNewFolder,
+        visualSize = PenLabSpacing.touchTarget, // as tall as the Import and New pills beside it
       )
+      Spacer(Modifier.width(PenLabSpacing.xs))
       PenLabIconButton(
         icon = PenLabIcons.Settings,
         contentDescription = "Settings",
         containerColor = PenLabComponentTokens.chipIdleBg,
         borderColor = scheme.outline,
         onClick = onOpenSettings,
+        visualSize = PenLabSpacing.touchTarget,
       )
       Spacer(Modifier.width(PenLabSpacing.xs))
       val label: @Composable RowScope.() -> Unit = {

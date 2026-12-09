@@ -141,6 +141,8 @@ fun PenLabIconButton(
   containerColor: Color = Color.Transparent,
   borderColor: Color? = null,
   isPalm: (() -> Boolean)? = null,
+  /** The drawn circle inside the 48 dp touch target; 48 dp where it sits beside full-height pill buttons. */
+  visualSize: Dp = 40.dp,
 ) {
   val interaction = remember { MutableInteractionSource() }
   val pressed by interaction.collectIsPressedAsState()
@@ -190,7 +192,7 @@ fun PenLabIconButton(
     Box(
       modifier =
         Modifier
-          .size(40.dp)
+          .size(visualSize)
           .clip(PenLabShapes.pill)
           .background(containerBg)
           .then(

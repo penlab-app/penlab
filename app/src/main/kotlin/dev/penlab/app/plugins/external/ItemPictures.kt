@@ -20,6 +20,7 @@ object ItemPictures {
       head.size >= 4 && head[0] == 'G'.code.toByte() && head[1] == 'I'.code.toByte() && head[2] == 'F'.code.toByte() && head[3] == '8'.code.toByte() -> "image/gif"
       head.size >= 12 && String(head, 0, 4, Charsets.ISO_8859_1) == "RIFF" && String(head, 8, 4, Charsets.ISO_8859_1) == "WEBP" -> "image/webp"
       head.size >= 2 && head[0] == 'B'.code.toByte() && head[1] == 'M'.code.toByte() -> "image/bmp"
+      dev.penlab.app.ink.VectorInk.looksLikeSvg(head) -> dev.penlab.app.ink.VectorInk.MIME
       else -> "application/octet-stream"
     }
 
@@ -37,7 +38,7 @@ object ItemPictures {
    */
   fun prepare(source: File, dest: File): String? {
     if (!source.isFile || source.length() <= 0L) return null
-    val head = ByteArray(16)
+    val head = ByteArray(64)
     val read = source.inputStream().use { it.read(head) }
     val mime = sniffMime(head.copyOf(maxOf(read, 0)))
     val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }

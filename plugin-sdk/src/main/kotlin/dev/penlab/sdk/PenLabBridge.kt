@@ -141,6 +141,15 @@ object PenLabBridge {
    */
   const val FEATURE_PAGE_CAPTURE = "page-capture"
 
+  /**
+   * [PenLabScreenContract.EXTRA_HOST_FEATURES] value: this PenLab takes an ink picture as vector ink, an SVG of filled
+   * shapes ([ResultItem.vectorInk]), keeps it as SVG and draws it sharp at any zoom and in PDF exports. The SVG may name
+   * what it was made from (`<metadata id="penlab-source" data-type="latex">`), and a selected one comes back to a screen
+   * with the `items` input as its file (`image/svg+xml`), so the plugin can edit it and send it back with `replaces`.
+   * An older PenLab drops an SVG it is sent: check this first and send a PNG ([ResultItem.image]) otherwise.
+   */
+  const val FEATURE_VECTOR_INK = "vector-ink"
+
   /** The manifest capability `kind` a plugin declares to be allowed page capture. */
   const val KIND_PAGE_CAPTURE = "pageCapture"
 

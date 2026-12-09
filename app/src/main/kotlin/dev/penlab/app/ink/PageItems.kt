@@ -208,6 +208,21 @@ class ItemPainter(
       is ImageItem -> {
         // Ink pictures follow the ink: on a page shown dark they get the strokes' own colour flip (black ink shows light).
         val showsDark = textColor(0xFF000000.toInt()) != 0xFF000000.toInt()
+        if (item.fileName.endsWith(VectorInk.EXTENSION)) {
+          // Vector ink (a typeset equation): filled paths in black ink's colour, sharp at any zoom and in a PDF.
+          val v = vector(item.fileName)
+          if (v == null) {
+            canvas.drawRect(rect, placeholder)
+          } else {
+            vectorPaint.color = textColor(0xFF000000.toInt())
+            canvas.translate(rect.left, rect.top)
+            canvas.scale(item.width / v.width, item.height / v.height)
+            canvas.translate(-v.minX, -v.minY)
+            for (path in v.paths) canvas.drawPath(path, vectorPaint)
+          }
+          canvas.restore()
+          return
+        }
         val bitmap = if (item.isInk && showsDark) darkInk(item.fileName) else bitmap(item.fileName)
         if (bitmap != null) canvas.drawBitmap(bitmap, null, rect, bitmapPaint) else canvas.drawRect(rect, placeholder)
       }
@@ -225,6 +240,33 @@ class ItemPainter(
       }
     }
     canvas.restore()
+  }
+
+  /** A vector picture ready to draw: its view box and its shapes as paths (see [VectorInk]). */
+  private class Vector(val minX: Float, val minY: Float, val width: Float, val height: Float, val paths: List<android.graphics.Path>)
+
+  private val vectors =
+    object : LruCache<String, Vector>(64) {}
+  private val vectorPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply { style = Paint.Style.FILL }
+
+  private fun vector(name: String): Vector? {
+    vectors.get(name)?.let { return it }
+    val bytes = readFile(name) ?: return null
+    val picture = VectorInk.parse(String(bytes, Charsets.UTF_8)) ?: return null
+    return Vector(picture.minX, picture.minY, picture.width, picture.height, picture.shapes.mapNotNull { it.toPath() })
+      .also { vectors.put(name, it) }
+  }
+
+  /** The bytes of the notebook's file [name] (decrypted if the notebook is locked), or null. */
+  private fun readFile(name: String): ByteArray? {
+    val file = imagesDir?.let { File(it, name) } ?: return null
+    if (!file.exists() || file.length() > VectorInk.MAX_BYTES) return null
+    return try {
+      val c = crypto
+      if (c != null && c.isEncryptedFile(file)) c.readBytes(file, "images/$name") else file.readBytes()
+    } catch (_: Exception) {
+      null
+    }
   }
 
   private fun bitmap(name: String): Bitmap? {
@@ -261,5 +303,6 @@ class ItemPainter(
   }
 
   /** The picture's width / height, for placing a new photo, or null if it cannot be read. */
-  fun aspect(name: String): Float? = bitmap(name)?.let { it.width.toFloat() / it.height }
+  fun aspect(name: String): Float? =
+    if (name.endsWith(VectorInk.EXTENSION)) vector(name)?.let { it.width / it.height } else bitmap(name)?.let { it.width.toFloat() / it.height }
 }

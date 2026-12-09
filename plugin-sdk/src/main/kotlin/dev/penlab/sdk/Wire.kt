@@ -292,6 +292,15 @@ class ResultItem(
      */
     fun image(png: ByteArray, left: Float, top: Float, right: Float, bottom: Float, ink: Boolean = false, rotationDeg: Float = 0f, replaces: String? = null) =
       ResultItem(if (ink) PenLabBridge.TYPE_INK_IMAGE else PenLabBridge.TYPE_IMAGE, floatArrayOf(left, top, right, bottom), data = png, replaces = replaces, rotationDeg = rotationDeg)
+
+    /**
+     * Vector ink over [boundsMm]: [svg] is a flat SVG of filled shapes (`<path d>` and `<rect>`, each with at most one
+     * `transform`, inside `<svg viewBox>`), drawn in the ink colour; it may carry its source in
+     * `<metadata id="penlab-source" data-type="...">`. Only for a PenLab with [PenLabBridge.FEATURE_VECTOR_INK]; an
+     * older one drops it, so send [image] there instead.
+     */
+    fun vectorInk(svg: String, left: Float, top: Float, right: Float, bottom: Float, rotationDeg: Float = 0f, replaces: String? = null) =
+      ResultItem(PenLabBridge.TYPE_INK_IMAGE, floatArrayOf(left, top, right, bottom), data = svg.toByteArray(Charsets.UTF_8), replaces = replaces, rotationDeg = rotationDeg)
   }
 }
 

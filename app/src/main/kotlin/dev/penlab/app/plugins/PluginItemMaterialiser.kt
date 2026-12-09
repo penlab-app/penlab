@@ -6,6 +6,7 @@ import dev.penlab.app.ink.ImageItem
 import dev.penlab.app.ink.PageItem
 import dev.penlab.app.ink.TextItem
 import dev.penlab.app.ink.TextItems
+import dev.penlab.app.ink.VectorInk
 import dev.penlab.plugin.PluginItem
 import java.io.File
 import java.util.UUID
@@ -19,7 +20,8 @@ class StagedItem(val item: PluginItem, val imageFile: String? = null, val aspect
  *
  * - `penlab.image` / `penlab.ink-image`: the bytes are written to the notebook's `images/` folder and
  *   the item becomes an [ImageItem] ([ImageItem.isInk] for the ink kind), so it draws and exports after
- *   the plugin is gone. An unreadable picture is left out.
+ *   the plugin is gone. An unreadable picture is left out. An ink picture sent as SVG ([VectorInk]) is kept
+ *   as an `.svg` file and drawn as paths.
  * - `penlab.text`: a [TextItem] with the item's UTF-8 payload as text.
  * - any other type id: a [dev.penlab.app.ink.PluginPageItem] (a grey box until a drawing hook exists).
  *
@@ -41,13 +43,15 @@ object PluginItemMaterialiser {
   ): List<StagedItem> =
     items.mapNotNull { item ->
       if (item.typeId != PluginConvert.TYPE_IMAGE && item.typeId != TYPE_INK_IMAGE) return@mapNotNull StagedItem(item)
-      val aspect = pictureAspect(item.payload)
-      if (imagesDir == null || aspect == null) {
+      // Vector ink (an SVG of filled shapes, from a plugin that saw the vector-ink feature) is kept as SVG, never rasterised.
+      val vector = item.typeId == TYPE_INK_IMAGE && item.payload.size <= VectorInk.MAX_BYTES && VectorInk.looksLikeSvg(item.payload)
+      val aspect = if (vector) VectorInk.parse(item.payload.toString(Charsets.UTF_8))?.aspect else pictureAspect(item.payload)
+      if (imagesDir == null || aspect == null || !(aspect > 0f) || !aspect.isFinite()) {
         Log.w(TAG, "Dropped an unusable picture from a plugin")
         return@mapNotNull null
       }
       imagesDir.mkdirs()
-      val name = "plugin-${UUID.randomUUID()}.png"
+      val name = "plugin-${UUID.randomUUID()}" + if (vector) VectorInk.EXTENSION else ".png"
       val target = File(imagesDir, name)
       if (crypto != null) crypto.writeBytes(target, "images/$name", item.payload) else target.writeBytes(item.payload)
       StagedItem(item, name, aspect)

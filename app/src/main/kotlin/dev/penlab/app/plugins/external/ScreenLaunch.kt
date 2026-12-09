@@ -58,6 +58,7 @@ object ScreenLaunch {
     PenLabBridge.FEATURE_FOLDER_MENU,
     PenLabBridge.FEATURE_PLUGIN_STATUS,
     PenLabBridge.FEATURE_PAGE_CAPTURE,
+    PenLabBridge.FEATURE_VECTOR_INK,
   )
 
   /** [HOST_FEATURES], plus [PenLabBridge.FEATURE_BACKGROUND_WORK] when PenLab can take a screen's work over right now. */

@@ -252,6 +252,28 @@ ResultItem.image(png, left, top, right, bottom, ink = false, rotationDeg = 0f, r
 - With a box that has area, the picture is stretched to exactly that box. PenLab does not keep its aspect ratio, so compute the box from the picture's size.
 - With an empty box (`right <= left` or `bottom <= top`), the picture is 60 mm wide at its own aspect ratio, centred on the middle of `left` and `right` / `top` and `bottom`. If the item also `replaces` another, it keeps the old item's position and turn and is fitted inside the old box.
 
+#### Vector ink (`penlab.ink-image` as SVG)
+
+A PenLab whose `hostFeatures` include `PenLabBridge.FEATURE_VECTOR_INK` (`"vector-ink"`) also takes an ink picture as SVG:
+build it with `ResultItem.vectorInk(svg, left, top, right, bottom, replaces = ...)`. PenLab keeps the SVG in the
+notebook's `images/` folder and draws it as filled paths in the ink colour, so it stays sharp at any zoom and in PDF
+exports. An older PenLab drops an SVG without a word: check the feature first and send a PNG (`ResultItem.image`) there.
+
+PenLab reads a flat subset of SVG, nothing more:
+
+- `<svg viewBox="minX minY width height">` (or `width` and `height` when there is no `viewBox`) sets the coordinates;
+- every `<path d="...">` and `<rect x y width height>` is filled. Each may carry one `transform`: `matrix(a,b,c,d,e,f)`,
+  `translate(x[,y])` or `scale(sx[,sy])`, in the svg's own coordinates. Flatten groups into each shape's matrix: groups,
+  `<use>`, styles, strokes and colours are ignored, and a shape with any other transform is left out;
+- `<metadata id="penlab-source" data-type="latex">...</metadata>` (escaped text) names what the picture was made from.
+  PenLab does not read it; it stays in the file.
+
+At most 4 MB and 20,000 shapes. The box works as for any picture (stretched to it; compute it from the view box).
+
+A selected vector picture comes back to a screen that declared the `items` input as its file, with `mimeType`
+`image/svg+xml`, unchanged. So a plugin can read its own `penlab-source`, let the user edit the equation, and send the
+new one with `replaces` set to the item's `id`.
+
 #### `replaces`
 
 `replaces` is the `id` of a selected item listed in **this call's** request. PenLab removes that item and puts the new one at the same place in the stacking order, in the same single undo step as the rest of the result, and the new item takes over the selection. The old picture file stays in the notebook's `images/` folder because undo needs it.

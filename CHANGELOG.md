@@ -9,6 +9,7 @@ All notable changes to PenLab are listed here. The format follows
 ### Added
 
 - Vector ink for plugins: a plugin can place an ink picture as SVG (filled shapes) instead of a PNG. PenLab keeps it as SVG and draws it as paths in the ink colour, sharp at any zoom, in thumbnails, on the projector and in PDF exports, and light on a dark page like other ink. The SVG can carry what it was made from (the LaTeX of an equation); a selected one goes back to the plugin as it is, so the plugin can edit it and replace it. New host feature `vector-ink` and `ResultItem.vectorInk` in the SDK; see docs/plugins/data-model.md, "Vector ink".
+- Inserted equations (vector ink) wrap tightly: the item is trimmed to its glyphs, a tap picks it up only on its ink (a tap in a gap reaches what is under it), and when selected on its own it shows as a clear film shrink-wrapped round the glyphs instead of a dashed box, with the usual handles. It moves, turns and resizes as one group.
 
 - Selection › Colour: recolour the selected strokes with a pen colour (or the pen's own custom colour) in one undo step. Highlights keep their transparency; pictures and text are left as they are.
 - Ruler: while you turn it with two fingers it settles at level (within 4°) and at every 15° step (within 2°), with a light tick as it clicks in. Double-tap the ruler or protractor with one finger to put it back to level. The Ruler & shapes panel has one-tap angles (0°, 30°, 45°, 60°, 90°) while the ruler is out.

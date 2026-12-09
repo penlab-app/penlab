@@ -544,7 +544,7 @@ class InkCanvasView(
         unrotatedBoundsMm = scaleRectMm(item.unrotatedBoundsMm, scale, anchorMmX, anchorMmY),
         replaces = item.replaces,
       )
-    return dev.penlab.app.plugins.StagedItem(scaledItem, staged.imageFile, staged.aspect)
+    return dev.penlab.app.plugins.StagedItem(scaledItem, staged.imageFile, staged.aspect, staged.crop)
   }
 
   private fun scalePluginStroke(
@@ -4166,7 +4166,7 @@ class InkCanvasView(
               eraserPoint[1] = event.y
               screenToPage.mapPoints(eraserPoint)
               val tolerancePage = ITEM_TAP_TOLERANCE_DP * density / pageToScreen.mapRadius(1f)
-              hitTestTopItem(items, eraserPoint[0], eraserPoint[1], hiddenItems, tolerancePage)
+              hitTestTopItem(items, eraserPoint[0], eraserPoint[1], hiddenItems, tolerancePage, itemPainter::touchesInk)
             } else {
               null
             }
@@ -5003,7 +5003,7 @@ class InkCanvasView(
     val tapTolerance = ITEM_TAP_TOLERANCE_DP * resources.displayMetrics.density / zoom
     val loopBounds = lassoBounds()
     if (lassoPath.size < 2 || maxOf(loopBounds.width(), loopBounds.height()) < tapTolerance) {
-      hitTestTopItem(items, lassoPath[0].x, lassoPath[0].y, hiddenItems, tapTolerance)?.let { hit ->
+      hitTestTopItem(items, lassoPath[0].x, lassoPath[0].y, hiddenItems, tapTolerance, itemPainter::touchesInk)?.let { hit ->
         selectedItems += hit.id
         updateSelectionBounds()
       }
@@ -5230,14 +5230,25 @@ class InkCanvasView(
         return
       }
 
-      // The box, drawn through its four corners so it turns with the page and the selection.
-      path.rewind()
-      for ((i, corner) in listOf(0f to 0f, 1f to 0f, 1f to 1f, 0f to 1f).withIndex()) {
-        boxPoint(corner.first, corner.second, movedMatrix, point)
-        if (i == 0) path.moveTo(point[0], point[1]) else path.lineTo(point[0], point[1])
+      // Only typeset equations selected: no box, but the glyphs wrapped as if in cling film (a soft tint hugging the ink with
+      // a thin edge), so the equation reads as its strokes, grouped. Anything else: the box, drawn through its four corners so
+      // it turns with the page and the selection.
+      val wraps = equationWraps()
+      if (wraps != null) {
+        for (wrap in wraps) {
+          wrap.transform(movedMatrix)
+          canvas.drawPath(wrap, filmFill)
+          canvas.drawPath(wrap, filmEdge)
+        }
+      } else {
+        path.rewind()
+        for ((i, corner) in listOf(0f to 0f, 1f to 0f, 1f to 1f, 0f to 1f).withIndex()) {
+          boxPoint(corner.first, corner.second, movedMatrix, point)
+          if (i == 0) path.moveTo(point[0], point[1]) else path.lineTo(point[0], point[1])
+        }
+        path.close()
+        canvas.drawPath(path, dashed)
       }
-      path.close()
-      canvas.drawPath(path, dashed)
 
       // Rotate handle on a short stem from the nearer edge: the top normally, the bottom when the
       // knob was flipped below the box (near the top chrome). Drawing it from the top edge always
@@ -5273,6 +5284,31 @@ class InkCanvasView(
       }
     }
 
+    /** The wraps of the selected items in page units when every one is a typeset equation and no stroke is selected, else null. */
+    private fun equationWraps(): List<Path>? {
+      if (selection.isNotEmpty() || selectedItems.isEmpty()) return null
+      val padding = EQUATION_WRAP_MM * unitsPerMm
+      val out = ArrayList<Path>(selectedItems.size)
+      for (item in items) {
+        if (item.id !in selectedItems) continue
+        out += itemPainter.inkWrap(item, padding) ?: return null
+      }
+      return out.takeIf { it.isNotEmpty() }
+    }
+
+    private val filmFill =
+      Paint(Paint.ANTI_ALIAS_FLAG).apply {
+        style = Paint.Style.FILL
+        color = InkColors.onScreen(SELECTION_PAPER_COLOR, darkPage) and 0x00FFFFFF or 0x1F000000
+      }
+    private val filmEdge =
+      Paint(Paint.ANTI_ALIAS_FLAG).apply {
+        style = Paint.Style.STROKE
+        strokeWidth = 1.25f * density
+        strokeJoin = Paint.Join.ROUND
+        color = InkColors.onScreen(SELECTION_PAPER_COLOR, darkPage) and 0x00FFFFFF or 0xB3000000.toInt()
+      }
+
     private val point = FloatArray(2)
     private val solid =
       Paint(Paint.ANTI_ALIAS_FLAG).apply {
@@ -5299,6 +5335,8 @@ class InkCanvasView(
     fun updateDarkPage() {
       val sel = InkColors.onScreen(SELECTION_PAPER_COLOR, darkPage)
       dashed.color = sel
+      filmFill.color = sel and 0x00FFFFFF or 0x1F000000
+      filmEdge.color = sel and 0x00FFFFFF or 0xB3000000.toInt()
       solid.color = sel
       handleDot.color = sel
       handleEdge.color = sel
@@ -5420,6 +5458,9 @@ class InkCanvasView(
 
     /** Dashed lasso and selection box: mid grey on paper, light grey on the dark page. */
     const val SELECTION_PAPER_COLOR = 0xFF5F6670.toInt()
+
+    /** How far the cling-film outline of a selected equation stands off its glyphs (mm): enough to join neighbouring glyphs. */
+    const val EQUATION_WRAP_MM = 1.4f
 
     /** A new text box is this wide (mm); it grows downwards as you type. */
     const val TEXT_BOX_WIDTH_MM = 90f

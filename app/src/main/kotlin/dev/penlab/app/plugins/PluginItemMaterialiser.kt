@@ -12,7 +12,11 @@ import java.io.File
 import java.util.UUID
 
 /** A [PluginItem] after [PluginItemMaterialiser.stage]: for a picture, the file now in the notebook's `images/` and its width / height. */
-class StagedItem(val item: PluginItem, val imageFile: String? = null, val aspect: Float = 0f)
+/**
+ * A plugin item ready to become a page item: its picture file (if any), the picture's aspect, and for vector ink trimmed to its
+ * ink ([VectorInk.trimToInk]) where the kept part sits in the box the plugin gave (`left, top, right, bottom` fractions).
+ */
+class StagedItem(val item: PluginItem, val imageFile: String? = null, val aspect: Float = 0f, val crop: FloatArray? = null)
 
 /**
  * Turns the items plugins return (built-in or plugin apps) into the app's own page items, in one place
@@ -45,7 +49,10 @@ object PluginItemMaterialiser {
       if (item.typeId != PluginConvert.TYPE_IMAGE && item.typeId != TYPE_INK_IMAGE) return@mapNotNull StagedItem(item)
       // Vector ink (an SVG of filled shapes, from a plugin that saw the vector-ink feature) is kept as SVG, never rasterised.
       val vector = item.typeId == TYPE_INK_IMAGE && item.payload.size <= VectorInk.MAX_BYTES && VectorInk.looksLikeSvg(item.payload)
-      val aspect = if (vector) VectorInk.parse(item.payload.toString(Charsets.UTF_8))?.aspect else pictureAspect(item.payload)
+      // Trimmed to its ink, so an equation's box (and its selection) hugs the glyphs, not the typesetter's line box.
+      val trimmed = if (vector) VectorInk.trimToInk(item.payload.toString(Charsets.UTF_8)) else null
+      val payload = trimmed?.text?.toByteArray(Charsets.UTF_8) ?: item.payload
+      val aspect = if (vector) VectorInk.parse(payload.toString(Charsets.UTF_8))?.aspect else pictureAspect(item.payload)
       if (imagesDir == null || aspect == null || !(aspect > 0f) || !aspect.isFinite()) {
         Log.w(TAG, "Dropped an unusable picture from a plugin")
         return@mapNotNull null
@@ -53,8 +60,8 @@ object PluginItemMaterialiser {
       imagesDir.mkdirs()
       val name = "plugin-${UUID.randomUUID()}" + if (vector) VectorInk.EXTENSION else ".png"
       val target = File(imagesDir, name)
-      if (crypto != null) crypto.writeBytes(target, "images/$name", item.payload) else target.writeBytes(item.payload)
-      StagedItem(item, name, aspect)
+      if (crypto != null) crypto.writeBytes(target, "images/$name", payload) else target.writeBytes(payload)
+      StagedItem(item, name, aspect, trimmed?.let { floatArrayOf(it.left, it.top, it.right, it.bottom) })
     }
 
   /** Where a picture goes on the page, in page units: centre, size, turn in degrees. */
@@ -64,11 +71,23 @@ object PluginItemMaterialiser {
    * The frame of a picture whose result box is ([left], [top], [right], [bottom]) millimetres (the unrotated box, turned by
    * [rotationDeg]), moved by ([dx], [dy]) page units. A box with no area gets [DEFAULT_WIDTH_MM] and the picture's [aspect]
    * (width / height), unless it [replaced] a page item: then it keeps that item's centre and turn and fits inside its box.
+   * [crop] (fractions of the box, see [StagedItem.crop]) narrows a given box to the part the picture kept, turned with it.
    */
-  fun pictureFrame(left: Float, top: Float, right: Float, bottom: Float, rotationDeg: Float, unitsPerMm: Float, dx: Float, dy: Float, aspect: Float, replaced: PageItem?): Frame {
+  fun pictureFrame(left: Float, top: Float, right: Float, bottom: Float, rotationDeg: Float, unitsPerMm: Float, dx: Float, dy: Float, aspect: Float, replaced: PageItem?, crop: FloatArray? = null): Frame {
     val w = (right - left) * unitsPerMm
     val h = (bottom - top) * unitsPerMm
-    if (w > 0f && h > 0f) return Frame((left + right) / 2f * unitsPerMm + dx, (top + bottom) / 2f * unitsPerMm + dy, w, h, rotationDeg)
+    val cx = (left + right) / 2f * unitsPerMm + dx
+    val cy = (top + bottom) / 2f * unitsPerMm + dy
+    if (w > 0f && h > 0f && crop != null && crop.size == 4 && crop[2] > crop[0] && crop[3] > crop[1]) {
+      // The kept part's centre, from the box's centre in the box's own (unturned) axes, then turned with the box.
+      val ox = ((crop[0] + crop[2]) / 2f - 0.5f) * w
+      val oy = ((crop[1] + crop[3]) / 2f - 0.5f) * h
+      val r = Math.toRadians(rotationDeg.toDouble())
+      val c = kotlin.math.cos(r).toFloat()
+      val s = kotlin.math.sin(r).toFloat()
+      return Frame(cx + ox * c - oy * s, cy + ox * s + oy * c, w * (crop[2] - crop[0]), h * (crop[3] - crop[1]), rotationDeg)
+    }
+    if (w > 0f && h > 0f) return Frame(cx, cy, w, h, rotationDeg)
     if (replaced != null && replaced.width > 0f && replaced.height > 0f) {
       val fitsWide = replaced.width / replaced.height > aspect
       val fh = if (fitsWide) replaced.height else replaced.width / aspect
@@ -91,7 +110,7 @@ object PluginItemMaterialiser {
     val cx = (b.left + b.right) / 2f * unitsPerMm + dx
     return when {
       staged.imageFile != null -> {
-        val f = pictureFrame(b.left, b.top, b.right, b.bottom, item.rotationDeg, unitsPerMm, dx, dy, staged.aspect, replaced)
+        val f = pictureFrame(b.left, b.top, b.right, b.bottom, item.rotationDeg, unitsPerMm, dx, dy, staged.aspect, replaced, staged.crop)
         ImageItem(PageItem.newId(), staged.imageFile, f.cx, f.cy, f.width, f.height, f.rotation, isInk = item.typeId == TYPE_INK_IMAGE)
       }
       item.typeId == PluginConvert.TYPE_TEXT -> {

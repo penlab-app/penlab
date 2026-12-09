@@ -242,8 +242,128 @@ class ItemPainter(
     canvas.restore()
   }
 
-  /** A vector picture ready to draw: its view box and its shapes as paths (see [VectorInk]). */
-  private class Vector(val minX: Float, val minY: Float, val width: Float, val height: Float, val paths: List<android.graphics.Path>)
+  /** A vector picture ready to draw: its view box and its shapes as paths (see [VectorInk]), with each path's bounds. */
+  private class Vector(val minX: Float, val minY: Float, val width: Float, val height: Float, val paths: List<android.graphics.Path>) {
+    val bounds: List<RectF> = paths.map { RectF().apply { it.computeBounds(this, true) } }
+  }
+
+  /** Page units from the picture's own coordinates for [item] showing [v]: what [draw] applies to its paths. */
+  private fun vectorToPage(item: PageItem, v: Vector, out: android.graphics.Matrix): android.graphics.Matrix {
+    out.setTranslate(-v.minX, -v.minY)
+    out.postScale(item.width / v.width, item.height / v.height)
+    out.postTranslate(-item.width / 2, -item.height / 2)
+    out.postRotate(item.rotation)
+    out.postTranslate(item.cx, item.cy)
+    return out
+  }
+
+  private val hitMatrix = android.graphics.Matrix()
+  private val hitPoint = FloatArray(2)
+
+  /**
+   * Whether ([pageX], [pageY]) is within [tolerance] page units of the ink of [item], for vector ink (a typeset equation): it is
+   * picked up by its glyphs, like strokes, not anywhere in its box. Null for any other item (its box is what counts).
+   */
+  fun touchesInk(item: PageItem, pageX: Float, pageY: Float, tolerance: Float): Boolean? {
+    if (item !is ImageItem || !item.fileName.endsWith(VectorInk.EXTENSION)) return null
+    val v = vector(item.fileName) ?: return null
+    val inverse = android.graphics.Matrix()
+    if (!vectorToPage(item, v, hitMatrix).invert(inverse)) return null
+    hitPoint[0] = pageX
+    hitPoint[1] = pageY
+    inverse.mapPoints(hitPoint)
+    val x = hitPoint[0]
+    val y = hitPoint[1]
+    val r = tolerance / maxOf(1e-6f, minOf(item.width / v.width, item.height / v.height))
+    var probe: android.graphics.Path? = null
+    val overlap = android.graphics.Path()
+    for (i in v.paths.indices) {
+      val b = v.bounds[i]
+      if (x < b.left - r || x > b.right + r || y < b.top - r || y > b.bottom + r) continue
+      val circle = probe ?: android.graphics.Path().apply { addCircle(x, y, r, android.graphics.Path.Direction.CW) }.also { probe = it }
+      if (overlap.op(v.paths[i], circle, android.graphics.Path.Op.INTERSECT) && !overlap.isEmpty) return true
+    }
+    return false
+  }
+
+  private val wraps = object : LruCache<String, android.graphics.Path>(16) {}
+
+  /**
+   * [path] with its holes filled: film stretched over a glyph's counter or a narrow gap does not dip into it. Its contours are
+   * flattened to within [tolerance]; one that lies inside a larger one is a hole and is left out.
+   */
+  private fun outerOnly(path: android.graphics.Path, tolerance: Float): android.graphics.Path {
+    val pts = path.approximate(maxOf(tolerance, 1e-4f))
+    val contours = ArrayList<FloatArray>()
+    var start = 0
+    for (i in 3..pts.size step 3) {
+      // A new contour starts where two points share a fraction (a jump), and at the end.
+      if (i == pts.size || pts[i] == pts[i - 3]) {
+        val n = (i - start) / 3
+        if (n >= 3) contours += FloatArray(n * 2) { k -> pts[start + (k / 2) * 3 + 1 + k % 2] }
+        start = i
+      }
+    }
+    if (contours.isEmpty()) return path
+    val areas = contours.map { c ->
+      var a = 0f
+      for (k in 0 until c.size / 2) {
+        val j = (k + 1) % (c.size / 2)
+        a += c[k * 2] * c[j * 2 + 1] - c[j * 2] * c[k * 2 + 1]
+      }
+      a / 2f
+    }
+    fun inside(c: FloatArray, x: Float, y: Float): Boolean {
+      var odd = false
+      val n = c.size / 2
+      var j = n - 1
+      for (k in 0 until n) {
+        val yi = c[k * 2 + 1]
+        val yj = c[j * 2 + 1]
+        if ((yi > y) != (yj > y) && x < (c[j * 2] - c[k * 2]) * (y - yi) / (yj - yi) + c[k * 2]) odd = !odd
+        j = k
+      }
+      return odd
+    }
+    val out = android.graphics.Path()
+    for ((i, c) in contours.withIndex()) {
+      // A hole: inside a larger contour (the film covers it).
+      val hole = contours.indices.any { o -> o != i && abs(areas[o]) > abs(areas[i]) && inside(contours[o], c[0], c[1]) }
+      if (hole) continue
+      out.moveTo(c[0], c[1])
+      for (k in 1 until c.size / 2) out.lineTo(c[k * 2], c[k * 2 + 1])
+      out.close()
+    }
+    return out
+  }
+
+  /**
+   * The outline of [item]'s glyphs wrapped together, as if in cling film: every shape grown by [padding] page units with round
+   * corners and merged, in page units. Null for anything but vector ink. Used to show a selected equation hugging its ink
+   * instead of a box. Made once per picture, size and padding.
+   */
+  fun inkWrap(item: PageItem, padding: Float): android.graphics.Path? {
+    if (item !is ImageItem || !item.fileName.endsWith(VectorInk.EXTENSION)) return null
+    val v = vector(item.fileName) ?: return null
+    val scale = maxOf(1e-6f, minOf(item.width / v.width, item.height / v.height))
+    val pad = padding / scale
+    val key = item.fileName + "@" + Math.round(pad * 100f / maxOf(v.width, v.height))
+    val local = wraps.get(key) ?: run {
+      val all = android.graphics.Path()
+      for (path in v.paths) all.addPath(path)
+      val grown = android.graphics.Path()
+      android.graphics.Paint().apply {
+        style = Paint.Style.STROKE
+        strokeWidth = pad * 2
+        strokeJoin = Paint.Join.ROUND
+        strokeCap = Paint.Cap.ROUND
+      }.getFillPath(all, grown)
+      val merged = android.graphics.Path()
+      if (!merged.op(grown, all, android.graphics.Path.Op.UNION)) merged.set(grown)
+      outerOnly(merged, pad / 6f).also { wraps.put(key, it) }
+    }
+    return android.graphics.Path(local).apply { transform(vectorToPage(item, v, android.graphics.Matrix())) }
+  }
 
   private val vectors =
     object : LruCache<String, Vector>(64) {}

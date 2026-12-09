@@ -270,6 +270,8 @@ internal const val ITEM_TAP_TOLERANCE_DP = 8f
 /**
  * Returns the topmost visible [PageItem] whose axis-aligned bounds (expanded by [tolerancePage])
  * contain ([pageX], [pageY]), iterating in reverse z-order. Skips items in [hiddenItemIds].
+ * [touchesInk] can narrow that to the item's own ink (true / false), or leave the box in charge (null):
+ * a typeset equation is picked up by its glyphs, so a tap in a gap reaches what is under it.
  */
 internal fun hitTestTopItem(
   items: List<PageItem>,
@@ -277,6 +279,7 @@ internal fun hitTestTopItem(
   pageY: Float,
   hiddenItemIds: Set<String> = emptySet(),
   tolerancePage: Float = 0f,
+  touchesInk: (PageItem, Float, Float, Float) -> Boolean? = { _, _, _, _ -> null },
 ): PageItem? {
   val tol = tolerancePage.coerceAtLeast(0f)
   for (i in items.indices.reversed()) {
@@ -290,7 +293,8 @@ internal fun hitTestTopItem(
     if (pageX >= item.cx - halfW &&
       pageX <= item.cx + halfW &&
       pageY >= item.cy - halfH &&
-      pageY <= item.cy + halfH
+      pageY <= item.cy + halfH &&
+      touchesInk(item, pageX, pageY, tol) != false
     ) {
       return item
     }

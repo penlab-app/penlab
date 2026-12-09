@@ -108,4 +108,20 @@ class PluginItemMaterialiserTest {
     assertEquals(listOf("a", "cut", "note"), items.map { it.id })
     assertEquals(listOf("stroke"), history.strokes)
   }
+
+  @Test
+  fun aTrimmedVectorKeepsOnlyItsInksPartOfTheBoxTurnedWithIt() {
+    // A 40 x 20 mm box at 10 units/mm; the ink is its right half, middle 50% of the height.
+    val crop = floatArrayOf(0.5f, 0.25f, 1f, 0.75f)
+    val flat = PluginItemMaterialiser.pictureFrame(0f, 0f, 40f, 20f, 0f, 10f, 0f, 0f, 2f, null, crop)
+    assertEquals(300f, flat.cx, 1e-3f)
+    assertEquals(100f, flat.cy, 1e-3f)
+    assertEquals(200f, flat.width, 1e-3f)
+    assertEquals(100f, flat.height, 1e-3f)
+    // Turned 90 degrees about the box centre (200, 100): the kept part's centre swings from +100 x to +100 y.
+    val turned = PluginItemMaterialiser.pictureFrame(0f, 0f, 40f, 20f, 90f, 10f, 0f, 0f, 2f, null, crop)
+    assertEquals(200f, turned.cx, 1e-3f)
+    assertEquals(200f, turned.cy, 1e-3f)
+    assertEquals(90f, turned.rotation, 0f)
+  }
 }

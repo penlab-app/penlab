@@ -270,6 +270,12 @@ PenLab reads a flat subset of SVG, nothing more:
 
 At most 4 MB and 20,000 shapes. The box works as for any picture (stretched to it; compute it from the view box).
 
+PenLab trims the picture to its ink when it is placed: the view box shrinks to the box the shapes cover (curves count by
+their control points) and the page item to the matching part of your box, turned with it. So a typeset equation's item
+hugs its glyphs, not the typesetter's line height and margins, and a plugin need not trim it first. The file that comes
+back to a screen is the trimmed one. On the page the equation is picked up by its glyphs (a tap in a gap reaches what is
+under it), and selected on its own it shows as a film wrapped round the glyphs instead of a box.
+
 A selected vector picture comes back to a screen that declared the `items` input as its file, with `mimeType`
 `image/svg+xml`, unchanged. So a plugin can read its own `penlab-source`, let the user edit the equation, and send the
 new one with `replaces` set to the item's `id`.

@@ -446,6 +446,17 @@ class CanvasInvariantsTest {
     assertNull(hitTestTopItem(items, pageX = 900f, pageY = 900f, tolerancePage = 10f))
   }
 
+  @Test
+  fun anEquationIsPickedUpByItsInkSoATapInAGapReachesWhatIsUnder() {
+    val photo = ImageItem(id = "photo", fileName = "a.png", cx = 200f, cy = 200f, width = 200f, height = 200f)
+    val equation = ImageItem(id = "eq", fileName = "plugin-1.svg", cx = 200f, cy = 200f, width = 100f, height = 40f, isInk = true)
+    val items = listOf(photo, equation)
+    val inkLeftHalf = { item: PageItem, x: Float, _: Float, _: Float -> if (item.id == "eq") x < 200f else null }
+    assertSame(equation, hitTestTopItem(items, 180f, 200f, touchesInk = inkLeftHalf))
+    // In the equation's box but off its ink: the photo under it.
+    assertSame(photo, hitTestTopItem(items, 230f, 200f, touchesInk = inkLeftHalf))
+  }
+
   // ---- RubberBandLineState (6.6 live hold-to-snap straight line) -----------------------------
 
   @Test

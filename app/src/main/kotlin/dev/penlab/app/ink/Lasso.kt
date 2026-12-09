@@ -46,8 +46,17 @@ internal fun InkStroke.isMostlyInside(lasso: List<Point>, lassoBounds: RectF): B
     if (contains(lasso, x(i), y(i))) inside++
     i += step
   }
-  return inside * 5 >= tested
+  return coversEnough(inside, tested)
 }
+
+/**
+ * The "mostly inside" rule, shared by strokes and vector ink (LassoInk.kt): at least one in [MOSTLY_INSIDE_PART] of the
+ * points tested lies inside the loop.
+ */
+internal fun coversEnough(inside: Int, tested: Int): Boolean = tested > 0 && inside * MOSTLY_INSIDE_PART >= tested
+
+/** A fifth: see [isMostlyInside]. */
+internal const val MOSTLY_INSIDE_PART = 5
 
 /** Point in polygon, by counting how many edges a ray to the right crosses. */
 internal fun contains(polygon: List<Point>, x: Float, y: Float): Boolean {
@@ -129,7 +138,7 @@ private fun pathCrossesRect(path: List<Point>, r: RectF): Boolean {
   return false
 }
 
-private fun segmentsCross(ax: Float, ay: Float, bx: Float, by: Float, cx: Float, cy: Float, dx: Float, dy: Float): Boolean {
+internal fun segmentsCross(ax: Float, ay: Float, bx: Float, by: Float, cx: Float, cy: Float, dx: Float, dy: Float): Boolean {
   fun side(px: Float, py: Float, qx: Float, qy: Float, rx: Float, ry: Float) = (qx - px) * (ry - py) - (qy - py) * (rx - px)
   val d1 = side(cx, cy, dx, dy, ax, ay)
   val d2 = side(cx, cy, dx, dy, bx, by)
@@ -138,7 +147,7 @@ private fun segmentsCross(ax: Float, ay: Float, bx: Float, by: Float, cx: Float,
   return ((d1 > 0) != (d2 > 0)) && ((d3 > 0) != (d4 > 0))
 }
 
-private fun distanceToPath(path: List<Point>, x: Float, y: Float): Float {
+internal fun distanceToPath(path: List<Point>, x: Float, y: Float): Float {
   var best = Float.MAX_VALUE
   if (path.size == 1) return kotlin.math.hypot(x - path[0].x, y - path[0].y)
   for (k in 1 until path.size) {

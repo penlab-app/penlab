@@ -5020,14 +5020,24 @@ class InkCanvasView(
       for (stroke in history.strokes) {
         if (!isHiddenLayer(stroke) && stroke.crossesLine(lassoPath, loopBounds, tolerance)) selection += stroke
       }
-      for (item in items) if (lineTouchesRect(lassoPath, item.bounds(itemBox), tolerance)) selectedItems += item.id
+      // Photos and text boxes: their box. Vector ink (an equation): its glyphs, like strokes; the box test only rules it out early.
+      for (item in items) {
+        if (!lineTouchesRect(lassoPath, item.bounds(itemBox), tolerance)) continue
+        val ink = itemPainter.inkSamples(item)
+        if (ink == null || ink.crossesLine(lassoPath, tolerance)) selectedItems += item.id
+      }
     } else {
       if (lassoPath.size < 3) return
       for (stroke in history.strokes) {
         if (!isHiddenLayer(stroke) && stroke.isMostlyInside(lassoPath, loopBounds)) selection += stroke
       }
-      // Photos and text boxes: picked up when the loop covers any part of them.
-      for (item in items) if (loopTouchesRect(lassoPath, item.bounds(itemBox))) selectedItems += item.id
+      // Photos and text boxes: picked up when the loop covers any part of them. Vector ink (an equation): when the loop covers
+      // enough of its glyphs, by the strokes' rule; grazing its box or circling the space round the glyphs is not enough.
+      for (item in items) {
+        if (!loopTouchesRect(lassoPath, item.bounds(itemBox))) continue
+        val ink = itemPainter.inkSamples(item)
+        if (ink == null || ink.isMostlyInside(lassoPath)) selectedItems += item.id
+      }
     }
     addGroupMates()
     updateSelectionBounds()

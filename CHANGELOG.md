@@ -10,6 +10,9 @@ All notable changes to PenLab are listed here. The format follows
 
 - Filling a selected shape no longer holds up the screen while the fill is worked out and saved; it now runs in the background, like the Fill tool.
 - Projector view: scrolling no longer skips frames, and the page reaches the projector one frame sooner.
+### Changed
+
+- Lasso and equations: a loop picks up an inserted equation (vector ink) only when it covers enough of the glyphs themselves, by the same rule as handwriting, and a drawn line only when it crosses them. Grazing the equation's box or circling empty space round it no longer selects it. Photos and text boxes still go by their box.
 
 ## [0.1.8] - 2026-12-09
 

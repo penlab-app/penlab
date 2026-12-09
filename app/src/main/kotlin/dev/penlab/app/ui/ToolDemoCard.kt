@@ -136,7 +136,14 @@ private fun ToolDemoCard(demo: ToolDemo, clips: List<String>, overlay: ClipOverl
       ) {
         if (poster != null) Image(poster, contentDescription = null, contentScale = ContentScale.Crop, modifier = Modifier.fillMaxSize())
       }
-      LaunchedEffect(clips) { overlay?.player?.play(clips.map { ClipSource.Asset("demos/$it.mp4") }) }
+      // The clip surface is a plain view outside Compose, shared by every tool the card visits. It must be told
+      // when this clip window goes away (a move to a text-only card such as Fill or Text) or the previous tool's
+      // clip went on playing where its window had been (bug report, 9 Dec). Keyed on the clips, so a move to a tool
+      // with other clips stops the old one before the new one starts.
+      DisposableEffect(overlay, clips) {
+        overlay?.player?.play(clips.map { ClipSource.Asset("demos/$it.mp4") })
+        onDispose { overlay?.hide() }
+      }
     }
     Column(Modifier.padding(start = PenLabSpacing.xs, end = PenLabSpacing.xs, top = PenLabSpacing.sm, bottom = PenLabSpacing.xs)) {
       Text(demo.title, style = MaterialTheme.typography.titleSmall, color = MaterialTheme.colorScheme.onSurface)

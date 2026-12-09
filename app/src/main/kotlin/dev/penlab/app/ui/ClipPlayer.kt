@@ -78,6 +78,8 @@ class ClipPlayer(private val context: Context) : TextureView.SurfaceTextureListe
     index = 0
     view.alpha = 0f
     if (clips.isEmpty()) player?.reset() else if (surface != null) start()
+    // (An empty list also clears [sources], so showing the same clip again later restarts it instead of being
+    // taken for "the same list again".)
   }
 
   fun release() {
@@ -204,6 +206,15 @@ class ClipOverlay(private val content: ViewGroup, cornerRadiusPx: Float) {
     }
     v.translationX = (left - loc[0]).toFloat()
     v.translationY = (top - loc[1]).toFloat()
+  }
+
+  /**
+   * Stops the clip and hides the surface until the next [ClipPlayer.play] (whose first frame shows it again). For
+   * a card that stays up but no longer has a clip window, e.g. after moving to a text-only tool.
+   */
+  fun hide() {
+    player.play(emptyList())
+    player.view.alpha = 0f
   }
 
   fun release() {

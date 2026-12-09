@@ -184,6 +184,8 @@ Open the page settings button at the right of the top bar (the pages icon with t
 
 **Dark paper** is a way of *looking at* your notes. Your ink is stored in its normal colours, as it would look on white paper, and PenLab shows it lightness-inverted on the dark page. Nothing in your notes changes, and you can switch back any time. When you export a dark notebook as a PDF, PenLab asks whether you want **Light paper** (white paper, dark ink, best for printing) or **Dark page** (as on screen). **PDF pages always stay white.**
 
+The projector can show a different paper from the tablet. With a projector connected, **Settings › Appearance › Projector paper** (or **⋮ › Projector paper**) chooses **Same as tablet**, **Light** or **Dark**: write on dark paper and show light paper to the room, or the other way round. It applies to **Projector view** and to screen recordings of the page; **Present mode** mirrors the tablet's screen, so it shows what the tablet shows.
+
 ## Other settings that affect writing
 
 In **Settings › Writing & input**:

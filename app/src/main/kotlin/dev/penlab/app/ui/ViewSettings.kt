@@ -10,6 +10,8 @@ import dev.penlab.app.ink.PressureSensitivity
 import dev.penlab.app.ink.StrokeSmoothing
 import dev.penlab.app.ink.pressureSensitivityFromStorage
 import dev.penlab.app.ink.strokeSmoothingFromStorage
+import dev.penlab.app.projector.ProjectorPaper
+import dev.penlab.app.projector.projectorPaperFromStorage
 import dev.penlab.app.ui.theme.PageThemeMode
 
 /**
@@ -118,6 +120,20 @@ class ViewSettings(context: Context) {
     prefs.edit().putString(KEY_STROKE_SMOOTHING, smoothing.name).apply()
   }
 
+  /**
+   * Which paper the projector and screen recordings show: the tablet's, or always light or dark ([ProjectorPaper]).
+   * Same as tablet by default, which is how they looked before the setting existed.
+   */
+  private var _projectorPaper by mutableStateOf(projectorPaperFromStorage(prefs.getString(KEY_PROJECTOR_PAPER, null)))
+
+  val projectorPaper: ProjectorPaper
+    get() = _projectorPaper
+
+  fun setProjectorPaper(paper: ProjectorPaper) {
+    _projectorPaper = paper
+    prefs.edit().putString(KEY_PROJECTOR_PAPER, paper.name).apply()
+  }
+
   /** Speed-scaled eraser preference (on by default). */
   private var _eraserVelocityScaling by mutableStateOf(
     eraserVelocityScalingDefault(
@@ -213,6 +229,7 @@ class ViewSettings(context: Context) {
     const val KEY_TOOL_DEMOS = "tool_demos"
     const val KEY_PRESSURE_SENSITIVITY = "pressure_sensitivity"
     const val KEY_STROKE_SMOOTHING = "stroke_smoothing"
+    const val KEY_PROJECTOR_PAPER = "projector_paper"
     const val KEY_LIBRARY_SORT = "library_sort"
     const val KEY_LIBRARY_LIST = "library_list"
     const val KEY_ERASER_VELOCITY_SCALING = "eraser_velocity_scaling"

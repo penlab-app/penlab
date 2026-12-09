@@ -2538,6 +2538,7 @@ class MainActivity : ComponentActivity() {
     canvas.rotationLocked = viewSettings.rotationLocked
     canvas.shapeSnappingEnabled = viewSettings.shapeSnapping
     canvas.pressureSensitivity = viewSettings.pressureSensitivity
+    canvas.projectorPaper = viewSettings.projectorPaper
     canvas.strokeSmoothing = viewSettings.strokeSmoothing
     canvas.eraserVelocityScalingEnabled = viewSettings.eraserVelocityScaling
     canvas.fingerDrawEnabled = { viewSettings.drawWithFinger }
@@ -4945,6 +4946,12 @@ private fun NoteScreen(
               closeOverlays(topBarToo = true)
               projector.toggle()
             },
+            projectorPaper = viewSettings.projectorPaper,
+            onProjectorPaper = {
+              // Stays open so the change can be seen on the projector; one tap moves to the next choice.
+              val all = dev.penlab.app.projector.ProjectorPaper.entries
+              viewSettings.setProjectorPaper(all[(viewSettings.projectorPaper.ordinal + 1) % all.size])
+            },
             onOpenSettings = ::openSettings,
             onSearch =
               if (chromeFit == dev.penlab.app.ui.TopChromeFit.NARROW && search != null) {
@@ -5369,6 +5376,7 @@ private fun NoteScreen(
     canvas.rotationLocked = viewSettings.rotationLocked
     canvas.shapeSnappingEnabled = viewSettings.shapeSnapping
     canvas.pressureSensitivity = viewSettings.pressureSensitivity
+    canvas.projectorPaper = viewSettings.projectorPaper
     canvas.strokeSmoothing = viewSettings.strokeSmoothing
     canvas.eraserVelocityScalingEnabled = viewSettings.eraserVelocityScaling
 

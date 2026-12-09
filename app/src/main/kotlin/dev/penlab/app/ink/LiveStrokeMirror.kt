@@ -12,11 +12,18 @@ import androidx.ink.brush.Brush
 class PendingLine(
   val points: FloatArray,
   val count: Int,
+  /** The colour to draw it with: the tablet's screen colour as lifted, or the projector's own after [recoloured]. */
   val color: Int,
   val size: Float,
   val liftedAt: Long,
+  /** The stroke's colour on white paper, and whether it sits on a PDF page (true colour in every mode). */
+  val paperColor: Int = color,
+  val onLightPage: Boolean = false,
 ) {
   var committedVersion = -1
+
+  /** The same line drawn in [newColor]; a copy, because the original is kept and changed on the main thread only. */
+  fun recoloured(newColor: Int) = PendingLine(points, count, newColor, size, liftedAt, paperColor, onLightPage)
 }
 
 
@@ -54,14 +61,22 @@ internal class LiveStrokeMirror(
 
   private var owner: Any? = null
   private var brush: Brush? = null
+  private var paperColor = 0
+  private var onLightPage = false
   private var pressures = FloatArray(INITIAL)
   private var times = LongArray(INITIAL)
   private var count = 0
 
-  /** A stroke started; [id] identifies it for [end]. Pen path: only sets fields. */
-  fun begin(id: Any, liveBrush: Brush) {
+  /**
+   * A stroke started; [id] identifies it for [end]. [liveBrush] is drawn in the tablet's screen colour; [paper] is the
+   * stroke's colour on white paper and [onLight] whether it starts on a PDF page, so the projector can pick its own look.
+   * Pen path: only sets fields.
+   */
+  fun begin(id: Any, liveBrush: Brush, paper: Int, onLight: Boolean) {
     owner = id
     brush = liveBrush
+    paperColor = paper
+    onLightPage = onLight
     count = 0
     active = true
   }
@@ -83,7 +98,7 @@ internal class LiveStrokeMirror(
    */
   fun lift(id: Any?, nowMs: Long) {
     if (id == null || owner !== id || !active) return
-    pending[id] = PendingLine(copyPoints(), minOf(points.size, count), colorArgb, size, nowMs)
+    pending[id] = PendingLine(copyPoints(), minOf(points.size, count), colorArgb, size, nowMs, paperColor, onLightPage)
     active = false
   }
 
@@ -119,6 +134,12 @@ internal class LiveStrokeMirror(
     }
     return if (pending.isEmpty()) emptyList() else ArrayList(pending.values)
   }
+
+  /** The live stroke's colour on white paper (ARGB); see [begin]. */
+  val livePaperColor: Int get() = paperColor
+
+  /** The live stroke sits on a PDF page, which stays white in every mode. */
+  val liveOnLightPage: Boolean get() = onLightPage
 
   /** Brush colour of the live stroke (ARGB), or 0 when there is none. */
   val colorArgb: Int get() = brush?.colorIntArgb ?: 0

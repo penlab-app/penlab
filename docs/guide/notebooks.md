@@ -82,7 +82,7 @@ The pill at the top left holds a back arrow and the notebook's name.
 
 - **Back arrow**: return to the library. PenLab saves automatically, so there is no Save button.
 - **Tap the name** to switch to a recently opened notebook without going back, and to **Rename** or **Move to folder** the current one.
-- The **⋮** button opens the file menu: **Export PDF**, **Share**, **Present mode**, **Projector view** (only when a projector is connected), **Settings** and **Bug / idea**.
+- The **⋮** button opens the file menu: **Export PDF**, **Share**, **Present mode**, **Projector view** and **Projector paper** (only when a projector is connected), **Settings** and **Bug / idea**.
 
 ## Pages
 

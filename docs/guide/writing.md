@@ -99,6 +99,8 @@ Switch this off in **Settings › Writing & input › Hold to snap shapes**, or 
 
 Tap **Tools** to switch on a **Ruler** or a **Protractor**. They lie on the page like real instruments. Drag one with one finger and turn it with two. Draw with the pen along an edge and the line follows it exactly.
 
+While you turn it, an instrument settles at level when it is within a few degrees of it, and at every 15° (30°, 45°, 60°, ...) when it is close, with a light tick. **Double-tap** it with one finger to put it back to level. With the ruler out, the **Tools** panel also has one-tap angles: 0°, 30°, 45°, 60° and 90°.
+
 ## Fill
 
 Tap **Fill**, pick a colour (tap it again), then tap **inside a closed outline**. The outline must be closed and fit on the screen. If it does not, PenLab tells you "Nothing to fill there". A fill is a picture under your ink: you can move it with the lasso, and undo removes it in one step. You can also fill a selected closed shape with **More › Fill selection** in the selection bar.
@@ -114,7 +116,7 @@ Tap **Select**, then draw a loop around what you want with the pen. A box appear
 
 A bar floats near the selection with:
 
-**Copy**, **Cut**, **Paste**, **Duplicate**, **Delete**, **Flip H**, **Flip V**, and **More**. **More** holds **Fill selection** and **Deselect**.
+**Copy**, **Cut**, **Paste**, **Duplicate**, **Colour** (when strokes are selected), **Delete**, **Flip H**, **Flip V**, and **More**. **Colour** gives the selected strokes a pen colour in one undo step; highlights stay see-through. **More** holds **Fill selection** and **Deselect**.
 
 **Paste.** When something is copied and **Select** is the active tool, a **Paste** button shows at the top. You can also hold the pen still on empty paper for about a second to get a Paste button where you hold (about half a second with **Select**). Copying works between notebooks.
 

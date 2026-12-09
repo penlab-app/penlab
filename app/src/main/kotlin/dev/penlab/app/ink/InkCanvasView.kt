@@ -1059,6 +1059,7 @@ class InkCanvasView(
   private var holdAnchorY = 0f
   private var shapeSnapped = false
   private val holdSlopPx = HOLD_SLOP_DP * resources.displayMetrics.density
+  private val touchSlopPx = ViewConfiguration.get(context).scaledTouchSlop.toFloat()
   private val minShapePx = MIN_SHAPE_DP * resources.displayMetrics.density
   private val snapToShape = Runnable { replaceWithShape() }
 
@@ -3026,6 +3027,14 @@ class InkCanvasView(
 
   // Fingers holding an instrument: one finger slides it, two slide and turn it.
   private var heldInstrument: Instrument? = null
+  /** The angle the turning fingers ask for, before [InstrumentAngles.settle] (so a snap never sticks for good). */
+  private var gripRawAngle = 0f
+  // Double tap to level: the one-finger press that may be a tap, and the last tap.
+  private var instrumentTapCandidate = false
+  private var instrumentDownX = 0f
+  private var instrumentDownY = 0f
+  private var lastInstrumentTap: Instrument? = null
+  private var lastInstrumentTapTime = 0L
   private val instrumentFingers = ArrayList<Int>(2)
   private var gripX = 0f
   private var gripY = 0f
@@ -3044,14 +3053,19 @@ class InkCanvasView(
         heldInstrument = hit
         instrumentFingers.clear()
         instrumentFingers += event.getPointerId(index)
+        instrumentTapCandidate = true
+        instrumentDownX = event.getX(index)
+        instrumentDownY = event.getY(index)
         updateGrip(event)
         return true
       }
       MotionEvent.ACTION_POINTER_DOWN -> {
-        if (heldInstrument == null) return false
+        val instrument = heldInstrument ?: return false
+        instrumentTapCandidate = false // two fingers: turning, not a tap
         if (instrumentFingers.size < 2 && event.getToolType(event.actionIndex) == MotionEvent.TOOL_TYPE_FINGER) {
           instrumentFingers += event.getPointerId(event.actionIndex)
           updateGrip(event)
+          gripRawAngle = instrument.angle // the turn starts from where it lies
         }
         return true
       }
@@ -3062,19 +3076,27 @@ class InkCanvasView(
         val oldAngle = gripAngle
         val oldSpread = gripSpread
         val twoFingers = updateGrip(event)
+        if (instrumentTapCandidate && hypot(event.x - instrumentDownX, event.y - instrumentDownY) > touchSlopPx) instrumentTapCandidate = false
         instrument.cx += gripX - oldX
         instrument.cy += gripY - oldY
         if (twoFingers) {
           // Spreading or pinching the fingers makes it bigger or smaller.
           if (oldSpread > 1f && gripSpread > 1f) instrument.resize(gripSpread / oldSpread)
-          val turn = ((gripAngle - oldAngle + 540f) % 360f) - 180f
-          instrument.angle += turn
-          // Turn about the middle of the fingers, not the instrument's centre.
-          val r = Math.toRadians(turn.toDouble())
-          val dx = instrument.cx - gripX
-          val dy = instrument.cy - gripY
-          instrument.cx = gripX + (dx * cos(r) - dy * sin(r)).toFloat()
-          instrument.cy = gripY + (dx * sin(r) + dy * cos(r)).toFloat()
+          gripRawAngle += ((gripAngle - oldAngle + 540f) % 360f) - 180f
+          // Near level or a 15 degree step it settles there (InstrumentAngles), with a tick as it clicks in.
+          val settled = InstrumentAngles.settle(gripRawAngle)
+          val turn = settled - instrument.angle
+          if (turn != 0f) {
+            val wasSnapped = InstrumentAngles.isSnapped(instrument.angle)
+            instrument.angle = settled
+            if (!wasSnapped && InstrumentAngles.isSnapped(settled)) performHapticFeedback(HapticFeedbackConstants.CLOCK_TICK)
+            // Turn about the middle of the fingers, not the instrument's centre.
+            val r = Math.toRadians(turn.toDouble())
+            val dx = instrument.cx - gripX
+            val dy = instrument.cy - gripY
+            instrument.cx = gripX + (dx * cos(r) - dy * sin(r)).toFloat()
+            instrument.cy = gripY + (dx * sin(r) + dy * cos(r)).toFloat()
+          }
         }
         instrumentView.invalidate()
         return true
@@ -3087,14 +3109,40 @@ class InkCanvasView(
       }
       MotionEvent.ACTION_UP,
       MotionEvent.ACTION_CANCEL -> {
-        if (heldInstrument == null) return false
+        val instrument = heldInstrument ?: return false
         heldInstrument = null
         instrumentFingers.clear()
+        // A double tap with one finger puts it back to level, turning about its middle.
+        if (event.actionMasked == MotionEvent.ACTION_UP && instrumentTapCandidate && event.eventTime - event.downTime <= ViewConfiguration.getTapTimeout() * 2L) {
+          if (lastInstrumentTap === instrument && event.downTime - lastInstrumentTapTime <= ViewConfiguration.getDoubleTapTimeout()) {
+            lastInstrumentTap = null
+            if (instrument.angle != 0f) {
+              instrument.angle = 0f
+              performHapticFeedback(HapticFeedbackConstants.CLOCK_TICK)
+              instrumentView.invalidate()
+            }
+          } else {
+            lastInstrumentTap = instrument
+            lastInstrumentTapTime = event.eventTime
+          }
+        }
+        instrumentTapCandidate = false
         return true
       }
     }
     return false
   }
+
+  /** Turns the ruler to [degrees] (0 = level) about its middle: the angle presets in the Ruler & shapes panel. */
+  fun setRulerAngle(degrees: Float) {
+    val r = ruler ?: return
+    r.angle = degrees
+    instrumentView.invalidate()
+  }
+
+  /** The ruler's angle (degrees, 0 = level), or null when it is hidden. */
+  val rulerAngle: Float?
+    get() = ruler?.angle
 
   /**
    * Works out the grip: the middle of the holding fingers (page units) and, with two fingers,
@@ -4819,6 +4867,34 @@ class InkCanvasView(
     val sx = if (sideways) -1f else 1f
     val sy = if (sideways) 1f else -1f
     transformSelection(Matrix().apply { setScale(sx, sy, cx, cy) }, 1f)
+    selectionView.invalidate()
+    reportSelection()
+  }
+
+  /**
+   * Gives the selected strokes the colour [paperColor] (a colour on a white page) in one undo step. Each stroke keeps its
+   * own opacity, so a highlight stays see-through; pictures and text in the selection are left as they are.
+   */
+  fun recolorSelection(paperColor: Int) {
+    if (selection.isEmpty()) return
+    val changes = HashMap<InkStroke, InkStroke>()
+    for (stroke in selection) {
+      val old = stroke.brush.colorIntArgb
+      val new = InkColors.recolored(old, paperColor)
+      if (new != old) changes[stroke] = stroke.withBrush(stroke.brush.copyWithColorIntArgb(new))
+    }
+    if (changes.isEmpty()) return
+    history.grouped {
+      if (history.replace(changes)) {
+        val kept = selection.filter { it !in changes }
+        selection.clear()
+        selection += kept
+        selection += changes.values
+      }
+    }
+    previewEdited()
+    updateSelectionBounds()
+    pageChanged()
     selectionView.invalidate()
     reportSelection()
   }

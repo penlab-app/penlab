@@ -41,6 +41,8 @@ import androidx.compose.material3.TextButton
 import androidx.compose.material3.ripple
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.setValue
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -72,6 +74,7 @@ import androidx.compose.ui.window.Popup
 import androidx.compose.ui.window.PopupPositionProvider
 import androidx.compose.ui.window.PopupProperties
 import dev.penlab.app.ink.InkColors
+import dev.penlab.app.ink.InstrumentAngles
 import dev.penlab.app.ink.InkTool
 import dev.penlab.app.ink.InkTools
 import dev.penlab.app.ink.LineType
@@ -681,7 +684,10 @@ fun InstrumentsPanel(
   modifier: Modifier = Modifier,
   shapeSnappingOn: Boolean = true,
   onShapeSnapping: ((Boolean) -> Unit)? = null,
+  rulerAngle: Float? = null,
+  onRulerAngle: ((Float) -> Unit)? = null,
 ) {
+  val scheme = MaterialTheme.colorScheme
   PenLabPopoverSurface(
     isPalm = isPalm,
     modifier = modifier.width(308.dp).heightIn(max = 580.dp),
@@ -699,6 +705,33 @@ fun InstrumentsPanel(
         checked = rulerOn,
         onCheckedChange = onRuler,
       )
+      // One-tap angles for the ruler (it also settles at level and every 15 degrees while turned).
+      if (rulerOn && onRulerAngle != null) {
+        val shownAngle = rulerAngle?.let { ((Math.round(it) % 360) + 360) % 360 }
+        Row(
+          modifier = Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()).semantics { contentDescription = "Ruler angle" },
+        ) {
+          for (preset in InstrumentAngles.presets) {
+            val degrees = preset.toInt()
+            val selected = shownAngle == degrees
+            PenLabCompactChip(
+              onClick = { onRulerAngle(preset) },
+              selected = selected,
+              modifier =
+                Modifier.semantics {
+                  contentDescription = "Turn ruler to $degrees degrees"
+                  this.selected = selected
+                },
+            ) {
+              Text(
+                text = "$degrees°",
+                color = if (selected) PenLabComponentTokens.chipSelectedContent else scheme.onSurface,
+                style = PenLabTextStyles.tabularMedium,
+              )
+            }
+          }
+        }
+      }
       PenLabSwitchRow(
         label = "Protractor",
         subtitle = "Measure angles & trace arcs",
@@ -717,7 +750,7 @@ fun InstrumentsPanel(
         )
       }
       Text(
-        text = "Drag instruments with one finger, turn with two.",
+        text = "Drag instruments with one finger, turn with two. Double-tap one to level it.",
         color = MaterialTheme.colorScheme.onSurfaceVariant,
         style = MaterialTheme.typography.bodySmall,
         modifier = Modifier.padding(top = PenLabSpacing.xs, start = PenLabSpacing.xs),
@@ -1547,7 +1580,11 @@ fun SelectionActions(
   pluginActions: List<SelectionPluginAction>,
   isPalm: () -> Boolean,
   modifier: Modifier = Modifier,
+  colorChoices: List<NamedColor> = emptyList(),
+  darkPage: Boolean = false,
+  onRecolor: (paperColor: Int) -> Unit = {},
 ) {
+  var colorOpen by remember { mutableStateOf(false) }
   val state =
     remember(hasClipboard, canFillSelection, pluginActions) {
       resolveSelectionBarState(
@@ -1605,6 +1642,46 @@ fun SelectionActions(
           onDuplicate()
         },
       )
+      // Colour: only when the selection has strokes to recolour (the same rule as Fill).
+      if (canFillSelection && colorChoices.isNotEmpty()) {
+        Box(contentAlignment = Alignment.Center) {
+          SelectionPillAction(
+            stacked = true,
+            label = "Colour",
+            icon = PenLabIcons.Palette,
+            contentDescription = "Change colour of selection",
+            onClick = {
+              onMoreExpandedChange(false)
+              colorOpen = !colorOpen
+            },
+          )
+          if (colorOpen) {
+            val density = LocalDensity.current
+            val positionProvider =
+              remember(density) {
+                SelectionMorePopupPositionProvider(
+                  gapPx = with(density) { 8.dp.roundToPx() },
+                  marginPx = with(density) { PenLabSpacing.edgeMargin.roundToPx() },
+                )
+              }
+            Popup(
+              popupPositionProvider = positionProvider,
+              onDismissRequest = { colorOpen = false },
+              properties = PopupProperties(focusable = true, dismissOnBackPress = true, dismissOnClickOutside = true),
+            ) {
+              SelectionColourPopover(
+                colors = colorChoices,
+                darkPage = darkPage,
+                onPick = {
+                  colorOpen = false
+                  onRecolor(it)
+                },
+                isPalm = isPalm,
+              )
+            }
+          }
+        }
+      }
       SelectionPillAction(
         stacked = true,
         label = "Delete",
@@ -1678,6 +1755,55 @@ fun SelectionActions(
               isPalm = isPalm,
             )
           }
+        }
+      }
+    }
+  }
+}
+
+/**
+ * The selection's Colour popover: the pen palette (and the pen's own colour when it is a custom one) as round swatches,
+ * [SWATCH_COLUMNS] to a row, each a full touch target. A tap recolours the selected strokes and closes it.
+ */
+@Composable
+private fun SelectionColourPopover(
+  colors: List<NamedColor>,
+  darkPage: Boolean,
+  onPick: (Int) -> Unit,
+  isPalm: () -> Boolean,
+) {
+  val swatchEdge = LocalPenLabColors.current.swatchEdge
+  PenLabPopoverSurface(
+    isPalm = isPalm,
+    modifier = Modifier.width(248.dp),
+    contentPadding = PaddingValues(vertical = PenLabSpacing.sm, horizontal = PenLabSpacing.sm),
+    verticalArrangement = Arrangement.spacedBy(2.dp),
+  ) {
+    Column(Modifier.semantics { contentDescription = "Selection colour" }) {
+      for (row in colors.chunked(SWATCH_COLUMNS)) {
+        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceEvenly) {
+          for (color in row) {
+            val shown = Color(InkColors.onScreen(color.paperColor, darkPage) or 0xFF000000.toInt())
+            Box(
+              modifier =
+                Modifier
+                  .weight(1f)
+                  .height(PenLabSpacing.touchTarget)
+                  .clip(CircleShape)
+                  .clickable(role = Role.Button, onClick = { onPick(color.paperColor) })
+                  .semantics { contentDescription = color.name },
+              contentAlignment = Alignment.Center,
+            ) {
+              Box(
+                Modifier
+                  .size(PenLabLayout.swatchSizeCompact)
+                  .clip(CircleShape)
+                  .background(shown)
+                  .border(1.dp, swatchEdge, CircleShape)
+              )
+            }
+          }
+          repeat(SWATCH_COLUMNS - row.size) { Spacer(Modifier.weight(1f)) }
         }
       }
     }

@@ -84,4 +84,14 @@ class InkColorsTest {
     assertTrue("lightened", red > 0xAD)
     assertTrue("still warm (red above blue)", red > blue)
   }
+
+  @Test
+  fun recolouringKeepsEachStrokesOpacity() {
+    // A pen stroke takes the picked colour as it is.
+    assertEquals("FFD32F2F", hex(InkColors.recolored(0xFF111111.toInt(), 0xFFD32F2F.toInt())))
+    // A 40% highlight stays a 40% highlight, now red.
+    assertEquals("66D32F2F", hex(InkColors.recolored(0x66FFD600, 0xFFD32F2F.toInt())))
+    // A picked colour's own alpha never leaks into the stroke.
+    assertEquals("FF1565C0", hex(InkColors.recolored(0xFF000000.toInt(), 0x331565C0)))
+  }
 }

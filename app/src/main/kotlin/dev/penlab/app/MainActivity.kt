@@ -4591,12 +4591,14 @@ private fun NoteScreen(
           )
         }
         INSTRUMENTS_CELL -> {
+          var rulerAngle by remember { mutableStateOf(canvas.rulerAngle) }
           InstrumentsPanel(
             rulerOn = rulerOn,
             protractorOn = protractorOn,
             onRuler = {
               rulerOn = it
               canvas.rulerVisible = it
+              rulerAngle = canvas.rulerAngle
             },
             onProtractor = {
               protractorOn = it
@@ -4604,6 +4606,11 @@ private fun NoteScreen(
             },
             shapeSnappingOn = viewSettings.shapeSnapping,
             onShapeSnapping = viewSettings::setShapeSnapping,
+            rulerAngle = rulerAngle,
+            onRulerAngle = {
+              canvas.setRulerAngle(it)
+              rulerAngle = it
+            },
             isPalm = isPalm,
           )
         }
@@ -4722,6 +4729,13 @@ private fun NoteScreen(
           )
         },
         onDeselect = canvas::clearSelection,
+        colorChoices =
+          dev.penlab.app.ui.swatchesWithCustom(
+            dev.penlab.app.ink.InkTools.penColors,
+            tools.getOrNull(lastPenIndex)?.takeIf { it.kind == InkTool.Kind.PEN }?.paperColor ?: dev.penlab.app.ink.InkTools.penColors[0].paperColor,
+          ),
+        darkPage = canvas.darkPage,
+        onRecolor = canvas::recolorSelection,
         pluginActions =
           pluginActions(false).map { entry ->
             SelectionPluginAction(

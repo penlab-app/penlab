@@ -18,6 +18,12 @@ object InkColors {
   /** The dark page is graphite, not pure black: softer on the eyes and on an OLED panel. */
   private const val DARK_PAGE = 0xFF18191B.toInt()
 
+  /**
+   * A stroke's colour [stroke] given the colour [picked] (selection › Colour): the picked colour's red, green and blue,
+   * the stroke's own opacity, so a 40% highlight stays a 40% highlight in the new colour.
+   */
+  fun recolored(stroke: Int, picked: Int): Int = (stroke and 0xFF000000.toInt()) or (picked and 0x00FFFFFF)
+
   /** The page background as shown on screen. */
   fun pageOnScreen(darkPage: Boolean): Int = if (darkPage) DARK_PAGE else PAPER_WHITE
 

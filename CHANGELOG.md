@@ -6,6 +6,11 @@ All notable changes to PenLab are listed here. The format follows
 
 ## [Unreleased]
 
+### Added
+
+- Selection › Colour: recolour the selected strokes with a pen colour (or the pen's own custom colour) in one undo step. Highlights keep their transparency; pictures and text are left as they are.
+- Ruler: while you turn it with two fingers it settles at level (within 4°) and at every 15° step (within 2°), with a light tick as it clicks in. Double-tap the ruler or protractor with one finger to put it back to level. The Ruler & shapes panel has one-tap angles (0°, 30°, 45°, 60°, 90°) while the ruler is out.
+
 ### Fixed
 
 - Strokes no longer turn jagged or grow thin spikes the moment the pen lifts, seen on some S Pen phones. The finished stroke is drawn by a different path than the live one, and Jetpack Ink 1.0 had a floating-point precision bug there on some devices. PenLab now uses Jetpack Ink 1.1 (alpha 13), which fixes it, and pins its stock pen and highlighter shapes so saved notebooks look the same.

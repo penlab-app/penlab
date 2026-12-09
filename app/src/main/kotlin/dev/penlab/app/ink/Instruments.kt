@@ -64,6 +64,36 @@ sealed class Instrument(val unitsPerMm: Float) {
   protected val local = FloatArray(2)
 }
 
+/**
+ * Where a turning instrument settles. While two fingers turn it, the angle the fingers ask for ([raw], any number of
+ * turns) sticks to level (0, 90, 180, 270 degrees) when within [LEVEL_PULL_DEG] of it, and to the other 15 degree steps
+ * (15, 30, 45, 60, 75, ...) when within [STEP_PULL_DEG], so a ruler that drifted a degree or two goes back to level by
+ * itself and the common angles are easy to hit. Pure Kotlin, unit-tested.
+ */
+object InstrumentAngles {
+  const val LEVEL_PULL_DEG = 4f
+  const val STEP_PULL_DEG = 2f
+  const val STEP_DEG = 15f
+
+  /** The angles offered as one-tap presets (Ruler & shapes panel). */
+  val presets = listOf(0f, 30f, 45f, 60f, 90f)
+
+  /** The angle the instrument shows for the fingers' [raw] angle: snapped as above, else [raw] itself. */
+  fun settle(raw: Float): Float {
+    val nearestStep = Math.round(raw / STEP_DEG) * STEP_DEG
+    val off = abs(raw - nearestStep)
+    val isLevel = ((Math.round(nearestStep) % 90) + 90) % 90 == 0
+    val pull = if (isLevel) LEVEL_PULL_DEG else STEP_PULL_DEG
+    return if (off <= pull) nearestStep else raw
+  }
+
+  /** True if [angle] is one of the snapped steps (for the tick when the instrument clicks into place). */
+  fun isSnapped(angle: Float): Boolean {
+    val nearestStep = Math.round(angle / STEP_DEG) * STEP_DEG
+    return abs(angle - nearestStep) < 0.001f
+  }
+}
+
 /** Colours and paints shared by the instruments, set from the page theme. */
 class InstrumentStyle(darkPage: Boolean) {
   val body = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = if (darkPage) 0x30E4E5E7 else 0x26000000 }

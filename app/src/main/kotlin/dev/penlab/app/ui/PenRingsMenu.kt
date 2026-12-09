@@ -72,7 +72,7 @@ internal fun ToolDock.penRingGeometry(unit: Float): PenRingMath.Geometry? {
   val onTop = side == DockSide.TOP_LEFT || side == DockSide.TOP_RIGHT
   val farX = if (onLeft) screenWidth - c.hubX else c.hubX
   val farY = if (onTop) screenHeight - c.hubY else c.hubY
-  return PenRingMath.geometry(unit, farX, farY)
+  return PenRingMath.geometry(unit, farX, farY, wheelScale)
 }
 
 /**
@@ -404,7 +404,7 @@ internal fun PenRingsMenu(
     Box(
       Modifier
         .offset { IntOffset(moreAt.x.roundToInt(), moreAt.y.roundToInt()) }
-        .size((PenRingMath.MORE_HIT_DP * 2).dp)
+        .size((PenRingMath.MORE_HIT_DP * 2 * geo.scale).dp)
         .semantics {
           contentDescription = "More options"
           role = Role.Button
@@ -412,7 +412,7 @@ internal fun PenRingsMenu(
         }
         .drawBehind {
           val c = Offset(size.width / 2f, size.height / 2f)
-          val r = PenRingMath.MORE_VISIBLE_DP.dp.toPx()
+          val r = geo.moreVisible
           drawCircle(wheelCore, r, c)
           drawCircle(hairline, r - 0.5.dp.toPx(), c, style = Stroke(1.dp.toPx()))
           val dot = 2.dp.toPx()
@@ -423,7 +423,7 @@ internal fun PenRingsMenu(
     // The hub: a live preview of the choice, over the wheel's own button. Tap to close.
     Box(
       Modifier
-        .size((PenRingMath.HUB_DP * 2).dp)
+        .size((PenRingMath.HUB_DP * 2 * geo.scale).dp)
         .semantics {
           contentDescription =
             "Close pen options. Now: " + PenRingChoices.describePen(PenRingChoices.penPickOf(tool)) + ", " +

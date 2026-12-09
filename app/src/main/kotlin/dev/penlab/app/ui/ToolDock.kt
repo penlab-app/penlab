@@ -371,7 +371,8 @@ class ToolDock(context: Context) {
   /** Works out the wheel's sizes and how far the edges are kept clear (needs [screenWidth] and [screenHeight]). */
   internal fun applyWheelMetrics(density: androidx.compose.ui.unit.Density, insets: DockInsets, corner: DockSide) {
     with(density) {
-      hubHalfPx = (HubSize / 2).toPx()
+      val k = wheelScale
+      hubHalfPx = (HubSize * k / 2).toPx()
       edgeGapPx = EdgeGap.toPx()
       val imm = insets.immersive
       gestureLeftPx = WheelGeometry.edgeInset(insets.gestureLeft.toPx(), insets.left.toPx(), screenWidth.toFloat(), imm)
@@ -383,22 +384,22 @@ class ToolDock(context: Context) {
       val onLeft = corner == DockSide.TOP_LEFT || corner == DockSide.BOTTOM_LEFT
       val onTop = corner == DockSide.TOP_LEFT || corner == DockSide.TOP_RIGHT
       wheelRing = WheelGeometry.ring(
-        minRadius = WheelGeometry.RING_RADIUS_DP.dp.toPx(),
-        cell = WheelGeometry.CELL_DP.dp.toPx(),
-        discMargin = WheelGeometry.DISC_MARGIN_DP.dp.toPx(),
+        minRadius = (WheelGeometry.RING_RADIUS_DP * k).dp.toPx(),
+        cell = (WheelGeometry.CELL_DP * k).dp.toPx(),
+        discMargin = (WheelGeometry.DISC_MARGIN_DP * k).dp.toPx(),
         insetU = maxOf(if (onLeft) gestureLeftPx else gestureRightPx, margin),
         insetV = maxOf(if (onTop) topReservePx else gestureBottomPx, margin),
         hubHalf = hubHalfPx,
-        cellGap = WheelGeometry.CELL_GAP_DP.dp.toPx(),
-        hubClearance = WheelGeometry.HUB_CLEARANCE_DP.dp.toPx(),
+        cellGap = (WheelGeometry.CELL_GAP_DP * k).dp.toPx(),
+        hubClearance = (WheelGeometry.HUB_CLEARANCE_DP * k).dp.toPx(),
       )
       wheelColorRing = WheelGeometry.colorRing(
         tool = wheelRing,
-        toolCell = WheelGeometry.CELL_DP.dp.toPx(),
-        colorCell = WheelGeometry.COLOR_CELL_DP.dp.toPx(),
+        toolCell = (WheelGeometry.CELL_DP * k).dp.toPx(),
+        colorCell = (WheelGeometry.COLOR_CELL_DP * k).dp.toPx(),
         hubHalf = hubHalfPx,
-        hubClearance = WheelGeometry.HUB_CLEARANCE_DP.dp.toPx(),
-        cellGap = WheelGeometry.CELL_GAP_DP.dp.toPx(),
+        hubClearance = (WheelGeometry.HUB_CLEARANCE_DP * k).dp.toPx(),
+        cellGap = (WheelGeometry.CELL_GAP_DP * k).dp.toPx(),
       )
       wheelRadiusPx = wheelRing.disc // the original disc: the colour row sits inside it
     }
@@ -469,6 +470,13 @@ class ToolDock(context: Context) {
 
   internal var screenWidth = 0
   internal var screenHeight = 0
+
+  /**
+   * How big the corner wheel is drawn: 1 on tablets, [PHONE_WHEEL_SCALE] when the window's shorter side is under 600 dp
+   * (a phone in either orientation), so the wheel, its hub and the pen rings take less of a small screen and the rings
+   * fit at all. Set by [DockedToolbar] from the window size before any wheel layout reads it.
+   */
+  internal var wheelScale = 1f
   internal var cornerReachPx = 0f
   internal var edgeSnapPx = 0f
 
@@ -680,6 +688,40 @@ fun DockedToolbar(
   onOverflow: (List<DockItem>) -> Unit = {},
   panel: @Composable () -> Unit,
 ) {
+  val windowConfig = androidx.compose.ui.platform.LocalConfiguration.current
+  dock.wheelScale = if (minOf(windowConfig.screenWidthDp, windowConfig.screenHeightDp) < PHONE_WHEEL_BELOW_DP) PHONE_WHEEL_SCALE else 1f
+  androidx.compose.runtime.CompositionLocalProvider(LocalWheelScale provides dock.wheelScale) {
+    DockedToolbarBody(dock, items, tools, selectedIndex, darkPage, mmPerDp, canUndo, canRedo, canClear, onItem, isPalm, scope, onDragStart, insets, panelKey, onSidesCovered, modifier, onBottomCovered, instrumentsActive, laserOn, penRings, toolDemos, onOverflow, panel)
+  }
+}
+
+@Composable
+private fun DockedToolbarBody(
+  dock: ToolDock,
+  items: List<DockItem>,
+  tools: List<InkTool>,
+  selectedIndex: Int,
+  darkPage: Boolean,
+  mmPerDp: Float,
+  canUndo: Boolean,
+  canRedo: Boolean,
+  canClear: Boolean,
+  onItem: (DockItem) -> Unit,
+  isPalm: () -> Boolean,
+  scope: CoroutineScope,
+  onDragStart: () -> Unit,
+  insets: DockInsets,
+  panelKey: Int?,
+  onSidesCovered: (left: Float, right: Float) -> Unit,
+  modifier: Modifier,
+  onBottomCovered: (Float) -> Unit,
+  instrumentsActive: Boolean,
+  laserOn: Boolean,
+  penRings: (@Composable (toolIndex: Int) -> Unit)?,
+  toolDemos: ToolDemoState?,
+  onOverflow: (List<DockItem>) -> Unit,
+  panel: @Composable () -> Unit,
+) {
   val side = dock.side
   // The new shape grows in where the ball was let go.
   val appear = remember(side) { Animatable(if (dock.cellCenters.isEmpty()) 1f else 0f) }
@@ -829,7 +871,7 @@ fun DockedToolbar(
       // The wheel's pen and highlighter options are the spinning rings; every other shape and tool keeps the panel.
       val ringsFit = penRings != null && side.isCorner && panelKey >= 0 && PenRingChoices.supports(tools.getOrNull(panelKey)) &&
         dock.penRingGeometry(density.density) != null
-      if (ringsFit) penRings!!(panelKey) else PanelBeside(dock, side, panelKey, panel)
+      if (ringsFit) penRings!!(panelKey) else PanelBeside(dock, side, panelKey, insets.top + (if (insets.topChromeVisible) insets.topButtons else 0.dp), panel)
     }
     if (toolDemos != null && !dock.dragging) ToolDemoLayer(toolDemos, dock, side)
   }
@@ -1287,10 +1329,10 @@ private fun Wheel(
             )
             // The darker groove is the tool ring's; the lighter zone inside its inner rim holds the colour dots.
             val ring = dock.wheelRing.radius
-            val band = WheelCell.toPx() + 10.dp.toPx()
+            val band = (WheelCell * dock.wheelScale).toPx() + (10 * dock.wheelScale).dp.toPx()
             // The light zone is only as wide as the colour dots need (design review 26 Nov: thinner); the groove fills the rest.
             val outer = ring + band / 2f
-            val inner = (dock.wheelColorRing.radius + WheelGeometry.COLOR_CELL_DP.dp.toPx() / 2f + 8.dp.toPx()).coerceAtMost(ring - band / 2f)
+            val inner = (dock.wheelColorRing.radius + (WheelGeometry.COLOR_CELL_DP * dock.wheelScale).dp.toPx() / 2f + (8 * dock.wheelScale).dp.toPx()).coerceAtMost(ring - band / 2f)
             drawCircle(wheelGroove, radius = (outer + inner) / 2f, center = c, style = Stroke(outer - inner))
             drawCircle(PenLabColors.hairline, radius = outer, center = c, style = Stroke(1.dp.toPx()))
             drawCircle(wheelInnerRim, radius = inner, center = c, style = Stroke(1.dp.toPx()))
@@ -1365,7 +1407,7 @@ private fun Wheel(
             scaleX = lifted.value
             scaleY = lifted.value
           }
-          .size(HubSize)
+          .size(HubSize * dock.wheelScale)
           .softShadow(shape, elevation = if (lifted.value > 1.01f) 14.dp else 8.dp)
           .clip(shape)
           .hubFace(coreColor = wheelCore, wellColor = hubWell)
@@ -1476,7 +1518,7 @@ private fun Wheel(
                   val scroll = scrollOf(useOuter)
                   if (dist > dock.wheelColorRing.radius * 0.6f) {
                     // Auto-scroll zone: beyond the outermost visible cell's angular extent, off either end of the arc.
-                    val cellDp = if (useOuter) WheelGeometry.CELL_DP else WheelGeometry.COLOR_CELL_DP
+                    val cellDp = (if (useOuter) WheelGeometry.CELL_DP else WheelGeometry.COLOR_CELL_DP) * dock.wheelScale
                     val cellHalfDeg = Math.toDegrees(kotlin.math.asin((cellDp * density.density / 2f / ring.radius).toDouble().coerceAtMost(1.0))).toFloat()
                     val zoneDeg = maxOf(ring.stepDeg * 0.8f, 8f)
                     val mid = (ring.startDeg + ring.endDeg) / 2f
@@ -1616,7 +1658,7 @@ private fun Wheel(
       // out of the system gesture zones (Back on the sides, Home at the bottom) and, at the top,
       // out from under the top buttons; only its rim runs off the screen edges.
       val c = dock.cornerLayout(side)
-      val hubHalf = HubSize.roundToPx() / 2
+      val hubHalf = (HubSize * dock.wheelScale).roundToPx() / 2
       dock.wheelHub = Offset(c.hubX, c.hubY)
       val origin = Offset(c.hubX, c.hubY)
       dock.wheelOrigin = origin
@@ -1638,6 +1680,13 @@ private fun Wheel(
 // Sizes live in WheelGeometry so they are unit-tested: about 25% bigger than the first wheel, with
 // ring cells of 50 dp (the touch-target minimum is 48 dp) about 59 dp apart.
 private val WheelCell = WheelGeometry.CELL_DP.dp
+
+/** The corner wheel's size factor ([ToolDock.wheelScale]) for its cells, provided round the toolbar. */
+internal val LocalWheelScale = androidx.compose.runtime.staticCompositionLocalOf { 1f }
+
+/** The corner wheel is drawn at this size when the window's shorter side is under [PHONE_WHEEL_BELOW_DP]. */
+internal const val PHONE_WHEEL_SCALE = 0.8f
+internal const val PHONE_WHEEL_BELOW_DP = 600
 
 /** Press-and-pull: no cell is pointed at within [PullDeadZone] of the button; a cell counts within [PullReach]. */
 private val PullDeadZone = 55.dp
@@ -1872,7 +1921,7 @@ internal fun computePanelBesidePosition(
  * middle of the screen from a corner wheel. Always inside the screen.
  */
 @Composable
-private fun PanelBeside(dock: ToolDock, side: DockSide, key: Int, panel: @Composable () -> Unit) {
+private fun PanelBeside(dock: ToolDock, side: DockSide, key: Int, topReserve: Dp, panel: @Composable () -> Unit) {
   val appear = remember(key) { Animatable(0f) }
   androidx.compose.runtime.LaunchedEffect(key) { appear.animateTo(1f, Motion.spring(dampingRatio = 1f, stiffness = 440f)) }
   val barEmpty = dock.barBounds.isEmpty
@@ -1908,7 +1957,8 @@ private fun PanelBeside(dock: ToolDock, side: DockSide, key: Int, panel: @Compos
   Layout(content = content, modifier = Modifier.fillMaxSize()) { measurables, constraints ->
     // The panel keeps clear of the status and navigation bars and a cutout (phones in landscape put the nav bar
     // and the cutout at the sides). The placement below works in the whole screen; the result is fitted after.
-    val safeTop = safe.getTop(this)
+    // Nor does it ride up over the file and page buttons along the top (a short landscape window used to put it there).
+    val safeTop = maxOf(safe.getTop(this), topReserve.roundToPx())
     val safeBottom = safe.getBottom(this)
     val safeLeft = safe.getLeft(this, layoutDirection)
     val safeRight = safe.getRight(this, layoutDirection)
@@ -1940,7 +1990,13 @@ private fun PanelBeside(dock: ToolDock, side: DockSide, key: Int, panel: @Compos
           minWidth = 0,
           minHeight = 0,
           maxWidth = minOf(constraints.maxWidth - safeLeft - safeRight, plan.maxWidthPx).coerceAtLeast(0),
-          maxHeight = minOf(constraints.maxHeight - safeTop - safeBottom, plan.maxHeightPx).coerceAtLeast(0),
+          maxHeight = minOf(
+            constraints.maxHeight - safeTop - safeBottom - 2 * margin,
+            plan.maxHeightPx,
+            // Rising from a bottom bar: only the room between the top buttons and the bar.
+            if (!plan.openBelow && side == DockSide.BOTTOM && !dock.barBounds.isEmpty) dock.barBounds.top.roundToInt() - gap - margin - safeTop
+            else Int.MAX_VALUE,
+          ).coerceAtLeast(0),
         )
       )
     layout(constraints.maxWidth, constraints.maxHeight) {
@@ -2156,12 +2212,12 @@ private fun ActionCell(
     label = "actionActive",
   )
   val cellW = when {
-    round -> WheelCell
+    round -> WheelCell * LocalWheelScale.current
     compactHorizontal -> HorizontalCellWidth
     else -> RailCellWidth
   }
   val cellH = when {
-    round -> WheelCell
+    round -> WheelCell * LocalWheelScale.current
     compactHorizontal -> BarHeight
     else -> RailCellHeight
   }
@@ -2179,7 +2235,7 @@ private fun ActionCell(
         selected = active,
         enabled = enabled,
         interactionSource = interaction,
-        indication = ripple(bounded = true, radius = if (round) 25.dp else 22.dp),
+        indication = ripple(bounded = true, radius = if (round) 25.dp * LocalWheelScale.current else 22.dp),
         role = Role.Button,
         onClick = onClick,
       )
@@ -2192,12 +2248,12 @@ private fun ActionCell(
   ) {
     Box(
       Modifier
-        .size(if (round) 42.dp else PenLabLayout.controlVisual)
+        .size(if (round) 42.dp * LocalWheelScale.current else PenLabLayout.controlVisual)
         .graphicsLayer { alpha = activeAlpha }
         .clip(CircleShape)
         .background(PenLabComponentTokens.toolCellSelectedBg),
     )
-    Icon(icon, contentDescription = null, tint = tint, modifier = Modifier.size(if (round) 19.dp else 20.dp))
+    Icon(icon, contentDescription = null, tint = tint, modifier = Modifier.size(if (round) 19.dp * LocalWheelScale.current else 20.dp))
     if (showActiveDot) {
       Box(
         Modifier
@@ -2257,12 +2313,12 @@ private fun ToolCellView(
   // A picked tool's sample gives a small hop (springy select).
   val hop by animateFloatAsState(if (selected) 1f else 0f, Motion.spring(dampingRatio = 0.45f, stiffness = 700f), label = "hop")
   val cellW = when {
-    round -> WheelCell
+    round -> WheelCell * LocalWheelScale.current
     compactHorizontal -> HorizontalCellWidth
     else -> RailCellWidth
   }
   val cellH = when {
-    round -> WheelCell
+    round -> WheelCell * LocalWheelScale.current
     compactHorizontal -> BarHeight
     else -> RailCellHeight
   }
@@ -2278,7 +2334,7 @@ private fun ToolCellView(
       .selectable(
         selected = selected,
         interactionSource = interaction,
-        indication = ripple(bounded = true, radius = if (round) 25.dp else 22.dp),
+        indication = ripple(bounded = true, radius = if (round) 25.dp * LocalWheelScale.current else 22.dp),
         role = Role.RadioButton,
         onClick = onClick,
       )
@@ -2295,7 +2351,7 @@ private fun ToolCellView(
     // Active tonal halo + crisp 2dp primary ring (read in graphicsLayer: zero recomposition per frame).
     Box(
       Modifier
-        .size(if (round) 42.dp else PenLabLayout.controlVisual)
+        .size(if (round) 42.dp * LocalWheelScale.current else PenLabLayout.controlVisual)
         .graphicsLayer { alpha = pick }
         .clip(CircleShape)
         .background(activeBg)

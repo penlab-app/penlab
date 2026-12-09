@@ -110,6 +110,25 @@ class PenRingMathTest {
     assertNull(PenRingMath.geometry(0f, 900f, 900f))
   }
 
+  @Test
+  fun aPhoneSizedWheelGetsRingsThatStillClearItsHubAndMoreButton() {
+    // A 360 dp phone in portrait: the hub sits about 325 dp from the far edges, too close for full-size rings.
+    assertNull(PenRingMath.geometry(1f, 325f, 325f))
+    val phone = PenRingMath.geometry(1f, 325f, 325f, scale = 0.8f)!!
+    assertTrue(phone.fit >= PenRingMath.PHONE_MIN_FIT && phone.fit < 1f)
+    assertTrue(phone.outerRadius <= 325f + 0.01f)
+    assertEquals(PenRingMath.HUB_DP * 0.8f, phone.hubRadius, 0.01f)
+    // The size ring's 44 dp items stay clear of the smaller More button even at the smallest fit.
+    val tightest = PenRingMath.Geometry(unit = 1f, fit = PenRingMath.PHONE_MIN_FIT, scale = 0.8f)
+    assertTrue(tightest.moreRadius + tightest.moreVisible <= tightest.radius(PenRing.SIZE) - 22f + 0.01f)
+    for (ring in PenRing.entries) {
+      val arc = tightest.radius(ring) * Math.toRadians(tightest.stepDeg(ring).toDouble()).toFloat()
+      assertTrue("${ring.label}: arc $arc", arc >= 44f - 0.01f)
+    }
+    // Too short even for that (a 320 dp landscape window): the panel instead.
+    assertNull(PenRingMath.geometry(1f, 900f, 260f, scale = 0.8f))
+  }
+
   // ---- Hit-testing ----
 
   @Test

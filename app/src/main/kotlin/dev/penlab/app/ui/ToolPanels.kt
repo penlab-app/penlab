@@ -347,20 +347,48 @@ fun ToolOptionsPanel(
   // Opening above a bottom dock, a panel that is taller than its cap scrolls: start at the end so
   // the controls next to the dock are the ones in view, not the rarely used ones at the far top.
   val scroll = rememberScrollState(initial = if (controlsNearBottom) Int.MAX_VALUE else 0)
+  val window = LocalConfiguration.current
+  val twoColumns = sections.size > 1 && toolPanelTwoColumns(window.screenWidthDp, window.screenHeightDp)
   PenLabPopoverSurface(
     isPalm = isPalm,
-    modifier = modifier.width(TOOL_PANEL_WIDTH_DP.dp).heightIn(max = 560.dp),
+    modifier = modifier.width((if (twoColumns) TOOL_PANEL_TWO_COLUMN_WIDTH_DP else TOOL_PANEL_WIDTH_DP).dp).heightIn(max = 560.dp),
     contentPadding = PaddingValues(horizontal = PenLabSpacing.md, vertical = PenLabSpacing.sm),
     verticalArrangement = Arrangement.Top,
   ) {
-    Column(
-      modifier = Modifier.fillMaxWidth().verticalScroll(scroll),
-      verticalArrangement = Arrangement.spacedBy(PenLabSpacing.sm),
-    ) {
-      for (section in if (controlsNearBottom) sections.asReversed() else sections) section()
+    if (twoColumns) {
+      // A short window (a phone on its side): the sections side by side, size and nib styles on the left, colour
+      // and line patterns on the right, so the whole panel shows without scrolling.
+      Row(
+        modifier = Modifier.fillMaxWidth().verticalScroll(scroll),
+        horizontalArrangement = Arrangement.spacedBy(PenLabSpacing.lg),
+      ) {
+        for (column in sections.withIndex().partition { it.index % 2 == 0 }.toList()) {
+          Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(PenLabSpacing.sm)) {
+            val ordered = column.map { it.value }
+            for (section in if (controlsNearBottom) ordered.asReversed() else ordered) section()
+          }
+        }
+      }
+    } else {
+      Column(
+        modifier = Modifier.fillMaxWidth().verticalScroll(scroll),
+        verticalArrangement = Arrangement.spacedBy(PenLabSpacing.sm),
+      ) {
+        for (section in if (controlsNearBottom) sections.asReversed() else sections) section()
+      }
     }
   }
 }
+
+/** Width of [ToolOptionsPanel] laid out in two columns (see [toolPanelTwoColumns]). */
+internal const val TOOL_PANEL_TWO_COLUMN_WIDTH_DP = 2 * TOOL_PANEL_WIDTH_DP - 16
+
+/**
+ * Whether the options panel lays its sections out in two columns: in a window too short for the one tall column
+ * (under 500 dp, a phone in landscape) that is wide enough for two, with room to spare beside them.
+ */
+internal fun toolPanelTwoColumns(windowWidthDp: Int, windowHeightDp: Int): Boolean =
+  windowHeightDp < 500 && windowWidthDp >= TOOL_PANEL_TWO_COLUMN_WIDTH_DP + 120
 
 /**
  * Whether the options panel opens ABOVE its dock, so the panel is drawn bottom-up and the

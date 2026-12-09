@@ -68,9 +68,11 @@ internal object PenRingMath {
    * The rings' sizes for one screen: [unit] is pixels per dp and [fit] the factor (at most 1) the
    * nominal ring radii are scaled by so the whole disc stays on screen. Create with [geometry].
    */
-  class Geometry(val unit: Float, val fit: Float) {
-    val hubRadius: Float = HUB_DP * unit
-    val moreRadius: Float = MORE_RADIUS_DP * unit
+  class Geometry(val unit: Float, val fit: Float, val scale: Float = 1f) {
+    val hubRadius: Float = HUB_DP * scale * unit
+    val moreRadius: Float = MORE_RADIUS_DP * scale * unit
+    val moreVisible: Float = MORE_VISIBLE_DP * scale * unit
+    val moreHit: Float = MORE_HIT_DP * scale * unit
 
     fun radius(ring: PenRing): Float = ring.radiusDp * fit * unit
 
@@ -81,7 +83,7 @@ internal object PenRingMath {
     }
 
     /** The disc behind the rings. */
-    val outerRadius: Float = (PenRing.LINE.radiusDp * fit + OUTER_PAD_DP) * unit
+    val outerRadius: Float = (PenRing.LINE.radiusDp * fit + OUTER_PAD_DP * scale) * unit
 
     /** Inner and outer radius of the band a press counts as on [ring]: halfway to the neighbouring rings. */
     fun bandInner(ring: PenRing): Float {
@@ -101,13 +103,22 @@ internal object PenRingMath {
    * opposite edges, or null when even slightly shrunk rings would run off the screen (a small or
    * freeform window): the caller then keeps the rectangular options panel.
    */
-  fun geometry(unit: Float, farX: Float, farY: Float): Geometry? {
+  fun geometry(unit: Float, farX: Float, farY: Float, scale: Float = 1f): Geometry? {
     if (unit <= 0f) return null
     // The pad belongs to the disc, not to the items: only the ring radii scale to make it fit.
     val availableDp = minOf(farX, farY) / unit
-    val fit = ((availableDp - OUTER_PAD_DP) / PenRing.LINE.radiusDp).coerceAtMost(1f)
-    return if (fit >= MIN_FIT) Geometry(unit, fit) else null
+    val fit = ((availableDp - OUTER_PAD_DP * scale) / PenRing.LINE.radiusDp).coerceAtMost(1f)
+    // A smaller wheel (a phone, [scale] under 1) has a smaller hub and More button, so the rings may close in further.
+    val minFit = if (scale < 1f) PHONE_MIN_FIT else MIN_FIT
+    return if (fit >= minFit) Geometry(unit, fit, scale) else null
   }
+
+  /**
+   * How far the rings may shrink round a phone-sized wheel. At this fit the size ring (88 dp) still clears the scaled
+   * More button (51 +/- 14 dp) by half a stylus target, and the rings stay more than 44 dp apart: enough for a 360 dp
+   * phone upright and for a 384 dp-tall one on its side.
+   */
+  const val PHONE_MIN_FIT = 0.76f
 
   // ---- Corner mirroring ----
 
@@ -174,7 +185,7 @@ internal object PenRingMath {
     val lane = Math.toRadians(LANE_DEG.toDouble())
     val mx = (geo.moreRadius * Math.cos(lane)).toFloat()
     val my = (geo.moreRadius * Math.sin(lane)).toFloat()
-    if (hypot(u - mx, v - my) <= MORE_HIT_DP * geo.unit) return Region.More
+    if (hypot(u - mx, v - my) <= geo.moreHit) return Region.More
     for (ring in PenRing.entries) {
       if (d >= geo.bandInner(ring) && d < geo.bandOuter(ring)) return Region.OnRing(ring)
     }

@@ -185,4 +185,13 @@ class ToolPanelHelpersTest {
     assertEquals(2, clampSearchStepperIndex(2, 4))
     assertEquals(3, clampSearchStepperIndex(9, 4))
   }
+
+  @Test
+  fun theOptionsPanelGoesToTwoColumnsOnlyInAShortWideWindow() {
+    assertTrue(toolPanelTwoColumns(780, 360)) // a phone on its side
+    assertTrue(toolPanelTwoColumns(824, 384))
+    assertFalse(toolPanelTwoColumns(360, 780)) // the same phone upright
+    assertFalse(toolPanelTwoColumns(1280, 800)) // a tablet: tall enough for one column
+    assertFalse(toolPanelTwoColumns(600, 360)) // short, but no room for two
+  }
 }

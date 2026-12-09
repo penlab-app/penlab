@@ -143,6 +143,13 @@ PenLab is built for tablets, but it is used on S Pen phones too. Tablets keep ev
   what fits in this order of need: the tool in use, eraser, lasso, the pens in order, Fill, Ruler & shapes. **More**
   always stays, and the cells that did not fit head the More panel as a "Tools" row (`DockOverflowRow`), working as
   on the bar. On a 360 dp phone: three pens, eraser, lasso, More.
+- **Corner wheel** (`PHONE_WHEEL_SCALE` in `ToolDock.kt`): when the window's shorter side is under 600 dp the wheel,
+  its cells and the round button are drawn at 0.8 (`ToolDock.wheelScale`, `LocalWheelScale`). The pen rings scale
+  their hub, More button and outer pad by the same amount and may shrink to `PHONE_MIN_FIT` (0.76) instead of 0.9,
+  so they fit a 360 dp phone upright and a 384 dp-tall phone on its side; anything shorter keeps the panel.
+- **Options panel in landscape** (`toolPanelTwoColumns` in `ToolPanels.kt`): in a window under 500 dp tall with room
+  for two, the panel's sections go into two columns (alternating: size and nib left, colour and line pattern right).
+  Every panel beside the toolbar stays below the top buttons, not only the status bar.
 - **Selection bar:** under 600 dp it keeps Copy, Paste, Colour, Delete and More; Cut, Duplicate and the flips move to
   the top of More.
 - **Library** (`LocalCompactLibrary`): 16 dp gutters, 140 dp card minimum and 12 dp between cards (two notebooks a

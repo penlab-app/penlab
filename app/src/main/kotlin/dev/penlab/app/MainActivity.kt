@@ -45,6 +45,9 @@ import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.safeDrawingPadding
 import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.WindowInsetsSides
+import androidx.compose.foundation.layout.only
+import androidx.compose.foundation.layout.ime
 import androidx.compose.foundation.layout.safeDrawing
 import androidx.compose.foundation.layout.statusBars
 import androidx.compose.foundation.layout.statusBarsIgnoringVisibility
@@ -3773,13 +3776,17 @@ internal fun pluginFallbackIcon(label: String): androidx.compose.ui.graphics.vec
  * Horizontal pixel offset for [FileOptionsPopover] inside the top-left chrome column so it
  * anchors cleanly under the `⋮` overflow button instead of under `<`.
  */
-internal fun fileOptionsPopoverOffsetPx(pillWidthPx: Int, popoverWidthPx: Int, buttonWidthPx: Int): Int {
+internal fun fileOptionsPopoverOffsetPx(pillWidthPx: Int, popoverWidthPx: Int, buttonWidthPx: Int, maxOffsetPx: Int = Int.MAX_VALUE): Int {
   if (pillWidthPx <= 0 || popoverWidthPx <= 0) return 0
-  return if (pillWidthPx >= popoverWidthPx) {
-    pillWidthPx - popoverWidthPx
-  } else {
-    (pillWidthPx - buttonWidthPx).coerceAtLeast(0)
-  }
+  val wanted =
+    if (pillWidthPx >= popoverWidthPx) {
+      pillWidthPx - popoverWidthPx
+    } else {
+      (pillWidthPx - buttonWidthPx).coerceAtLeast(0)
+    }
+  // [maxOffsetPx]: the most it may shift and stay on screen. On a phone the shift under ⋮ pushed the 284 dp
+  // popover up to 88 dp past the right edge.
+  return wanted.coerceAtMost(maxOffsetPx.coerceAtLeast(0))
 }
 
 /** The canvas screen: edge-to-edge paper, 3-island floating top chrome, and customizable toolbar. */
@@ -4803,6 +4810,24 @@ private fun NoteScreen(
 
     val topChromeZ = if (topBarOverlayOpen()) 3f else 2f
 
+    // Phones: what of the top bar fits, and how much room the file title gets (see TopChromeFit).
+    val windowWidthDp = androidx.compose.ui.platform.LocalConfiguration.current.screenWidthDp.toFloat()
+    val chromeFit = dev.penlab.app.ui.topChromeFit(windowWidthDp)
+    val topSidePadDp = topChromeHorizontalPaddingDp(PenLabSpacing.md.value, dock.side)
+    // The islands keep clear of a cutout or the 3-button nav bar at the sides (phone landscape).
+    val topSideInsets = WindowInsets.safeDrawing.only(WindowInsetsSides.Horizontal)
+    val titleMaxDp =
+      with(density) {
+        val sides = (topSideInsets.getLeft(density, layoutDirection) + topSideInsets.getRight(density, layoutDirection)).toDp().value
+        val beside = if (showTopLeftRow && mediaPillWidthPx > 0) mediaPillWidthPx.toDp().value + PenLabSpacing.sm.value else 0f
+        dev.penlab.app.ui.fileTitleMaxWidthDp(
+          rowWidthDp = windowWidthDp - 2 * topSidePadDp - sides,
+          rightIslandDp = rightIslandWidthPx.toDp().value,
+          besideDp = beside,
+          gapDp = PenLabSpacing.sm.value,
+        )
+      }
+
     if (chrome.topBar) {
       // ---- Left Floating Island + Popovers ----
       Column(
@@ -4812,6 +4837,7 @@ private fun NoteScreen(
             .zIndex(topChromeZ)
             .graphicsLayer { alpha = topChromeAlpha }
             .windowInsetsPadding(topStatusInsets)
+            .windowInsetsPadding(topSideInsets)
             .padding(top = PenLabSpacing.md, start = topChromeHorizontalPaddingDp(PenLabSpacing.md.value, dock.side).dp),
         horizontalAlignment = Alignment.Start,
       ) {
@@ -4833,6 +4859,7 @@ private fun NoteScreen(
           },
           isPalm = isPalm,
           isPdfNotebook = isPdfNotebook,
+          titleMaxWidth = titleMaxDp.dp,
           modifier =
             Modifier
               .onSizeChanged { leftIslandWidthPx = it.width }
@@ -4886,6 +4913,16 @@ private fun NoteScreen(
               projector.toggle()
             },
             onOpenSettings = ::openSettings,
+            onSearch =
+              if (chromeFit == dev.penlab.app.ui.TopChromeFit.NARROW && search != null) {
+                {
+                  closeOverlays(topBarToo = true)
+                  searchOpen = true
+                  runSearch()
+                }
+              } else {
+                null
+              },
             onReportBugs = {
               closeOverlays(topBarToo = true)
               val page = if (canvas.pageLayout != null) ", page ${currentPage + 1}" else ""
@@ -4923,7 +4960,13 @@ private fun NoteScreen(
                 .onSizeChanged { optionsPopoverWidthPx = it.width }
                 .offset {
                   val buttonW = with(density) { 48.dp.roundToPx() }
-                  IntOffset(fileOptionsPopoverOffsetPx(leftIslandWidthPx, optionsPopoverWidthPx, buttonW), 0)
+                  // Keep the popover on screen: the window less both side margins, the side insets and its width.
+                  val maxShift =
+                    with(density) {
+                      (windowWidthDp.dp - (2 * topSidePadDp).dp).roundToPx() -
+                        topSideInsets.getLeft(density, layoutDirection) - topSideInsets.getRight(density, layoutDirection) - optionsPopoverWidthPx
+                    }
+                  IntOffset(fileOptionsPopoverOffsetPx(leftIslandWidthPx, optionsPopoverWidthPx, buttonW, maxShift), 0)
                 }
                 .onGloballyPositioned { topBarBounds[2] = it.boundsInRoot() },
           )
@@ -4941,6 +4984,9 @@ private fun NoteScreen(
             .zIndex(topChromeZ)
             .graphicsLayer { alpha = topChromeAlpha }
             .windowInsetsPadding(topStatusInsets)
+            .windowInsetsPadding(topSideInsets)
+            // Search results stop above the keyboard (edge-to-edge: the window no longer shrinks for it).
+            .windowInsetsPadding(WindowInsets.ime.only(WindowInsetsSides.Bottom))
             .padding(top = PenLabSpacing.md, end = topChromeHorizontalPaddingDp(PenLabSpacing.md.value, dock.side).dp),
         horizontalAlignment = Alignment.End,
       ) {
@@ -4988,6 +5034,7 @@ private fun NoteScreen(
               }
             },
           isPalm = isPalm,
+          fit = chromeFit,
           modifier =
             Modifier
               .onSizeChanged { rightIslandWidthPx = it.width }
@@ -5026,6 +5073,15 @@ private fun NoteScreen(
               if (isPaged) canvas.fitToWidth() else canvas.goHome()
             },
             onOpenSettings = ::openSettings,
+            onFullScreen =
+              if (chromeFit != dev.penlab.app.ui.TopChromeFit.FULL) {
+                {
+                  closeOverlays(topBarToo = true)
+                  fullScreen = true
+                }
+              } else {
+                null
+              },
             isPalm = isPalm,
             modifier = Modifier.onGloballyPositioned { topBarBounds[3] = it.boundsInRoot() },
           )
@@ -5126,6 +5182,7 @@ private fun NoteScreen(
           .zIndex(2f)
           .graphicsLayer { alpha = topChromeAlpha }
           .windowInsetsPadding(topStatusInsets)
+          .windowInsetsPadding(WindowInsets.safeDrawing.only(WindowInsetsSides.Horizontal))
           .padding(top = PenLabSpacing.md, start = startPad)
           .onSizeChanged { mediaPillWidthPx = it.width }
           .onGloballyPositioned { topBarBounds[4] = it.boundsInRoot() },
@@ -5173,7 +5230,8 @@ private fun NoteScreen(
             .zIndex(2f)
             .graphicsLayer { alpha = topChromeAlpha }
             .windowInsetsPadding(topStatusInsets)
-            .padding(top = PenLabSpacing.md),
+            // On a phone there is no gap between the islands: the pill goes on the row below them.
+            .padding(top = if (chrome.topBar && windowWidthDp < dev.penlab.app.ui.TOP_CHROME_COMPACT_BELOW_DP) TOP_BUTTONS_HEIGHT + PenLabSpacing.sm else PenLabSpacing.md),
       )
     }
     jumpBack?.takeIf { chrome.messages }?.let { (view, page) ->
@@ -5195,6 +5253,7 @@ private fun NoteScreen(
             .align(Alignment.TopEnd)
             .zIndex(3f)
             .windowInsetsPadding(topStatusInsets)
+            .windowInsetsPadding(WindowInsets.safeDrawing.only(WindowInsetsSides.Horizontal))
             .padding(top = PenLabSpacing.md, end = topChromeHorizontalPaddingDp(PenLabSpacing.md.value, dock.side).dp)
             .graphicsLayer { alpha = FULLSCREEN_EXIT_ALPHA },
       ) {

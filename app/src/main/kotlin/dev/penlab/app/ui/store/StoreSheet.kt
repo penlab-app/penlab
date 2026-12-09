@@ -494,6 +494,7 @@ private fun SelectBar(
   onDone: () -> Unit,
 ) {
   val scheme = MaterialTheme.colorScheme
+  val compactBar = androidx.compose.ui.platform.LocalConfiguration.current.screenWidthDp < 600
   Row(
     Modifier
       .padding(PenLabSpacing.lg)
@@ -532,8 +533,10 @@ private fun SelectBar(
         description = if (selectedCount == 1) "Install 1 plugin" else "Install $selectedCount plugins",
         progress = { 0f },
         onClick = onInstall,
-        modifier = Modifier.widthIn(min = INSTALL_SELECTED_MIN),
-        label = if (selectedCount == 1) "Install 1 plugin" else "Install $selectedCount plugins",
+        // Phone: Cancel plus a 168 dp button left the "N plugins picked" line no width at all; there the button
+        // says just "Install" (the line beside it gives the count; TalkBack still hears the full description).
+        modifier = if (compactBar) Modifier else Modifier.widthIn(min = INSTALL_SELECTED_MIN),
+        label = if (compactBar) "Install" else if (selectedCount == 1) "Install 1 plugin" else "Install $selectedCount plugins",
       )
     }
   }

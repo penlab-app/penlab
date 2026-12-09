@@ -22,6 +22,7 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.imePadding
+import androidx.compose.foundation.layout.safeDrawingPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
@@ -636,6 +637,9 @@ fun PenLabCompactChip(
   }
 }
 
+/** Windows narrower than this (phones) get tighter dialog padding. */
+internal const val COMPACT_DIALOG_BELOW_DP = 600
+
 /**
  * Polished Material 3 dialog container using [PenLabShapes.extraLarge] (24dp), Bricolage Grotesque
  * title, scrollable body slot, and consistent Secondary + Primary/Destructive action row.
@@ -656,6 +660,10 @@ fun PenLabDialog(
   body: @Composable ColumnScope.() -> Unit,
 ) {
   val scheme = MaterialTheme.colorScheme
+  // Phones: 24 dp outside plus 24 dp inside left a 360 dp phone 264 dp of content, and the 320 dp minimum width
+  // did not fit a 320 dp screen at all. There both paddings are 16 dp and the minimum gives way.
+  val compact = androidx.compose.ui.platform.LocalConfiguration.current.screenWidthDp < COMPACT_DIALOG_BELOW_DP
+  val outerPad = if (compact) PenLabSpacing.lg else PenLabSpacing.xl
   Dialog(
     onDismissRequest = onDismiss,
     properties = DialogProperties(usePlatformDefaultWidth = false, decorFitsSystemWindows = false),
@@ -663,9 +671,10 @@ fun PenLabDialog(
     Surface(
       modifier =
         modifier
-          .imePadding()
-          .padding(horizontal = PenLabSpacing.xl, vertical = PenLabSpacing.lg)
-          .widthIn(min = 320.dp, max = maxWidth)
+          // The window is edge to edge: keep clear of the keyboard, the system bars and a cutout.
+          .safeDrawingPadding()
+          .padding(horizontal = outerPad, vertical = PenLabSpacing.lg)
+          .widthIn(min = if (compact) 0.dp else 320.dp, max = maxWidth)
           .heightIn(max = 720.dp)
           .fillMaxWidth()
           .softShadow(PenLabShapes.extraLarge, elevation = 16.dp),
@@ -674,7 +683,7 @@ fun PenLabDialog(
       contentColor = scheme.onSurface,
       tonalElevation = 0.dp,
     ) {
-      Column(modifier = Modifier.padding(PenLabSpacing.xl)) {
+      Column(modifier = Modifier.padding(outerPad)) {
         // Title and body scroll together; only the action row is pinned. With the keyboard open the
         // window is short, and a fixed title would squeeze the body to a sliver.
         Column(modifier = Modifier.weight(1f, fill = false).verticalScroll(rememberScrollState())) {

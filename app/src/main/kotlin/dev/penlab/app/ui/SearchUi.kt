@@ -166,7 +166,8 @@ fun SearchPanel(
         }
       }
     }
-    LazyColumn(Modifier.heightIn(max = 360.dp)) {
+    // Shrinks rather than slides under the keyboard: on a phone in landscape the keyboard leaves little room.
+    LazyColumn(Modifier.weight(1f, fill = false).heightIn(max = 360.dp)) {
       itemsIndexed(hits) { index, hit ->
         Row(
           Modifier.fillMaxWidth().clip(RoundedCornerShape(10.dp)).clickable { onOpen(index) }.heightIn(min = PenLabSpacing.touchTarget).padding(horizontal = PenLabSpacing.sm, vertical = 10.dp)

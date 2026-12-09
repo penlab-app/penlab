@@ -67,6 +67,45 @@ import dev.penlab.app.ui.theme.PenLabSpacing
 import dev.penlab.app.ui.theme.PenLabTextStyles
 
 /** Tabs inside [PageConfigPopover]. Endless canvases omit [PAGES]. */
+/**
+ * How much of the top bar fits beside the file island. Phones are too narrow for both islands at full size: on a
+ * 360-412 dp phone the right island (about 335 dp) was drawn over the left one, hiding the title and the file menu.
+ *
+ * - [FULL] (600 dp and wider, every tablet): everything, as designed.
+ * - [COMPACT]: zoom - and + leave the bar (the zoom readout's presets and pinch cover them) and Full screen moves
+ *   into the zoom readout's panel.
+ * - [NARROW] (below 380 dp): Search also moves into the file menu, and the bar's dividers go.
+ */
+enum class TopChromeFit { FULL, COMPACT, NARROW }
+
+internal const val TOP_CHROME_COMPACT_BELOW_DP = 600f
+internal const val TOP_CHROME_NARROW_BELOW_DP = 380f
+
+/** The [TopChromeFit] for a window [windowWidthDp] wide. Pure. */
+internal fun topChromeFit(windowWidthDp: Float): TopChromeFit =
+  when {
+    windowWidthDp >= TOP_CHROME_COMPACT_BELOW_DP -> TopChromeFit.FULL
+    windowWidthDp >= TOP_CHROME_NARROW_BELOW_DP -> TopChromeFit.COMPACT
+    else -> TopChromeFit.NARROW
+  }
+
+/** Widest the file title may be (the design's limit). */
+internal const val FILE_TITLE_MAX_DP = 160f
+
+/** Below this the title shows only its chevron (the quick menu still opens; TalkBack still reads the name). */
+internal const val FILE_TITLE_MIN_TEXT_DP = 56f
+
+/** Back and ⋮ (48 dp each) plus the pill's own padding: the file island without its title. */
+internal const val FILE_ISLAND_FIXED_DP = 104f
+
+/**
+ * Room for the file title: the row's [rowWidthDp] (window minus side margins) less the right island
+ * ([rightIslandDp], measured; it never depends on the title, so this cannot oscillate), whatever sits beside the
+ * file island ([besideDp]: recording pill, status chips), the gaps and the island's fixed part. Pure.
+ */
+internal fun fileTitleMaxWidthDp(rowWidthDp: Float, rightIslandDp: Float, besideDp: Float, gapDp: Float): Float =
+  (rowWidthDp - rightIslandDp - besideDp - gapDp - FILE_ISLAND_FIXED_DP).coerceIn(0f, FILE_TITLE_MAX_DP)
+
 enum class PageConfigTab(val label: String) {
   PAGES("Pages"),
   PAPER("Paper"),
@@ -89,7 +128,10 @@ fun FileChromePill(
   isPalm: () -> Boolean,
   modifier: Modifier = Modifier,
   isPdfNotebook: Boolean = false,
+  /** Room for the title ([fileTitleMaxWidthDp]); under [FILE_TITLE_MIN_TEXT_DP] only the chevron shows. */
+  titleMaxWidth: Dp = FILE_TITLE_MAX_DP.dp,
 ) {
+  val titleText = titleMaxWidth.value >= FILE_TITLE_MIN_TEXT_DP
   val scheme = MaterialTheme.colorScheme
   val titleBg by animateColorAsState(
     targetValue = if (quickMenuOpen) PenLabComponentTokens.toolCellSelectedBg else Color.Transparent,
@@ -114,7 +156,7 @@ fun FileChromePill(
       modifier =
         Modifier
           .heightIn(min = BarHeight)
-          .widthIn(min = 64.dp, max = 160.dp)
+          .then(if (titleText) Modifier.widthIn(min = minOf(64f, titleMaxWidth.value).dp, max = titleMaxWidth) else Modifier.widthIn(min = 40.dp))
           .insetPillClickable(titleInteraction, onToggleQuickMenu, titleBg)
           .padding(horizontal = PenLabSpacing.sm)
           .semantics {
@@ -129,7 +171,7 @@ fun FileChromePill(
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(PenLabSpacing.xs),
       ) {
-        Column(
+        if (titleText) Column(
           modifier = Modifier.weight(1f, fill = false),
           verticalArrangement = Arrangement.Center,
         ) {
@@ -367,6 +409,8 @@ fun FileOptionsPopover(
   pluginActions: List<MenuAction>,
   isPalm: () -> Boolean,
   modifier: Modifier = Modifier,
+  /** Set on narrow phones, where Search is not on the top bar ([TopChromeFit.NARROW]). */
+  onSearch: (() -> Unit)? = null,
 ) {
   val scheme = MaterialTheme.colorScheme
   PenLabPopoverSurface(
@@ -379,6 +423,9 @@ fun FileOptionsPopover(
       modifier = Modifier.verticalScroll(rememberScrollState()),
       verticalArrangement = Arrangement.spacedBy(2.dp),
     ) {
+      if (onSearch != null) {
+        PenLabMenuItem(label = "Search handwriting", icon = PenLabIcons.Search, onClick = onSearch, iconWell = true)
+      }
       PenLabMenuSectionTitle("Share this notebook")
       PenLabMenuItem(
         label = "Export PDF",
@@ -459,9 +506,14 @@ fun PageConfigChromePill(
   isPalm: () -> Boolean,
   modifier: Modifier = Modifier,
   pluginButtons: List<ChromePluginButton> = emptyList(),
+  /** What fits on this window: see [TopChromeFit]. */
+  fit: TopChromeFit = TopChromeFit.FULL,
 ) {
   val scheme = MaterialTheme.colorScheme
   val zoom = zoomPercent()
+  val full = fit == TopChromeFit.FULL
+  val dividers = fit != TopChromeFit.NARROW
+  val showSearch = searchAvailable && fit != TopChromeFit.NARROW
   val pageNum = currentPage() + 1
   val zoomInteraction = remember { MutableInteractionSource() }
   val pageConfigInteraction = remember { MutableInteractionSource() }
@@ -476,24 +528,26 @@ fun PageConfigChromePill(
     for (b in pluginButtons) {
       ChromePillIconButton(icon = IdeaIcon, bitmap = b.icon, contentDescription = b.label, onClick = b.onClick)
     }
-    if (pluginButtons.isNotEmpty()) ChromePillDivider()
-    if (searchAvailable) {
+    if (pluginButtons.isNotEmpty() && dividers) ChromePillDivider()
+    if (showSearch) {
       ChromePillIconButton(
         icon = PenLabIcons.Search,
         contentDescription = "Search handwriting",
         selected = searchOpen,
         onClick = onToggleSearch,
       )
-      ChromePillDivider()
+      if (dividers) ChromePillDivider()
     }
 
-    // Inline Zoom Control: −  100%  +
-    ChromePillIconButton(
-      icon = PenLabIcons.Minus,
-      contentDescription = "Zoom out",
-      onClick = onZoomOut,
-      iconSize = PenLabLayout.iconCompact,
-    )
+    // Inline Zoom Control: −  100%  +  (only the readout on phones: see TopChromeFit)
+    if (full) {
+      ChromePillIconButton(
+        icon = PenLabIcons.Minus,
+        contentDescription = "Zoom out",
+        onClick = onZoomOut,
+        iconSize = PenLabLayout.iconCompact,
+      )
+    }
     Box(
       modifier =
         Modifier
@@ -532,22 +586,24 @@ fun PageConfigChromePill(
         )
       }
     }
-    ChromePillIconButton(
-      icon = PenLabIcons.Plus,
-      contentDescription = "Zoom in",
-      onClick = onZoomIn,
-      iconSize = PenLabLayout.iconCompact,
-    )
+    if (full) {
+      ChromePillIconButton(
+        icon = PenLabIcons.Plus,
+        contentDescription = "Zoom in",
+        onClick = onZoomIn,
+        iconSize = PenLabLayout.iconCompact,
+      )
 
-    ChromePillDivider()
+      ChromePillDivider()
 
-    ChromePillIconButton(
-      icon = PenLabIcons.FullScreen,
-      contentDescription = "Full screen",
-      onClick = onEnterFullScreen,
-    )
+      ChromePillIconButton(
+        icon = PenLabIcons.FullScreen,
+        contentDescription = "Full screen",
+        onClick = onEnterFullScreen,
+      )
+    }
 
-    ChromePillDivider()
+    if (dividers) ChromePillDivider()
 
     // Page Config button (Pages / Paper / Layers) + compact tabular page counter for A4
     Box(

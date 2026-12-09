@@ -42,6 +42,14 @@ object PenLabLayout {
   val libraryGutter = PenLabSpacing.xl
 
   /**
+   * Below this window width (phones) the library tightens: [libraryGutterCompact] gutters, closer cards and a
+   * smaller card minimum, so a 360 dp phone shows two notebooks a row instead of one huge one.
+   */
+  val libraryCompactBelow = 600.dp
+  val libraryGutterCompact = PenLabSpacing.lg
+  val cardMinWidthCompact = 140.dp
+
+  /**
    * From this width the library shows its courses sidebar and the header runs in one line; narrower
    * (portrait) the header wraps and the sidebar is left out.
    */

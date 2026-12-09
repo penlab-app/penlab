@@ -71,7 +71,7 @@ feedback, and a critique against usability heuristics, accessibility, edge cases
 | Second tap on the selected tool | opens a panel beside that cell: pen type (pens only), size slider in mm with editable favourites (no fixed set of values), 8 pen or 4 highlighter colours |
 | Panels | 16 dp radius, same surface as the pill; a pick applies and closes; pen-down on the page closes |
 | Clear | set apart from undo/redo; shows "Page cleared · Undo" for a few seconds |
-| Short windows | undo/redo hide first (the 2- and 3-finger taps cover them) |
+| Short windows | undo/redo hide first (the 2- and 3-finger taps cover them); the rest scrolls. `fitDockItems` in `ToolDock.kt` |
 | Palm | fingers on the toolbar are ignored while the pen is writing and for 250 ms after |
 
 Motion: tool switch 120 ms ease-out, press scales to 0.94 on a stiff spring, panels fade and
@@ -126,7 +126,26 @@ lifting closes it and does not pick the tool).
   beside the tool" option without its loop bar: the panel surface, a 16:10 clip window, the
   name in titleSmall and the line in bodySmall.
 
-## Toolbar that changes shape
+## Phones (added 9 Dec 2026)
+
+PenLab is built for tablets, but it is used on S Pen phones too. Tablets keep everything above; windows under
+600 dp wide (phones) adapt. Each rule is decided from the window's width, never from "is this a phone".
+
+- **Top bar** (`TopChromeFit` in `CanvasTopChrome.kt`): the two islands did not fit side by side (about 335 + 168 dp
+  on a 360 dp screen), so the right one covered the title and the file menu. Under 600 dp, zoom −/+ leave the bar
+  (the readout's presets and pinch remain) and Full screen moves into the readout's panel; the title takes what
+  the right island leaves (`fileTitleMaxWidthDp`), down to its chevron. Under 380 dp, Search moves into the ⋮ menu
+  and the bar's dividers go.
+- **Insets:** phones put the cutout and the 3-button nav bar at the sides in landscape, so the top islands,
+  toolbar panels and dialogs keep clear of `safeDrawing`, not only the status bar.
+- **Library** (`LocalCompactLibrary`): 16 dp gutters, 140 dp card minimum and 12 dp between cards (two notebooks a
+  row on 360 dp), "New" and an icon-only Import in the header, list rows with pages · date under the title, and
+  the folder controls on their own row.
+- **Dialogs:** 16 dp padding outside and in, no 320 dp minimum width; long lists take at most 45% of the height.
+- **Ink:** page pictures (`PageRasters`) only below 60% of the view's width as well as below 1000 px, since a
+  page fitted to a phone is under 1000 px and is not "zoomed out".
+
+
 
 While dragged, the toolbar shrinks into a ball. Dropped on the left or right edge it becomes
 a vertical bar, on the top or bottom a horizontal bar, in a corner the tool wheel.

@@ -200,6 +200,8 @@ fun LibraryScreen(
     }
   }
 
+  val compactLibrary = androidx.compose.ui.platform.LocalConfiguration.current.screenWidthDp < PenLabLayout.libraryCompactBelow.value
+  androidx.compose.runtime.CompositionLocalProvider(LocalCompactLibrary provides compactLibrary) {
   Box(Modifier.fillMaxSize().background(MaterialTheme.colorScheme.background)) {
     Column(Modifier.fillMaxSize().safeDrawingPadding()) {
       LibraryHeader(
@@ -238,8 +240,10 @@ fun LibraryScreen(
         )
       }
       Column(Modifier.weight(1f).fillMaxHeight()) {
-      Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-        FolderTrail(current, folderColors, onGo = onFolderChange, modifier = Modifier.weight(1f))
+      // Phone: the folder title shares its row with plugins, Lock, the view switch and Sort, which left it about
+      // 20 dp. There the controls get their own row under the title, and Sort shows only its icon.
+      val compactRow = LocalCompactLibrary.current
+      val folderControls: @Composable RowScope.() -> Unit = {
         if (searchQuery.isBlank() && current.isNotEmpty()) {
           val activeUnlockedRoot = unlockedRoots.firstOrNull { current == it || current.startsWith("$it/") }
           for (entry in folderMenuPlugins) {
@@ -278,8 +282,17 @@ fun LibraryScreen(
         }
         // Not while searching (results have their own order) and not for a library with nothing to put in order.
         if (searchQuery.isBlank() && showSortControl(notebooks.size)) {
-          SortButton(sort, onSortChange)
-          Spacer(Modifier.width(PenLabLayout.libraryGutter))
+          SortButton(sort, onSortChange, iconOnly = compactRow)
+          Spacer(Modifier.width(libraryGutter()))
+        }
+      }
+      if (compactRow) {
+        FolderTrail(current, folderColors, onGo = onFolderChange)
+        Row(Modifier.fillMaxWidth().padding(start = libraryGutter()), horizontalArrangement = Arrangement.End, verticalAlignment = Alignment.CenterVertically, content = folderControls)
+      } else {
+        Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+          FolderTrail(current, folderColors, onGo = onFolderChange, modifier = Modifier.weight(1f))
+          folderControls()
         }
       }
 
@@ -374,6 +387,7 @@ fun LibraryScreen(
       ToolbarMessage(data.visuals.message, data.visuals.actionLabel, onAction = data::performAction)
     }
   }
+  } // CompositionLocalProvider
 
   if (showWelcome) {
     val first = startWritingCreatesNotebook(notebooks.size)
@@ -448,6 +462,14 @@ fun LibraryScreen(
   }
 }
 
+/** True on a phone-width window: the library tightens its gutters, cards and header (see [PenLabLayout.libraryCompactBelow]). */
+internal val LocalCompactLibrary = androidx.compose.runtime.compositionLocalOf { false }
+
+/** The library's side gutter for this window. */
+@Composable
+internal fun libraryGutter(): androidx.compose.ui.unit.Dp =
+  if (LocalCompactLibrary.current) PenLabLayout.libraryGutterCompact else PenLabLayout.libraryGutter
+
 /**
  * Search pill on the left; Import menu, New folder, Settings and the primary New notebook pill on
  * the right. In portrait the search gets its own line so the buttons never get squashed.
@@ -469,9 +491,12 @@ private fun LibraryHeader(
 ) {
   BoxWithConstraints(Modifier.fillMaxWidth()) {
     val narrow = maxWidth < PenLabLayout.sidebarMinWidth
+    // Phone: the row (Import, New folder, Settings, New notebook) was about 375 dp wide in 312 dp, so the main
+    // button got squeezed and its label cut. Import keeps its icon and menu chevron; New notebook says "New".
+    val compact = maxWidth < PenLabLayout.libraryCompactBelow
     val actions: @Composable () -> Unit = {
       val scheme = MaterialTheme.colorScheme
-      ImportMenuButton(current, importFormats, onImportPdf, onImportFolder)
+      ImportMenuButton(current, importFormats, onImportPdf, onImportFolder, iconOnly = compact)
       Spacer(Modifier.width(PenLabSpacing.xs))
       PenLabIconButton(
         icon = PenLabIcons.FolderPlus,
@@ -491,9 +516,9 @@ private fun LibraryHeader(
       val label: @Composable RowScope.() -> Unit = {
         Icon(PenLabIcons.FilePlus, contentDescription = null, modifier = Modifier.size(PenLabLayout.iconMedium))
         Spacer(Modifier.width(PenLabSpacing.sm))
-        Text("New notebook", style = MaterialTheme.typography.labelLarge, maxLines = 1)
+        Text(if (compact) "New" else "New notebook", style = MaterialTheme.typography.labelLarge, maxLines = 1)
       }
-      val buttonPadding = PaddingValues(horizontal = PenLabSpacing.lg, vertical = PenLabSpacing.sm)
+      val buttonPadding = PaddingValues(horizontal = if (compact) PenLabSpacing.md else PenLabSpacing.lg, vertical = PenLabSpacing.sm)
       if (newNotebookIsPrimary) {
         Button(
           onClick = onNewNotebook,
@@ -515,7 +540,7 @@ private fun LibraryHeader(
         )
       }
     }
-    val padding = Modifier.fillMaxWidth().padding(start = PenLabLayout.libraryGutter, end = PenLabLayout.libraryGutter, top = PenLabLayout.libraryGutter, bottom = PenLabSpacing.sm)
+    val padding = Modifier.fillMaxWidth().padding(start = libraryGutter(), end = libraryGutter(), top = libraryGutter(), bottom = PenLabSpacing.sm)
     if (narrow) {
       Column(padding) {
         PenLabSearchField(searchQuery, onSearchQuery, Modifier.fillMaxWidth(), searchReading, onSubmitSearch)
@@ -536,7 +561,7 @@ private fun LibraryHeader(
 
 /** One "Import" pill that opens a menu: PDF files or a whole folder (see [importMenuEntries]). */
 @Composable
-private fun ImportMenuButton(current: String, formats: List<String>, onImportPdf: () -> Unit, onImportFolder: () -> Unit) {
+private fun ImportMenuButton(current: String, formats: List<String>, onImportPdf: () -> Unit, onImportFolder: () -> Unit, iconOnly: Boolean = false) {
   var open by remember { mutableStateOf(false) }
   val scheme = MaterialTheme.colorScheme
   Box {
@@ -546,11 +571,13 @@ private fun ImportMenuButton(current: String, formats: List<String>, onImportPdf
       colors = ButtonDefaults.filledTonalButtonColors(containerColor = PenLabComponentTokens.chipIdleBg, contentColor = scheme.onSurface),
       border = BorderStroke(PenLabLayout.hairline, scheme.outline), // the pale fill alone is ~1.1:1 on the page
       modifier = Modifier.heightIn(min = PenLabSpacing.touchTarget).semantics { contentDescription = "Import" },
-      contentPadding = PaddingValues(start = PenLabSpacing.lg, end = PenLabSpacing.md, top = PenLabSpacing.sm, bottom = PenLabSpacing.sm),
+      contentPadding = PaddingValues(start = if (iconOnly) PenLabSpacing.md else PenLabSpacing.lg, end = PenLabSpacing.md, top = PenLabSpacing.sm, bottom = PenLabSpacing.sm),
     ) {
       Icon(PenLabIcons.Save, contentDescription = null, modifier = Modifier.size(PenLabLayout.iconMedium))
-      Spacer(Modifier.width(PenLabSpacing.sm))
-      Text("Import", style = MaterialTheme.typography.labelLarge, maxLines = 1)
+      if (!iconOnly) {
+        Spacer(Modifier.width(PenLabSpacing.sm))
+        Text("Import", style = MaterialTheme.typography.labelLarge, maxLines = 1)
+      }
       Icon(PenLabIcons.ChevronDown, contentDescription = null, modifier = Modifier.padding(start = PenLabSpacing.xs).size(PenLabLayout.iconSmall))
     }
     LibraryMenu(open, onDismiss = { open = false }) {
@@ -581,7 +608,7 @@ private fun FolderTrail(current: String, folderColors: Map<String, Int>, onGo: (
   val scroll = rememberScrollState()
   LaunchedEffect(current, scroll.maxValue) { scroll.scrollTo(scroll.maxValue) }
   Row(
-    modifier.fillMaxWidth().padding(horizontal = PenLabLayout.libraryGutter).horizontalScroll(scroll),
+    modifier.fillMaxWidth().padding(horizontal = libraryGutter()).horizontalScroll(scroll),
     verticalAlignment = Alignment.CenterVertically,
   ) {
     crumbs.forEachIndexed { i, crumb ->
@@ -640,7 +667,7 @@ private fun LibrarySidebar(
     Modifier
       .width(PenLabLayout.sidebarWidth)
       .fillMaxHeight()
-      .padding(start = PenLabLayout.libraryGutter, end = PenLabSpacing.sm, bottom = PenLabSpacing.lg)
+      .padding(start = libraryGutter(), end = PenLabSpacing.sm, bottom = PenLabSpacing.lg)
       .verticalScroll(rememberScrollState()),
     verticalArrangement = Arrangement.spacedBy(2.dp),
   ) {
@@ -738,7 +765,7 @@ private fun ViewSwitch(listView: Boolean, onChange: (Boolean) -> Unit) {
       val on = isList == listView
       Box(
         Modifier
-          .size(width = 52.dp, height = 42.dp)
+          .size(width = 52.dp, height = PenLabSpacing.touchTarget)
           .clip(PenLabShapes.pill)
           .background(if (on) scheme.surface else Color.Transparent)
           .clickable(role = Role.RadioButton) { onChange(isList) }
@@ -802,7 +829,7 @@ private fun LibraryList(
   }
   androidx.compose.foundation.lazy.LazyColumn(
     state = list,
-    contentPadding = PaddingValues(start = PenLabLayout.libraryGutter, end = PenLabLayout.libraryGutter, top = PenLabSpacing.sm, bottom = PenLabSpacing.xxl),
+    contentPadding = PaddingValues(start = libraryGutter(), end = libraryGutter(), top = PenLabSpacing.sm, bottom = PenLabSpacing.xxl),
     verticalArrangement = Arrangement.spacedBy(2.dp),
   ) {
     // Inside a folder its sub-folders come first; at the top level the courses are the groups below.
@@ -893,7 +920,7 @@ private fun LibraryList(
 }
 
 @Composable
-private fun SortButton(sort: LibrarySort, onChange: (LibrarySort) -> Unit) {
+private fun SortButton(sort: LibrarySort, onChange: (LibrarySort) -> Unit, iconOnly: Boolean = false) {
   var open by remember { mutableStateOf(false) }
   val scheme = MaterialTheme.colorScheme
   Box {
@@ -903,8 +930,10 @@ private fun SortButton(sort: LibrarySort, onChange: (LibrarySort) -> Unit) {
       contentPadding = PaddingValues(start = PenLabSpacing.md, end = PenLabSpacing.sm),
     ) {
       Icon(PenLabIcons.SortAscending, contentDescription = null, tint = scheme.onSurfaceVariant, modifier = Modifier.size(PenLabLayout.iconMedium))
-      Spacer(Modifier.width(PenLabSpacing.sm))
-      Text("Sort: ${sort.label}", color = scheme.onSurface, style = MaterialTheme.typography.labelLarge, maxLines = 1)
+      if (!iconOnly) {
+        Spacer(Modifier.width(PenLabSpacing.sm))
+        Text("Sort: ${sort.label}", color = scheme.onSurface, style = MaterialTheme.typography.labelLarge, maxLines = 1)
+      }
       Icon(PenLabIcons.ChevronDown, contentDescription = null, tint = scheme.onSurfaceVariant, modifier = Modifier.padding(start = PenLabSpacing.xs).size(PenLabLayout.iconSmall))
     }
     LibraryMenu(open, onDismiss = { open = false }) {
@@ -990,9 +1019,9 @@ private fun LibraryGrid(
 
   LazyVerticalGrid(
     state = grid,
-    columns = GridCells.Adaptive(minSize = PenLabLayout.cardMinWidth),
-    contentPadding = PaddingValues(start = PenLabLayout.libraryGutter, end = PenLabLayout.libraryGutter, top = PenLabSpacing.sm, bottom = PenLabSpacing.xxl),
-    horizontalArrangement = Arrangement.spacedBy(PenLabSpacing.xl),
+    columns = GridCells.Adaptive(minSize = if (LocalCompactLibrary.current) PenLabLayout.cardMinWidthCompact else PenLabLayout.cardMinWidth),
+    contentPadding = PaddingValues(start = libraryGutter(), end = libraryGutter(), top = PenLabSpacing.sm, bottom = PenLabSpacing.xxl),
+    horizontalArrangement = Arrangement.spacedBy(if (LocalCompactLibrary.current) PenLabSpacing.md else PenLabSpacing.xl),
     verticalArrangement = Arrangement.spacedBy(PenLabSpacing.lg),
   ) {
     // Continue: the notebooks touched last, wherever they are, at the top level.
@@ -1308,7 +1337,7 @@ internal fun PenLabTextField(
 private fun StorageBanner(onAllow: () -> Unit, onDismiss: () -> Unit) {
   val scheme = MaterialTheme.colorScheme
   Row(
-    Modifier.fillMaxWidth().padding(horizontal = PenLabLayout.libraryGutter, vertical = PenLabSpacing.xs)
+    Modifier.fillMaxWidth().padding(horizontal = libraryGutter(), vertical = PenLabSpacing.xs)
       .clip(PenLabShapes.medium).background(PenLabComponentTokens.chipIdleBg).padding(start = PenLabSpacing.lg, end = PenLabSpacing.xs),
     verticalAlignment = Alignment.CenterVertically,
   ) {

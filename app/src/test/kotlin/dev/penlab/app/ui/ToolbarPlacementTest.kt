@@ -210,4 +210,15 @@ class ToolbarPlacementTest {
     assertTrue(PenLabIcons.ToolbarCollapse != PenLabIcons.FullScreenExit)
     assertTrue(PenLabIcons.ToolbarExpand != PenLabIcons.ToolbarCollapse)
   }
+
+  @Test
+  fun undoAndRedoLeaveAShortBarFirst() {
+    val items = listOf(DockItem.Tool(0), DockItem.Tool(1), DockItem.Tool(2), DockItem.More, DockItem.Undo, DockItem.Redo)
+    // Fits (127 + 6 x 48 = 415): nothing changes.
+    assertEquals(items, fitDockItems(items, availableDp = 415f, cellDp = 48f, fixedDp = 127f))
+    // A phone's 336 dp: Undo and Redo go, the tools stay (the rest scrolls if it must).
+    assertEquals(items.take(4), fitDockItems(items, availableDp = 336f, cellDp = 48f, fixedDp = 127f))
+    // Unknown size (not measured yet): unchanged.
+    assertEquals(items, fitDockItems(items, availableDp = 0f, cellDp = 48f, fixedDp = 127f))
+  }
 }

@@ -15,6 +15,8 @@ import androidx.compose.foundation.gestures.detectDragGestures
 import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.interaction.collectIsPressedAsState
+import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.safeDrawing
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -154,6 +156,17 @@ sealed class DockItem(val key: Int) {
  */
 internal fun toolHiddenFromBar(items: List<DockItem>, selectedIndex: Int): Boolean =
   selectedIndex >= 0 && items.none { it is DockItem.Tool && it.index == selectedIndex }
+
+/**
+ * Short windows (DESIGN.md, "The toolbar"): when a bar or rail of [items] would be longer than [availableDp],
+ * Undo and Redo leave it first, since the two- and three-finger taps cover them. Whatever still does not fit
+ * scrolls, as before. [fixedDp] is the part of the bar that is not cells (grips, collapse button, dividers,
+ * padding). Pure, unit-tested.
+ */
+internal fun fitDockItems(items: List<DockItem>, availableDp: Float, cellDp: Float, fixedDp: Float): List<DockItem> {
+  if (availableDp <= 0f || fixedDp + items.size * cellDp <= availableDp) return items
+  return items.filter { it !is DockItem.Undo && it !is DockItem.Redo }
+}
 
 /** Stands for the layers button where a cell number is needed. */
 const val LAYERS_CELL = -3
@@ -633,7 +646,20 @@ fun DockedToolbar(
       transformOrigin = origin
     }
   val isHorizontalBar = !side.isVertical && !side.isCorner
-  val shownItems = if (!side.isCorner && dock.collapsed) collapsedToolbarItems(items, tools, selectedIndex) else items
+  val configuration = androidx.compose.ui.platform.LocalConfiguration.current
+  val barLengthDp =
+    when {
+      side.isCorner -> 0f
+      side.isVertical ->
+        configuration.screenHeightDp - (insets.top + (if (insets.topChromeVisible) insets.topButtons else EdgeGap)).value -
+          (maxOf(insets.bottom, insets.gestureBottom) + 20.dp).value
+      else -> configuration.screenWidthDp - (insets.left + insets.right + EdgeGap * 2).value
+    }
+  // Grips (2 x 22 or 24), collapse button (48), padding and up to three group dividers (9 each).
+  val barFixedDp = 48f + 48f + 4f + 27f
+  val shownItems =
+    (if (!side.isCorner && dock.collapsed) collapsedToolbarItems(items, tools, selectedIndex) else items)
+      .let { if (side.isCorner) it else fitDockItems(it, barLengthDp, cellDp = 48f, fixedDp = barFixedDp) }
   // A tool picked from More (highlighter, text box...) has no cell on the bar: More shows it as active.
   val moreHoldsTool = toolHiddenFromBar(if (side.isCorner) items else shownItems, selectedIndex)
   val bottomBarSafeGap = maxOf(EdgeGap, 18.dp)
@@ -1801,7 +1827,15 @@ private fun PanelBeside(dock: ToolDock, side: DockSide, key: Int, panel: @Compos
       }
     ) { panel() }
   }
+  val safe = WindowInsets.safeDrawing
+  val layoutDirection = androidx.compose.ui.platform.LocalLayoutDirection.current
   Layout(content = content, modifier = Modifier.fillMaxSize()) { measurables, constraints ->
+    // The panel keeps clear of the status and navigation bars and a cutout (phones in landscape put the nav bar
+    // and the cutout at the sides). The placement below works in the whole screen; the result is fitted after.
+    val safeTop = safe.getTop(this)
+    val safeBottom = safe.getBottom(this)
+    val safeLeft = safe.getLeft(this, layoutDirection)
+    val safeRight = safe.getRight(this, layoutDirection)
     val fromTopBar = side.isCorner && key in dock.topBarCells
     val fallbackAnchor = dock.cellCenters[MORE_CELL] ?: dock.barBounds.center.takeIf { !dock.barBounds.isEmpty }
     val anchor = (if (fromTopBar) dock.topBarCells[key] else if (side.isCorner) dock.gripCenter else dock.cellCenters[key] ?: fallbackAnchor)
@@ -1829,8 +1863,8 @@ private fun PanelBeside(dock: ToolDock, side: DockSide, key: Int, panel: @Compos
         constraints.copy(
           minWidth = 0,
           minHeight = 0,
-          maxWidth = minOf(constraints.maxWidth, plan.maxWidthPx),
-          maxHeight = minOf(constraints.maxHeight, plan.maxHeightPx),
+          maxWidth = minOf(constraints.maxWidth - safeLeft - safeRight, plan.maxWidthPx).coerceAtLeast(0),
+          maxHeight = minOf(constraints.maxHeight - safeTop - safeBottom, plan.maxHeightPx).coerceAtLeast(0),
         )
       )
     layout(constraints.maxWidth, constraints.maxHeight) {
@@ -1860,7 +1894,11 @@ private fun PanelBeside(dock: ToolDock, side: DockSide, key: Int, panel: @Compos
           topBarGapPx = topBarGap,
           openBelow = plan.openBelow,
         )
-      p.place(x, y)
+      val minX = safeLeft + margin
+      val maxX = constraints.maxWidth - safeRight - margin - p.width
+      val minY = safeTop + margin
+      val maxY = constraints.maxHeight - safeBottom - margin - p.height
+      p.place(x.coerceIn(minX, maxOf(minX, maxX)), y.coerceIn(minY, maxOf(minY, maxY)))
     }
   }
 }

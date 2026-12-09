@@ -6,6 +6,20 @@ All notable changes to PenLab are listed here. The format follows
 
 ## [Unreleased]
 
+### Fixed
+
+- Strokes no longer turn jagged or grow thin spikes the moment the pen lifts, seen on some S Pen phones. The finished stroke is drawn by a different path than the live one, and Jetpack Ink 1.0 had a floating-point precision bug there on some devices. PenLab now uses Jetpack Ink 1.1 (alpha 13), which fixes it, and pins its stock pen and highlighter shapes so saved notebooks look the same.
+- Tool demos: moving from a tool with a clip to one without (Fill, Text) left the previous clip playing beside the toolbar. The clip now stops and hides as soon as its window goes.
+- On a phone-width screen a notebook page fitted to the screen no longer shows its ink from a softer page picture; pictures are kept for really zoomed-out views.
+
+### Changed
+
+- Phones: the notebook's top bar fits. On windows under 600 dp, zoom − and + leave the bar (the zoom readout's presets and pinch remain) and Full screen moves into the zoom readout's panel. The file title takes the room that is left, down to its chevron. Under 380 dp, Search moves into the ⋮ menu. Before, the right island covered the title and the file menu. Tablets are unchanged.
+- Phones: the file menu stays on screen; the top bar, its chips and the full-screen exit keep clear of a cutout or the 3-button nav bar in landscape; search results stop above the keyboard; a background-work pill sits under the bar instead of over it.
+- Phones: the toolbar drops Undo and Redo first when it does not fit (the two- and three-finger taps cover them), as DESIGN.md always asked; toolbar panels stay out of the status and navigation bars.
+- Phones: the library uses tighter gutters and smaller cards (two a row on a 360 dp phone instead of one), shorter header buttons ("New", Import as an icon), a list view with pages and date under the title, and puts the folder controls on their own row so the folder name has room. The grid/list switch is a full 48 dp tall.
+- Phones: dialogs use 16 dp padding and keep clear of the system bars; the folder picker's list fits a landscape phone; the PDF crop dialog fills the screen without its thumbnail strip; the plugin store's select bar keeps room for the count.
+
 ## [0.1.7] - 2026-12-09
 
 ### Added

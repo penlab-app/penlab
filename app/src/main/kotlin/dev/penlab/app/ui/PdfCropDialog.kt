@@ -33,6 +33,7 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.safeDrawingPadding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
@@ -171,15 +172,16 @@ fun PdfCropDialog(
     }
   }
 
+  // Phone: 94% of 360 dp with a 148 dp thumbnail strip left the crop preview ~158 dp wide. There the dialog uses
+  // the whole safe area and the strip goes (the footer's previous / next page buttons move between pages).
+  val compact = androidx.compose.ui.platform.LocalConfiguration.current.screenWidthDp < 600
   Dialog(
     onDismissRequest = { if (!placing) onDismiss() },
     properties = DialogProperties(usePlatformDefaultWidth = false, decorFitsSystemWindows = false),
   ) {
     Surface(
       modifier =
-        Modifier
-          .fillMaxWidth(0.94f)
-          .fillMaxHeight(0.90f)
+        (if (compact) Modifier.safeDrawingPadding().padding(PenLabSpacing.sm).fillMaxSize() else Modifier.fillMaxWidth(0.94f).fillMaxHeight(0.90f))
           .widthIn(max = 1040.dp)
           .softShadow(PenLabShapes.extraLarge, elevation = PenLabLayout.dialogElevation),
       shape = PenLabShapes.extraLarge,
@@ -261,8 +263,8 @@ fun PdfCropDialog(
             }
             else -> {
               Row(modifier = Modifier.fillMaxSize()) {
-                // Left scrollable page thumbnail strip
-                LazyColumn(
+                // Left scrollable page thumbnail strip (not on phones: see compact above)
+                if (!compact) LazyColumn(
                   state = listState,
                   modifier = Modifier.width(148.dp).fillMaxHeight(),
                   contentPadding = PaddingValues(PenLabSpacing.sm),

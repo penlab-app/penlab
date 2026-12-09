@@ -99,4 +99,33 @@ class ScreenChromeTest {
     assertEquals(260, dev.penlab.app.fileOptionsPopoverOffsetPx(pillWidthPx = 356, popoverWidthPx = 568, buttonWidthPx = 96))
     assertEquals(100, dev.penlab.app.fileOptionsPopoverOffsetPx(pillWidthPx = 668, popoverWidthPx = 568, buttonWidthPx = 96))
   }
+
+  @Test
+  fun fileOptionsPopoverStaysOnScreen() {
+    // Phone: the shift under the overflow button would push the popover past the right edge.
+    assertEquals(40, dev.penlab.app.fileOptionsPopoverOffsetPx(pillWidthPx = 500, popoverWidthPx = 852, buttonWidthPx = 144, maxOffsetPx = 40))
+    assertEquals(0, dev.penlab.app.fileOptionsPopoverOffsetPx(pillWidthPx = 500, popoverWidthPx = 852, buttonWidthPx = 144, maxOffsetPx = -10))
+  }
+
+  @Test
+  fun topChromeFitByWindowWidth() {
+    assertEquals(TopChromeFit.FULL, topChromeFit(600f)) // the smallest tablet keeps the full bar
+    assertEquals(TopChromeFit.FULL, topChromeFit(1280f))
+    assertEquals(TopChromeFit.COMPACT, topChromeFit(412f))
+    assertEquals(TopChromeFit.COMPACT, topChromeFit(380f))
+    assertEquals(TopChromeFit.NARROW, topChromeFit(360f))
+    assertEquals(TopChromeFit.NARROW, topChromeFit(320f))
+  }
+
+  @Test
+  fun fileTitleGetsWhatTheRightIslandLeaves() {
+    // Tablet: the design's 160 dp cap.
+    assertEquals(160f, fileTitleMaxWidthDp(rowWidthDp = 1256f, rightIslandDp = 335f, besideDp = 0f, gapDp = 8f), 0f)
+    // 412 dp phone (row 388 dp), compact right island 194 dp: 82 dp of title.
+    assertEquals(82f, fileTitleMaxWidthDp(rowWidthDp = 388f, rightIslandDp = 194f, besideDp = 0f, gapDp = 8f), 0f)
+    // A recording pill beside the file island takes its share.
+    assertEquals(0f, fileTitleMaxWidthDp(rowWidthDp = 388f, rightIslandDp = 194f, besideDp = 120f, gapDp = 8f), 0f)
+    // Never negative.
+    assertEquals(0f, fileTitleMaxWidthDp(rowWidthDp = 100f, rightIslandDp = 194f, besideDp = 0f, gapDp = 8f), 0f)
+  }
 }

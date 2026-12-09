@@ -313,7 +313,11 @@ internal fun NotebookListRow(
       }
     }
     Spacer(Modifier.width(PenLabSpacing.md))
-    Row(Modifier.weight(2.4f), verticalAlignment = Alignment.CenterVertically) {
+    // Phone: the place, pages and date columns (about 300 dp of fixed width) left the title none at all, so they
+    // become one line under the title.
+    val compact = LocalCompactLibrary.current
+    Column(Modifier.weight(2.4f)) {
+    Row(verticalAlignment = Alignment.CenterVertically) {
       Text(notebook.title, color = scheme.onSurface, style = MaterialTheme.typography.titleSmall, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f, fill = false))
       if (isPdf) {
         Spacer(Modifier.width(PenLabSpacing.sm))
@@ -325,6 +329,11 @@ internal fun NotebookListRow(
         )
       }
     }
+    if (compact) {
+      Text("$pages · $date", color = scheme.onSurfaceVariant, style = MaterialTheme.typography.bodySmall, maxLines = 1, overflow = TextOverflow.Ellipsis)
+    }
+    }
+    if (!compact) {
     Row(Modifier.weight(1.6f).padding(start = PenLabSpacing.md, end = PenLabSpacing.md), verticalAlignment = Alignment.CenterVertically) {
       if (place != null) {
         Box(Modifier.size(PenLabLayout.dot).background(accent?.let { Color(it) } ?: scheme.onSurfaceVariant, CircleShape))
@@ -334,6 +343,7 @@ internal fun NotebookListRow(
     }
     Text(pages, color = scheme.onSurfaceVariant, style = PenLabTextStyles.tabularMedium, maxLines = 1, modifier = Modifier.width(96.dp))
     Text(date, color = scheme.onSurfaceVariant, style = PenLabTextStyles.tabularMedium, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.width(120.dp))
+    }
     CardMenuButton("Options for ${notebook.title}", menu, onOpen = { menu = true }, onDismiss = { menu = false }) {
       NotebookMenuItems(notebook, { menu = false }, onRename, onMove, onExport, onShare, onTurn, onDelete)
     }

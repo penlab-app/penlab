@@ -117,7 +117,9 @@ fun MoveToFolderDialog(
       modifier =
         Modifier
           .fillMaxWidth()
-          .height(PenLabLayout.folderPickerHeight)
+          // Phone in landscape: the dialog is ~200 dp tall, so a fixed 336 dp list overflowed it. The list takes
+          // at most 45% of the window's height there; on a tablet it is the usual 336 dp.
+          .height(minOf(PenLabLayout.folderPickerHeight, (androidx.compose.ui.platform.LocalConfiguration.current.screenHeightDp * 0.45f).dp))
           .flatCardSurface(PenLabShapes.medium, PenLabComponentTokens.dialogBg, PenLabComponentTokens.panelBorder)
           .selectableGroup(),
     ) {

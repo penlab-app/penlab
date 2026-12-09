@@ -52,6 +52,8 @@ fun ViewPanel(
   isPaged: Boolean = true,
   onFitOrHome: (() -> Unit)? = null,
   onOpenSettings: (() -> Unit)? = null,
+  /** Set on phones, where Full screen is not on the top bar ([TopChromeFit.COMPACT] and narrower). */
+  onFullScreen: (() -> Unit)? = null,
 ) {
   val scheme = MaterialTheme.colorScheme
   PenLabPopoverSurface(
@@ -97,6 +99,10 @@ fun ViewPanel(
         icon = if (isPaged) PenLabIcons.FitWidth else PenLabIcons.Home,
         onClick = onFitOrHome,
       )
+    }
+    if (onFullScreen != null) {
+      if (onFitOrHome == null) HorizontalDivider(color = scheme.outlineVariant, thickness = 1.dp)
+      PenLabMenuItem(label = "Full screen", icon = PenLabIcons.FullScreen, onClick = onFullScreen)
     }
     HorizontalDivider(color = scheme.outlineVariant, thickness = 1.dp)
     PenLabSwitchRow(

@@ -11,7 +11,8 @@ import androidx.compose.animation.core.tween
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
-import androidx.compose.foundation.gestures.detectDragGestures
+import androidx.compose.foundation.gestures.awaitTouchSlopOrCancellation
+import androidx.compose.foundation.gestures.drag
 import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.interaction.collectIsPressedAsState
@@ -483,6 +484,12 @@ class ToolDock(context: Context) {
   /** Release speed (px/s) from which a drop counts as a throw. */
   internal var flickMinSpeedPx = 0f
 
+  /**
+   * Where a new drag starts the ball: [from], or where the ball is now if it is caught mid-flight (never jump back).
+   * Read before [startDrag] is launched, so the gesture can place the ball absolutely from its first event.
+   */
+  internal fun dragOrigin(from: Offset = gripCenter): Offset = if (dragging && ball.isRunning) ball.value else from
+
   internal suspend fun startDrag(from: Offset = gripCenter) {
     // Caught mid-flight: carry on from where the ball is now, never jump back.
     if (!(dragging && ball.isRunning)) ball.snapTo(from) else ball.stop()
@@ -498,9 +505,14 @@ class ToolDock(context: Context) {
   /** The last drag step, smoothed: how fast and which way the ball is moving (pixels per event). */
   internal var velocity by mutableStateOf(Offset.Zero)
 
-  internal suspend fun dragBy(delta: Offset) {
-    velocity = velocity * 0.6f + delta * 0.4f
-    ball.snapTo(ball.value + delta)
+  /**
+   * Puts the ball at [p] (root pixels): the drag origin plus how far the finger is from where it went down.
+   * Absolute on purpose (11 Dec): each move is a separate launch, and [Animatable.snapTo] cancels a call still
+   * waiting on its mutex, so adding up deltas could lose some and the ball drifted behind the finger.
+   */
+  internal suspend fun dragTo(p: Offset) {
+    velocity = velocity * 0.6f + (p - ball.value) * 0.4f
+    ball.snapTo(p)
   }
 
   /**
@@ -625,24 +637,28 @@ internal fun Modifier.dockGrip(dock: ToolDock, gripId: Int, scope: CoroutineScop
       if (gripId == 0) dock.gripCenter = center
     }
     .pointerInput(dock, gripId) {
-      val tracker = androidx.compose.ui.input.pointer.util.VelocityTracker()
-      detectDragGestures(
-        onDragStart = {
-          tracker.resetTracking()
-          onDragStart()
-          val origin = dock.gripCenters[gripId] ?: dock.gripCenter
-          dock.gripCenter = origin
-          scope.launch { dock.startDrag(origin) }
-        },
-        onDragEnd = {
-          val v = tracker.calculateVelocity()
-          scope.launch { dock.drop(Offset(v.x, v.y)) }
-        },
-        onDragCancel = { scope.launch { dock.drop(Offset.Zero) } },
-      ) { change, amount ->
-        change.consume()
-        tracker.addPosition(change.uptimeMillis, change.position)
-        scope.launch { dock.dragBy(amount) }
+      // Written out instead of detectDragGestures, which reports moves only after the touch slop: the ball then
+      // trailed the finger by the slop for the whole drag. Here the ball follows down-point to finger exactly.
+      awaitEachGesture {
+        val down = awaitFirstDown(requireUnconsumed = false)
+        val tracker = androidx.compose.ui.input.pointer.util.VelocityTracker()
+        tracker.addPosition(down.uptimeMillis, down.position)
+        val first = awaitTouchSlopOrCancellation(down.id) { change, _ -> change.consume() } ?: return@awaitEachGesture
+        onDragStart()
+        val grip = dock.gripCenters[gripId] ?: dock.gripCenter
+        dock.gripCenter = grip
+        val origin = dock.dragOrigin(grip)
+        scope.launch { dock.startDrag(grip) }
+        fun follow(change: androidx.compose.ui.input.pointer.PointerInputChange) {
+          change.consume()
+          tracker.addPosition(change.uptimeMillis, change.position)
+          val p = origin + (change.position - down.position)
+          scope.launch { dock.dragTo(p) }
+        }
+        follow(first)
+        val ended = drag(first.id) { follow(it) }
+        val v = if (ended) tracker.calculateVelocity().let { Offset(it.x, it.y) } else Offset.Zero
+        scope.launch { dock.drop(v) }
       }
     }
 
@@ -1403,14 +1419,6 @@ private fun Wheel(
         Modifier
           .onGloballyPositioned { dock.gripCenter = it.boundsInRoot().center }
           .ignorePalm(isPalm)
-          .graphicsLayer {
-            scaleX = lifted.value
-            scaleY = lifted.value
-          }
-          .size(HubSize * dock.wheelScale)
-          .softShadow(shape, elevation = if (lifted.value > 1.01f) 14.dp else 8.dp)
-          .clip(shape)
-          .hubFace(coreColor = wheelCore, wellColor = hubWell)
           // Keyed on the dock and its corner only. It used to be keyed on the item list too, which is a
           // fresh list on every recomposition; opening the wheel recomposed the screen, the key
           // changed, and the gesture was cancelled half way (the "do it twice" bug).
@@ -1456,18 +1464,19 @@ private fun Wheel(
                 view.performHapticFeedback(android.view.HapticFeedbackConstants.LONG_PRESS)
                 scope.launch { lifted.animateTo(1.15f, Motion.spring(0.6f, 900f)) }
                 currentOnDragStart()
+                val origin = dock.dragOrigin()
                 scope.launch { dock.startDrag() }
                 val tracker = androidx.compose.ui.input.pointer.util.VelocityTracker()
-                var last = down.position
                 while (true) {
                   val event = awaitPointerEvent()
                   val change = event.changes.firstOrNull { it.id == down.id } ?: break
                   tracker.addPosition(change.uptimeMillis, change.position)
                   if (!change.pressed) break
-                  val delta = change.position - last
-                  last = change.position
                   change.consume()
-                  scope.launch { dock.dragBy(delta) }
+                  // Absolute: origin + finger travel since touch-down (see dragTo). Positions are unscaled
+                  // because this pointerInput sits before the lift's graphicsLayer.
+                  val p = origin + (change.position - down.position)
+                  scope.launch { dock.dragTo(p) }
                 }
                 val v = tracker.calculateVelocity()
                 scope.launch {
@@ -1616,6 +1625,17 @@ private fun Wheel(
               }
             }
           }
+          // The lift (1.15x while moving the toolbar) comes AFTER the gesture handler on purpose: a pointerInput inside a
+          // scaled graphicsLayer gets finger positions divided by the scale, so the ball moved ~87% as far as the finger
+          // and wobbled with the lift's spring ("rubber band", Akram 11 Dec). Same rule as Graphite's wheel swipe.
+          .graphicsLayer {
+            scaleX = lifted.value
+            scaleY = lifted.value
+          }
+          .size(HubSize * dock.wheelScale)
+          .softShadow(shape, elevation = if (lifted.value > 1.01f) 14.dp else 8.dp)
+          .clip(shape)
+          .hubFace(coreColor = wheelCore, wellColor = hubWell)
           .semantics {
             contentDescription = "Tools. Tap to " + (if (dock.wheelOpen) "close" else "open") + "; press and pull to pick, pause on a tool to open its options; hold to move."
             role = Role.Button

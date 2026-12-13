@@ -15,7 +15,7 @@ junit = "4.13.2"
 mlkitInk = "19.0.0"
 kotlin = "2.3.20"
 phosphorIcon = "1.0.0"
-orgJson = "20250517"
+orgJson = "20260814"
 
 [libraries]
 androidx-core-ktx = { module = "androidx.core:core-ktx", version.ref = "androidxCore" }

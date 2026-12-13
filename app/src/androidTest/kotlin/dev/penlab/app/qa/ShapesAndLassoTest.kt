@@ -3,6 +3,7 @@ package dev.penlab.app.qa
 import android.graphics.PointF
 import android.graphics.RectF
 import androidx.compose.ui.test.performClick
+import dev.penlab.app.ink.ImageItem
 import dev.penlab.app.ink.InkStroke
 import dev.penlab.app.qa.Qa.onMain
 import dev.penlab.app.qa.Qa.waitUntil
@@ -79,6 +80,33 @@ class ShapesTest : QaTest() {
     assertTrue("a near-round loop snaps to a circle (radius spread ${spread * 100}%)", spread < 0.03f)
     app.shot("shapes-03-circle")
   }
+
+  /** Fill on a selected shape works in the background and lands as one undo step. */
+  @Test
+  fun selectedRectangleIsFilled() {
+    app.newNotebook("QA shapes fill")
+    app.selectPen()
+    val s = app.size
+    app.pen.stroke(Pen.wobblyRect(s.x * 0.35f, s.y * 0.4f, s.x * 0.6f, s.y * 0.6f, wave = 5f), holdEndMs = 750)
+    app.waitStrokes(1)
+    Qa.sleep(300)
+    val box = app.screenBounds(app.strokes().single().bounds)
+    app.selectLasso()
+    app.pen.stroke(Pen.loopAround(box.left, box.top, box.right, box.bottom, pad = 60f))
+    waitUntil("the lasso to select the rectangle") { app.canvas.selectedStrokes().size == 1 }
+    onMain { app.canvas.fillSelection(0xFFE53935.toInt()) }
+    waitUntil("the fill to land on the page") { fills().size == 1 }
+    val fill = fills().single()
+    val rect = app.strokes().single().bounds
+    assertEquals("the fill is as wide as the rectangle", rect.width(), fill.width, rect.width() * 0.1f)
+    assertEquals("the fill is as tall as the rectangle", rect.height(), fill.height, rect.height() * 0.1f)
+    app.shot("shapes-04-fill")
+    onMain { app.canvas.undo() }
+    waitUntil("one undo to remove the fill") { fills().isEmpty() }
+    assertEquals("undoing the fill keeps the rectangle", 1, app.strokes().size)
+  }
+
+  private fun fills(): List<ImageItem> = onMain { app.canvas.snapshot().items.filterIsInstance<ImageItem>().filter { it.isInk } }
 }
 
 /** Lasso: select, move, resize, copy, paste, cut, duplicate, delete, each one undo step; pen hold opens Paste. */

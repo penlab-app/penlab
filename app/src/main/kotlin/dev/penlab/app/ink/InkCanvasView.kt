@@ -258,20 +258,23 @@ class InkCanvasView(
     val area = RectF(0f, 0f, width.toFloat(), height.toFloat()).also { screenToPage.mapRect(it) }
     pageLayout?.let { layout -> area.intersect(layout.rect(layout.pageAt(point[1]), RectF())) }
     val strokes = chunkCache.strokesIn(area).filter { !isHiddenLayer(it) && !it.isHighlighter }
-    Thread({
+    val gap = 2.5f * itemMm
+    fillInBackground(dir, "Nothing to fill there: tap inside a closed outline that fits on screen") {
       // A dashed or slightly open outline leaks: try again with its gaps sealed (2.5 mm).
-      val result = try {
-        RegionFill.fillAt(strokes, area, point[0], point[1], color)
-          ?: RegionFill.fillAt(strokes, area, point[0], point[1], color, wallExtra = 2.5f * itemMm)
-      } catch (e: Throwable) { null }
+      RegionFill.fillAt(strokes, area, point[0], point[1], color)
+        ?: RegionFill.fillAt(strokes, area, point[0], point[1], color, wallExtra = gap)
+    }
+  }
+
+  /**
+   * Runs [work] (finding the region) and saves its picture off the main thread, then puts the fill
+   * on the page back on the main thread; [nothingFound] is shown when there is no fill.
+   */
+  private fun fillInBackground(dir: java.io.File, nothingFound: String, work: () -> RegionFill.Result?) {
+    Thread({
+      val result = try { work() } catch (e: Throwable) { null }
       val name = result?.let { saveFillPicture(dir, it.bitmap) }
-      post {
-        if (result == null || name == null) {
-          onNotice("Nothing to fill there: tap inside a closed outline that fits on screen")
-          return@post
-        }
-        addFill(name, result.bounds)
-      }
+      post { if (result == null || name == null) onNotice(nothingFound) else addFill(name, result.bounds) }
     }, "penlab-fill").start()
   }
 
@@ -587,26 +590,26 @@ class InkCanvasView(
   val selectionHasStrokes: Boolean
     get() = selection.isNotEmpty()
 
-  /** Fills the inside of the selected closed strokes (snapped shapes, drawn loops) with [color]. */
+  /**
+   * Fills the inside of the selected closed strokes (snapped shapes, drawn loops) with [color].
+   * Worked out off the main thread, like the Fill tool; the fill lands as one undo step.
+   */
   fun fillSelection(color: Int) {
     val dir = imagesDir ?: return
     val strokes = history.strokes.filter { it in selection }
-    // One closed stroke each (snapped shapes, drawn loops); else the selection's middle with gaps
-    // sealed, for outlines made of several strokes (a dashed circle is one stroke per dash).
-    val result = RegionFill.fillShapes(strokes, color) ?: run {
-      if (strokes.isEmpty()) return@run null
-      val b = RectF(strokes[0].bounds).apply { strokes.forEach { union(it.bounds) } }
-      val area = RectF(b).apply { inset(-b.width() * 0.1f - 5 * itemMm, -b.height() * 0.1f - 5 * itemMm) }
-      try { RegionFill.fillAt(strokes, area, b.centerX(), b.centerY(), color, wallExtra = 2.5f * itemMm) } catch (e: Throwable) { null }
+    val mm = itemMm
+    fillInBackground(dir, "Select a closed shape to fill it") {
+      // One closed stroke each (snapped shapes, drawn loops); else the selection's middle with gaps
+      // sealed, for outlines made of several strokes (a dashed circle is one stroke per dash).
+      RegionFill.fillShapes(strokes, color) ?: strokes.firstOrNull()?.let { first ->
+        val b = RectF(first.bounds).apply { strokes.forEach { union(it.bounds) } }
+        val area = RectF(b).apply { inset(-b.width() * 0.1f - 5 * mm, -b.height() * 0.1f - 5 * mm) }
+        RegionFill.fillAt(strokes, area, b.centerX(), b.centerY(), color, wallExtra = 2.5f * mm)
+      }
     }
-    val name = result?.let { saveFillPicture(dir, it.bitmap) }
-    if (result == null || name == null) {
-      onNotice("Select a closed shape to fill it")
-      return
-    }
-    addFill(name, result.bounds)
   }
 
+  @androidx.annotation.WorkerThread
   private fun saveFillPicture(dir: java.io.File, bitmap: android.graphics.Bitmap): String? =
     try {
       dir.mkdirs()

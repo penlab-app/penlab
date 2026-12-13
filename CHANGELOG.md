@@ -6,6 +6,10 @@ All notable changes to PenLab are listed here. The format follows
 
 ## [Unreleased]
 
+### Fixed
+
+- Filling a selected shape no longer holds up the screen while the fill is worked out and saved; it now runs in the background, like the Fill tool.
+
 ## [0.1.8] - 2026-12-09
 
 ### Added

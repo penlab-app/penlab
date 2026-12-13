@@ -138,6 +138,29 @@ class LassoTest : QaTest() {
     return PointF(r.centerX(), r.centerY())
   }
 
+  /** An inserted equation (vector ink) is picked up by its glyphs: a loop in the gap between them takes nothing. */
+  @Test
+  fun lassoPicksAnEquationByItsInk() {
+    app.newNotebook("QA lasso equation")
+    // Two "glyphs", 12 mm squares at the ends of a 72 x 12 mm box, nothing between them.
+    val svg = "<svg viewBox=\"0 0 72 12\"><rect x=\"0\" y=\"0\" width=\"12\" height=\"12\"/><rect x=\"60\" y=\"0\" width=\"12\" height=\"12\"/></svg>"
+    onMain {
+      val item = dev.penlab.plugin.PluginItem(dev.penlab.app.plugins.PluginConvert.TYPE_INK_IMAGE, RectF(60f, 90f, 132f, 102f), svg.toByteArray())
+      app.canvas.placePluginItems(dev.penlab.app.plugins.PluginItemMaterialiser.stage(listOf(item), app.canvas.picturesDir), emptyList(), wasEmpty = true)
+      app.canvas.clearSelection()
+    }
+    fun equation() = onMain { app.canvas.snapshot().items.filterIsInstance<ImageItem>().single() }
+    val box = app.screenBounds(equation().bounds())
+    app.selectLasso()
+    val gap = RectF(box.left + box.width() * 0.35f, box.top, box.left + box.width() * 0.65f, box.bottom)
+    app.pen.stroke(Pen.loopAround(gap.left, gap.top, gap.right, gap.bottom, pad = 10f))
+    Qa.sleep(500)
+    assertEquals("a loop in the gap selects nothing", null, onMain { app.canvas.selectionRect?.let(::RectF) })
+    app.pen.stroke(Pen.loopAround(box.left, box.top, box.right, box.bottom, pad = 60f))
+    waitUntil("a loop round the glyphs to select the equation") { app.canvas.selectionRect != null }
+    app.shot("lasso-07-equation")
+  }
+
   @Test
   fun selectMoveResizeAndUndo() {
     app.newNotebook("QA lasso move")

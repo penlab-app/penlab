@@ -6,10 +6,8 @@ All notable changes to PenLab are listed here. The format follows
 
 ## [Unreleased]
 
-### Fixed
+## [0.1.9] - 2026-12-13
 
-- Filling a selected shape no longer holds up the screen while the fill is worked out and saved; it now runs in the background, like the Fill tool.
-- Projector view: scrolling no longer skips frames, and the page reaches the projector one frame sooner.
 ### Added
 
 - Projector paper: **Settings › Appearance › Projector paper** (also in the ⋮ menu while a projector is connected) lets the projector show **Light** or **Dark** paper whatever the tablet shows, or **Same as tablet** (the default). It applies to Projector view and to screen recordings of the page; Present mode still mirrors the tablet. PDF pages stay white in every mode.
@@ -17,6 +15,12 @@ All notable changes to PenLab are listed here. The format follows
 ### Changed
 
 - Lasso and equations: a loop picks up an inserted equation (vector ink) only when it covers enough of the glyphs themselves, by the same rule as handwriting, and a drawn line only when it crosses them. Grazing the equation's box or circling empty space round it no longer selects it. Photos and text boxes still go by their box.
+
+### Fixed
+
+- Moving the toolbar wheel: the ball stays under your pen or finger instead of trailing behind it.
+- Filling a selected shape no longer holds up the screen while the fill is worked out and saved; it now runs in the background, like the Fill tool.
+- Projector view: scrolling no longer skips frames, and the page reaches the projector one frame sooner.
 
 ## [0.1.8] - 2026-12-09
 

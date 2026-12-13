@@ -271,6 +271,24 @@ class ProjectorTest : QaTest() {
       onMain { app.canvas.zoomBy(1f / 1.5f) }
       val back = projector.settled()
 
+      // Projector paper: the projector's own light or dark, while the tablet's page stays as it is.
+      val tabletDark = onMain { app.canvas.darkPage }
+      fun paperLuma(b: Bitmap) = b.getPixel(b.width / 2, b.height * 3 / 4).let { (Color.red(it) + Color.green(it) + Color.blue(it)) / 3 }
+      app.click("File options")
+      app.click("Projector paper", substring = true) // Same as tablet -> Light
+      val light = projector.settled()
+      Qa.save(light, "projector-05-light-paper")
+      app.click("Projector paper", substring = true) // Light -> Dark
+      val dark = projector.settled()
+      Qa.save(dark, "projector-06-dark-paper")
+      app.click("Projector paper", substring = true) // Dark -> Same as tablet
+      val same = projector.settled()
+      app.closePanels()
+      assertTrue("light paper on the projector (${paperLuma(light)})", paperLuma(light) > 200)
+      assertTrue("dark paper on the projector (${paperLuma(dark)})", paperLuma(dark) < 80)
+      assertTrue("Same as tablet puts the first look back", differingPixels(back, same) < 40)
+      assertEquals("the tablet's own page did not change", tabletDark, onMain { app.canvas.darkPage })
+
       // The laser is offered while Projector view is on; it shows on the projector and fades.
       app.click("Laser pointer")
       waitUntil("the laser on") { app.canvas.laserActive }

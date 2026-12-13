@@ -160,7 +160,7 @@ ProjectorController (projector/ProjectorController.kt)         one per activity:
 
 InkCanvasView (UI thread)                                        ProjectorSurfaceView (projector/ProjectorSurface.kt)
    projectorSink = surfaceView                                     HandlerThread "PenLabProjector" + its own Choreographer
-   requestProjectorPublish()  (coalesced to one per frame)          draws only when a new snapshot arrived or a stroke is live
+   requestProjectorPublish()  (coalesced to one per frame)          draws each new snapshot as soon as it arrives
    publishProjector():
       fit the tablet's visible rect to the projector's aspect       ProjectorLogic.fitToAspect — widens or heightens, NEVER crops
       pageToProjector = rectToRect(...) × pageToScreen

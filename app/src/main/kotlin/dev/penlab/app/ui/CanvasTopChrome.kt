@@ -405,6 +405,9 @@ fun FileOptionsPopover(
   /** Null when no external display is connected: then the entry is hidden. */
   projectorActive: Boolean? = null,
   onProjectorView: () -> Unit = {},
+  /** The Projector paper choice and the tap that moves to the next one (shown with the Projector view entry). */
+  projectorPaper: dev.penlab.app.projector.ProjectorPaper = dev.penlab.app.projector.DEFAULT_PROJECTOR_PAPER,
+  onProjectorPaper: () -> Unit = {},
   onReportBugs: () -> Unit,
   pluginActions: List<MenuAction>,
   isPalm: () -> Boolean,
@@ -453,6 +456,19 @@ fun FileOptionsPopover(
           subtitle = "Only the page on the projector; tools stay here",
           icon = PenLabIcons.Present,
           onClick = onProjectorView,
+          iconWell = true,
+        )
+        PenLabMenuItem(
+          label = "Projector paper",
+          subtitle = "Tap to change; also used for screen recordings",
+          trailingText = projectorPaper.label,
+          icon =
+            when (projectorPaper) {
+              dev.penlab.app.projector.ProjectorPaper.SAME -> PenLabIcons.DeviceTablet
+              dev.penlab.app.projector.ProjectorPaper.LIGHT -> PenLabIcons.Sun
+              dev.penlab.app.projector.ProjectorPaper.DARK -> PenLabIcons.Moon
+            },
+          onClick = onProjectorPaper,
           iconWell = true,
         )
       }

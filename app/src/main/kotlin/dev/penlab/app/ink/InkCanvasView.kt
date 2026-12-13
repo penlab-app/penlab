@@ -26,9 +26,13 @@ import androidx.ink.geometry.ImmutableVec
 import androidx.ink.geometry.Intersection.intersects
 import androidx.ink.rendering.android.canvas.CanvasStrokeRenderer
 import androidx.ink.strokes.Stroke
+import dev.penlab.app.projector.DEFAULT_PROJECTOR_PAPER
 import dev.penlab.app.projector.ProjectorItem
 import dev.penlab.app.projector.ProjectorPage
+import dev.penlab.app.projector.ProjectorPaper
 import dev.penlab.app.projector.ProjectorSnapshot
+import dev.penlab.app.projector.projectorInkColor
+import dev.penlab.app.projector.projectorIsDark
 import androidx.input.motionprediction.MotionEventPredictor
 import androidx.ink.brush.InputToolType
 import androidx.ink.strokes.MutableStrokeInputBatch
@@ -131,8 +135,35 @@ class InkCanvasView(
     selectionView.invalidate()
     eraserCursor.invalidate()
     onPicturesUpdated()
-    // The projector's strokes carry their screen colour, so rebuild them and send the new paper/desk/ink colours.
+    // The projector's strokes carry their screen colour, so rebuild them and send the new paper/desk/ink colours
+    // (with Projector paper = Same as tablet it follows this switch; otherwise the rebuild just repeats itself).
     projectorHistoryVersion++
+    projectorLookChanged()
+  }
+
+  /**
+   * Which paper the projector and screen recordings show: the tablet's ([ProjectorPaper.SAME]) or always light or dark.
+   * Set by the screen from the settings. Main thread.
+   */
+  var projectorPaper: ProjectorPaper = DEFAULT_PROJECTOR_PAPER
+    set(value) {
+      if (field == value) return
+      field = value
+      projectorLookChanged()
+    }
+
+  /** Whether the projector draws dark paper right now: the one value every projector colour below comes from. */
+  private val projectorDark: Boolean
+    get() = projectorIsDark(projectorPaper, darkPage)
+
+  /**
+   * The projector's paper look changed (the setting, or the tablet's paper under "Same as tablet"). Everything the sinks
+   * keep with a colour in it is stale: the per-sink stroke / item lists ([projectorContentVersion] makes every sink
+   * rebuild them and its pages, which also moves its sceneVersion so the render thread drops its cached scene) and the
+   * lasso selection's moving copies ([projectorMovingVersion]).
+   */
+  private fun projectorLookChanged() {
+    projectorMovingVersion++
     invalidateProjectorContent()
   }
 
@@ -2062,15 +2093,21 @@ class InkCanvasView(
     val sinks = projectorSinks
     if (sinks.isEmpty()) return
     val layout = pageLayout
-    val desk = if (layout == null) InkColors.pageOnScreen(darkPage) else InkColors.deskOnScreen(darkPage)
+    val dark = projectorDark
+    val desk = if (layout == null) InkColors.pageOnScreen(dark) else InkColors.deskOnScreen(dark)
     // Fit and rebuild per sink first; the live line and the laser are copied once and shared by every snapshot.
     val ready = sinks.filter { prepareProjector(it, layout, desk) }
     if (ready.isEmpty()) return
     val live = liveMirror.active
     val livePts = if (live) liveMirror.copyPoints() else null
+    // The live line and the waiting lines are drawn in the projector's own paper look, from their colour on white paper.
+    val liveColor = if (live) projectorInkColor(liveMirror.livePaperColor, dark, liveMirror.liveOnLightPage) else 0
     // Lines waiting for their committed stroke go out with every snapshot until one built from history at or after
     // their commit has been published to every sink (that snapshot carries the real stroke).
-    val pendingLines = liveMirror.dropCommitted(ready.minOf { it.builtVersion }, SystemClock.uptimeMillis())
+    val pendingLines =
+      liveMirror.dropCommitted(ready.minOf { it.builtVersion }, SystemClock.uptimeMillis()).map {
+        it.recoloured(projectorInkColor(it.paperColor, dark, it.onLightPage))
+      }
     val laserNow = SystemClock.uptimeMillis()
     val laser = if (laserOverlay != null && laserTrail.isVisible(laserNow)) laserTrail.copy() else null
     updateProjectorMoving()
@@ -2091,25 +2128,25 @@ class InkCanvasView(
         ProjectorSnapshot(
           matrix = st.matrixValues.copyOf(),
           deskColor = desk,
-          pageColor = if (layout == null) 0 else InkColors.pageOnScreen(darkPage),
+          pageColor = if (layout == null) 0 else InkColors.pageOnScreen(dark),
           pages = st.pages,
           strokes = st.strokes,
           items = st.items,
           imagesDir = imagesDir,
           livePoints = livePts,
           liveCount = livePts?.size?.div(2) ?: 0,
-          liveColor = liveMirror.colorArgb,
+          liveColor = liveColor,
           liveSize = liveMirror.size,
           pendingLines = pendingLines,
           pageStyle = pageStyle,
           spacingMm = rulingMm,
           unitsPerDp = if (layout == null) resources.displayMetrics.density else PAPER_UNITS_PER_DP,
-          darkPage = darkPage,
+          darkPage = dark,
           pageWidth = layout?.pageWidth ?: 0f,
           pageHeight = layout?.pageHeight ?: 0f,
           visible = floatArrayOf(st.visible.left, st.visible.top, st.visible.right, st.visible.bottom),
           zoom = st.zoom,
-          edgeColor = if (layout == null) 0 else (accent ?: InkColors.pageEdgeOnScreen(darkPage)),
+          edgeColor = if (layout == null) 0 else (accent ?: InkColors.pageEdgeOnScreen(dark)),
           edgeWidthPx = edgePx.coerceAtLeast(1f),
           sceneVersion = st.sceneVersion,
           laser = laser,
@@ -2147,7 +2184,7 @@ class InkCanvasView(
     projectorMovingItems = items.mapNotNull { item ->
       if (item.id !in selectedItems) return@mapNotNull null
       val light = layout?.let { isLightPage(it.pageAt(item.cy)) } ?: false
-      ProjectorItem(item, onDarkPage = darkPage && !light)
+      ProjectorItem(item, onDarkPage = projectorDark && !light)
     }
   }
 
@@ -2248,7 +2285,7 @@ class InkCanvasView(
         st.items = items.mapNotNull { item ->
           if (item.id in hiddenItems || !RectF.intersects(item.bounds(itemBox), st.cullRect)) return@mapNotNull null
           val light = layout?.let { isLightPage(it.pageAt(item.cy)) } ?: false
-          ProjectorItem(item, onDarkPage = darkPage && !light)
+          ProjectorItem(item, onDarkPage = projectorDark && !light)
         }
       }
       st.sceneVersion++
@@ -2446,10 +2483,14 @@ class InkCanvasView(
   private fun strokeBrushes(pageY: Float): Pair<Brush, Brush> {
     val detail = PEN_DETAIL_PX / pageToScreen.mapRadius(1f)
     val paperBrush = paperBrush(tool, detail)
-    val onLight = pageLayout?.let { isLightPage(GhostPage.pageForLiveInk(it.count, it.pitch, pageY, it.pageAt(pageY))) } ?: false
+    val onLight = isLightPageAt(pageY)
     val screenBrush = paperBrush.copyWithColorIntArgb(InkColors.onScreen(tool.paperColor, darkPage && !onLight))
     return paperBrush to screenBrush
   }
+
+  /** Whether a stroke starting at page height [pageY] lands on a PDF page (the ghost page below the last one counts as the last). */
+  private fun isLightPageAt(pageY: Float): Boolean =
+    pageLayout?.let { isLightPage(GhostPage.pageForLiveInk(it.count, it.pitch, pageY, it.pageAt(pageY))) } ?: false
 
   private fun startStroke(event: MotionEvent) {
     val penPoint = floatArrayOf(0f, 0f)
@@ -2469,7 +2510,7 @@ class InkCanvasView(
 
     strokePoints.clear()
     pressureSum = 0f
-    liveMirror.begin(id, screenBrush)
+    liveMirror.begin(id, screenBrush, paperBrush.colorIntArgb, isLightPageAt(penPoint[1]))
     requestProjectorPublish() // the publish runnable keeps itself going while the stroke is live
     val index = event.findPointerIndex(penPointerId)
     if (index >= 0) {
@@ -2847,10 +2888,10 @@ class InkCanvasView(
     onLayersChanged()
   }
 
-  /** A committed stroke for the projector: screen colour and size, drawn there as a round polyline. */
+  /** A committed stroke for the projector: the colour its paper look gives it ([projectorPaper]) and size, drawn there as a round polyline. */
   private fun projectorInk(ink: InkStroke): dev.penlab.app.projector.ProjectorInk {
     val color = ink.brush.colorIntArgb
-    val shown = if (!darkPage || isOnLightPage(ink)) color else InkColors.onScreen(color, true)
+    val shown = projectorInkColor(color, projectorDark, isOnLightPage(ink))
     return dev.penlab.app.projector.ProjectorInk(ink, shown, ink.brush.size, ink.isHighlighter)
   }
 
@@ -5020,14 +5061,24 @@ class InkCanvasView(
       for (stroke in history.strokes) {
         if (!isHiddenLayer(stroke) && stroke.crossesLine(lassoPath, loopBounds, tolerance)) selection += stroke
       }
-      for (item in items) if (lineTouchesRect(lassoPath, item.bounds(itemBox), tolerance)) selectedItems += item.id
+      // Photos and text boxes: their box. Vector ink (an equation): its glyphs, like strokes; the box test only rules it out early.
+      for (item in items) {
+        if (!lineTouchesRect(lassoPath, item.bounds(itemBox), tolerance)) continue
+        val ink = itemPainter.inkSamples(item)
+        if (ink == null || ink.crossesLine(lassoPath, tolerance)) selectedItems += item.id
+      }
     } else {
       if (lassoPath.size < 3) return
       for (stroke in history.strokes) {
         if (!isHiddenLayer(stroke) && stroke.isMostlyInside(lassoPath, loopBounds)) selection += stroke
       }
-      // Photos and text boxes: picked up when the loop covers any part of them.
-      for (item in items) if (loopTouchesRect(lassoPath, item.bounds(itemBox))) selectedItems += item.id
+      // Photos and text boxes: picked up when the loop covers any part of them. Vector ink (an equation): when the loop covers
+      // enough of its glyphs, by the strokes' rule; grazing its box or circling the space round the glyphs is not enough.
+      for (item in items) {
+        if (!loopTouchesRect(lassoPath, item.bounds(itemBox))) continue
+        val ink = itemPainter.inkSamples(item)
+        if (ink == null || ink.isMostlyInside(lassoPath)) selectedItems += item.id
+      }
     }
     addGroupMates()
     updateSelectionBounds()

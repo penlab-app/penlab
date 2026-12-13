@@ -245,6 +245,15 @@ class ItemPainter(
   /** A vector picture ready to draw: its view box and its shapes as paths (see [VectorInk]), with each path's bounds. */
   private class Vector(val minX: Float, val minY: Float, val width: Float, val height: Float, val paths: List<android.graphics.Path>) {
     val bounds: List<RectF> = paths.map { RectF().apply { it.computeBounds(this, true) } }
+
+    /**
+     * Points spread along the glyph outlines in the picture's own coordinates, for the lasso (LassoInk.kt). Flattened from
+     * the paths already parsed for drawing, once per picture, the first time a lasso reaches it.
+     */
+    val samples: InkSamples by lazy {
+      val tolerance = maxOf(width, height) / 2000f
+      sampleContours(paths.flatMap { splitContours(it.approximate(tolerance), minPoints = 2) })
+    }
   }
 
   /** Page units from the picture's own coordinates for [item] showing [v]: what [draw] applies to its paths. */
@@ -286,6 +295,24 @@ class ItemPainter(
     return false
   }
 
+  private val pageSamples = object : LruCache<String, InkSamples>(64) {}
+
+  /**
+   * Points along [item]'s glyph ink in page units, for the lasso: a loop or a line picks up vector ink (a typeset equation) by
+   * its glyphs, as it does strokes. Null for anything else, and for a picture that cannot be read: then its box counts.
+   * Cached per item and placement, so a page of equations is not flattened again on every lasso.
+   */
+  internal fun inkSamples(item: PageItem): InkSamples? {
+    if (item !is ImageItem || !item.fileName.endsWith(VectorInk.EXTENSION)) return null
+    val key = "${item.id}|${item.fileName}|${item.cx}|${item.cy}|${item.width}|${item.height}|${item.rotation}"
+    pageSamples.get(key)?.let { return it }
+    val v = vector(item.fileName) ?: return null
+    val local = v.samples
+    if (local.size == 0) return null
+    return local.toPage(v.minX, v.minY, v.width, v.height, item.cx, item.cy, item.width, item.height, item.rotation)
+      .also { pageSamples.put(key, it) }
+  }
+
   private val wraps = object : LruCache<String, android.graphics.Path>(16) {}
 
   /**
@@ -293,17 +320,7 @@ class ItemPainter(
    * flattened to within [tolerance]; one that lies inside a larger one is a hole and is left out.
    */
   private fun outerOnly(path: android.graphics.Path, tolerance: Float): android.graphics.Path {
-    val pts = path.approximate(maxOf(tolerance, 1e-4f))
-    val contours = ArrayList<FloatArray>()
-    var start = 0
-    for (i in 3..pts.size step 3) {
-      // A new contour starts where two points share a fraction (a jump), and at the end.
-      if (i == pts.size || pts[i] == pts[i - 3]) {
-        val n = (i - start) / 3
-        if (n >= 3) contours += FloatArray(n * 2) { k -> pts[start + (k / 2) * 3 + 1 + k % 2] }
-        start = i
-      }
-    }
+    val contours = splitContours(path.approximate(maxOf(tolerance, 1e-4f)), minPoints = 3)
     if (contours.isEmpty()) return path
     val areas = contours.map { c ->
       var a = 0f

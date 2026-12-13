@@ -1,5 +1,7 @@
 package dev.penlab.app.projector
 
+import dev.penlab.app.ink.InkColors
+
 /**
  * The parts of Projector view that are plain logic, free of Android so they can be unit-tested:
  * fitting the tablet's view to the projector's shape and deciding when to offer the feature.
@@ -147,3 +149,36 @@ fun cullStillCovers(cull: Box, visible: Box, maxAreaRatio: Float = CULL_MAX_AREA
 
 const val CULL_PAD = 0.5f
 const val CULL_MAX_AREA_RATIO = 9f
+
+/**
+ * Which paper the projector (and a screen recording of the page) shows, whatever the tablet shows. The tablet's dark
+ * paper is display-only (strokes are stored in paper colours), so the projector can pick its own look from the same
+ * notebook. [name] is what is stored in the preferences, so never rename an entry.
+ */
+enum class ProjectorPaper(val label: String) {
+  SAME("Same as tablet"),
+  LIGHT("Light"),
+  DARK("Dark"),
+}
+
+val DEFAULT_PROJECTOR_PAPER = ProjectorPaper.SAME
+
+/** Reads a stored choice; anything missing or unknown (an older or newer version) means [DEFAULT_PROJECTOR_PAPER]. */
+fun projectorPaperFromStorage(stored: String?): ProjectorPaper =
+  ProjectorPaper.entries.firstOrNull { it.name == stored } ?: DEFAULT_PROJECTOR_PAPER
+
+/** Whether the projector draws dark paper: its own choice, or the tablet's ([tabletDark]) for [ProjectorPaper.SAME]. */
+fun projectorIsDark(setting: ProjectorPaper, tabletDark: Boolean): Boolean =
+  when (setting) {
+    ProjectorPaper.SAME -> tabletDark
+    ProjectorPaper.LIGHT -> false
+    ProjectorPaper.DARK -> true
+  }
+
+/**
+ * The colour the projector draws ink or text with, from its colour as stored ([paperColor], its colour on white paper).
+ * On dark paper it is the lightness-inverted twin the tablet shows in dark mode; a PDF page ([onLightPage]) stays white in
+ * every mode, so its ink keeps its true colour.
+ */
+fun projectorInkColor(paperColor: Int, projectorDark: Boolean, onLightPage: Boolean): Int =
+  InkColors.onScreen(paperColor, projectorDark && !onLightPage)

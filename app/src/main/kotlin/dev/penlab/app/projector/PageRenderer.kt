@@ -31,8 +31,18 @@ import java.util.IdentityHashMap
  *
  * [softwareFallback]: if `lockHardwareCanvas` throws, try `lockCanvas` from then on (page capture: the Surface belongs to
  * another app). The projector keeps its old behaviour (skip the frame).
+ *
+ * [drawOnSubmit]: draw a new snapshot as soon as it arrives instead of at this thread's next frame callback (the
+ * projector). The canvas already publishes at most once per frame, on the same vsync this thread would wake on, so
+ * waiting for the next one shows every snapshot a frame late; and when the two threads wake in a different order from
+ * one frame to the next, a snapshot is replaced before it is drawn (measured on a Tab S9 and a 60 Hz projector: 11% of
+ * scroll frames lost, each frame taking about 1 ms to draw).
  */
-internal class PageRenderer(threadName: String, private val softwareFallback: Boolean = false) {
+internal class PageRenderer(
+  threadName: String,
+  private val softwareFallback: Boolean = false,
+  private val drawOnSubmit: Boolean = false,
+) {
   @Volatile private var snapshot: ProjectorSnapshot? = null
 
   private val thread = HandlerThread(threadName).also { it.start() }
@@ -198,13 +208,13 @@ internal class PageRenderer(threadName: String, private val softwareFallback: Bo
     handler.post { choreographer = Choreographer.getInstance() }
   }
 
-  /** A new snapshot to draw at the next frame. Any thread. */
+  /** A new snapshot to draw: right away with [drawOnSubmit], else at the next frame. Any thread. */
   fun submit(s: ProjectorSnapshot) {
     snapshot = s
     handler.post(poke)
   }
 
-  private val poke = Runnable { schedule() }
+  private val poke = Runnable { if (drawOnSubmit) drawLatest() else schedule() }
 
   private fun schedule() {
     val c = choreographer ?: return
@@ -215,15 +225,23 @@ internal class PageRenderer(threadName: String, private val softwareFallback: Bo
 
   private val frame = Choreographer.FrameCallback {
     scheduled = false
-    val s = snapshot ?: return@FrameCallback
-    val surf = surface ?: return@FrameCallback
+    drawLatest()
+  }
+
+  /** Draws the newest snapshot unless it is already on the surface. Render thread. */
+  private fun drawLatest() {
+    val s = snapshot ?: return
+    val surf = surface ?: return
     val now = android.os.SystemClock.uptimeMillis()
     val laserVisible = s.laser?.isVisible(now) == true
     val live = s.livePoints != null || laserVisible
-    if (!live && s === lastDrawn && !laserShown) return@FrameCallback
+    // With drawOnSubmit the canvas drives every frame: it publishes each frame while a line is live, a lifted one is
+    // waiting or the laser is fading, and once more without the trail. Drawing the same snapshot again would only queue
+    // a duplicate ahead of the next real one.
+    if (s === lastDrawn && (drawOnSubmit || (!live && !laserShown))) return
     draw(surf, s, now, laserVisible)
     lastDrawn = s
-    if (live) schedule()
+    if (live && !drawOnSubmit) schedule()
   }
 
   private fun drawStaticScene(canvas: Canvas, s: ProjectorSnapshot) {

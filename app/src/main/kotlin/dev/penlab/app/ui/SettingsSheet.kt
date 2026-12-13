@@ -58,6 +58,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
 import dev.penlab.app.ink.PressureSensitivity
+import dev.penlab.app.projector.ProjectorPaper
 import dev.penlab.app.ink.StrokeSmoothing
 import dev.penlab.app.plugins.catalog.CatalogController
 import dev.penlab.app.plugins.external.PluginRow
@@ -269,6 +270,23 @@ fun SettingsSheet(
           Spacer(Modifier.height(PenLabSpacing.xs))
           Text(
             text = "PDF pages always stay white.",
+            color = scheme.onSurfaceVariant,
+            style = MaterialTheme.typography.bodySmall,
+          )
+
+          Spacer(Modifier.height(PenLabSpacing.lg))
+
+          SettingFieldLabel("Projector paper")
+          Spacer(Modifier.height(PenLabSpacing.xs))
+          PenLabSegmentedControl(
+            options = ProjectorPaper.entries,
+            selected = viewSettings.projectorPaper,
+            onSelect = viewSettings::setProjectorPaper,
+            label = { it.label },
+          )
+          Spacer(Modifier.height(PenLabSpacing.xs))
+          Text(
+            text = "The paper shown by Projector view and screen recordings. Present mode mirrors the tablet.",
             color = scheme.onSurfaceVariant,
             style = MaterialTheme.typography.bodySmall,
           )

@@ -98,7 +98,7 @@ internal class ProjectorSurfaceView(context: Context) : SurfaceView(context), Su
   /** The tablet canvas being followed; main thread only. Used to ask for a republish on resize. */
   var source: InkCanvasView? = null
 
-  private val renderer = PageRenderer("PenLabProjector")
+  private val renderer = PageRenderer("PenLabProjector", drawOnSubmit = true)
 
   init {
     holder.addCallback(this)

@@ -10,7 +10,11 @@ All notable changes to PenLab are listed here. The format follows
 
 ### Added
 
-- Share or export only some pages. **⋮ › Share this page** sends the page on screen straight to the share sheet; **Share** and **Export PDF** ask for all pages, this page, or page numbers such as `3, 5-7`. The file name says which pages it holds, and nothing of the other pages is in the file.
+- Share or export only some pages. **⋮ › Share this page** sends the page on screen straight to the share sheet; **Share** and **Export PDF** ask for all pages, this page, or pages you choose by their pictures: tap them, hold and drag for a run, or type numbers such as `3, 5-7` in a long notebook. The file name says which pages it holds, and nothing of the other pages is in the file.
+
+### Fixed
+
+- Closing a PDF notebook while a page was still being drawn could crash the app.
 
 ## [0.1.9] - 2026-12-13
 

@@ -17,16 +17,18 @@ fun parsePages(text: String, count: Int): List<Int>? {
   return pages.toList().ifEmpty { null }
 }
 
-/** [pages] (from 0, sorted) as people write them: "page 3" or "pages 3, 5-7". */
-fun pagesLabel(pages: List<Int>): String {
+/** [pages] (from 0, sorted) as [parsePages] reads them: "3, 5-7". */
+fun pageNumbers(pages: List<Int>): String {
   val runs = mutableListOf<IntRange>()
   for (p in pages) {
     val last = runs.lastOrNull()
     if (last != null && p == last.last + 1) runs[runs.lastIndex] = last.first..p else runs += p..p
   }
-  val text = runs.joinToString(", ") { if (it.first == it.last) "${it.first + 1}" else "${it.first + 1}-${it.last + 1}" }
-  return if (pages.size == 1) "page $text" else "pages $text"
+  return runs.joinToString(", ") { if (it.first == it.last) "${it.first + 1}" else "${it.first + 1}-${it.last + 1}" }
 }
+
+/** "page 3" or "pages 3, 5-7". */
+fun pagesLabel(pages: List<Int>): String = (if (pages.size == 1) "page " else "pages ") + pageNumbers(pages)
 
 /** The exported file's title: the notebook's own for all pages (null), else with the pages, so files sent one by one differ. */
 fun exportTitle(title: String, pages: List<Int>?): String {

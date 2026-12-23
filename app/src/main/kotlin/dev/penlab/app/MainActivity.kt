@@ -826,6 +826,7 @@ class MainActivity : ComponentActivity() {
             share = ask.share,
             pageCount = if (ask.pages == null) ask.pageCount else 1,
             currentPage = ask.currentPage,
+            pictures = { widthPx -> pagePictures(info, dark = ask.askLook, widthPx) },
             onPick = { dark, pages ->
               askExport = null
               buildExport(info, dark, ask.share, ask.pages ?: pages)
@@ -2000,7 +2001,6 @@ class MainActivity : ComponentActivity() {
 
   /** Draws the notebook into [file] on the worker thread; [done] runs on the main thread. */
   private fun renderPdf(info: NotebookInfo, file: File, dark: Boolean, pages: List<Int>? = null, done: (Boolean) -> Unit) {
-    val openNow = open?.takeIf { it.info.id == info.id && it.loaded }
     val write: (List<InkStroke>, PageStyle, List<PageItem>) -> Unit = { strokes, style, items ->
       io.execute {
         val ok =
@@ -2026,9 +2026,34 @@ class MainActivity : ComponentActivity() {
         main.post { done(ok) }
       }
     }
+    withExportContent(info, write)
+  }
+
+  /** Small pictures of [info]'s pages, open or not, for choosing which to share. */
+  private fun pagePictures(info: NotebookInfo, dark: Boolean, widthPx: Int): dev.penlab.app.export.PagePictures {
+    val pictures = dev.penlab.app.export.PagePictures(info, dark, widthPx)
+    withExportContent(info) { strokes, style, items ->
+      io.execute {
+        val painter = dev.penlab.app.ink.ItemPainter(notebooks.imagesDir(info), notebooks.cryptoFor(info))
+        val raw = notebooks.pdfFile(info)
+        val (pdf, copy) =
+          try {
+            if (raw.exists()) libraryCrypto.prepareReadablePdf(info.id, raw, File(cacheDir, "dec-pdf")) else (null to false)
+          } catch (e: Exception) {
+            Log.w("Export", "no PDF for the page pictures", e)
+            null to false
+          }
+        pictures.show(dev.penlab.app.export.PageContent(strokes, items, style, pdf, copy, painter))
+      }
+    }
+    return pictures
+  }
+
+  /** What an export of [info] draws: as on screen when it is open, else as saved. Hidden layers stay out, like out of sight. */
+  private fun withExportContent(info: NotebookInfo, write: (List<InkStroke>, PageStyle, List<PageItem>) -> Unit) {
+    val openNow = open?.takeIf { it.info.id == info.id && it.loaded }
     if (openNow != null) {
       val snapshot = openNow.canvas.snapshot()
-      // Hidden layers stay out of the PDF, like out of sight.
       val hidden = openNow.canvas.layers.hidden
       write(snapshot.strokes.filter { it.layer !in hidden }, snapshot.pageStyle, snapshot.items)
     } else {

@@ -657,6 +657,8 @@ fun PenLabDialog(
   onSecondaryClick: (() -> Unit)? = onDismiss,
   subtitle: String? = null,
   maxWidth: Dp = PenLabLayout.dialogMaxWidth,
+  /** False when the body has a scrolling list of its own: give that `weight(1f, fill = false)`. */
+  bodyScrolls: Boolean = true,
   body: @Composable ColumnScope.() -> Unit,
 ) {
   val scheme = MaterialTheme.colorScheme
@@ -686,7 +688,7 @@ fun PenLabDialog(
       Column(modifier = Modifier.padding(outerPad)) {
         // Title and body scroll together; only the action row is pinned. With the keyboard open the
         // window is short, and a fixed title would squeeze the body to a sliver.
-        Column(modifier = Modifier.weight(1f, fill = false).verticalScroll(rememberScrollState())) {
+        Column(modifier = Modifier.weight(1f, fill = false).then(if (bodyScrolls) Modifier.verticalScroll(rememberScrollState()) else Modifier)) {
           Text(
             text = title,
             color = scheme.onSurface,

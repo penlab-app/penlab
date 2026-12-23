@@ -38,7 +38,7 @@ From inside a notebook open the **⋮** menu; from the library use a card's ⋮ 
 - **Share** (in the notebook) or **Share PDF** (on a card) opens Android's share sheet so you can send the PDF with a chat or email app.
 - **Share this page** (in a notebook with more than one page) sends only the page on screen. Use it to give each student their own page.
 
-**Export PDF** and **Share** ask which pages you want: all of them, this page, or **Some pages**, typed like `3, 5-7`. The file is named after them ("Quiz - page 3.pdf"), and it holds nothing of the other pages. An endless canvas has no pages, so it is always one page.
+**Export PDF** and **Share** ask which pages you want: all of them, this page, or **Choose pages…**. That shows a picture of every page: tap the ones you want, or hold a page and drag to pick several. In a notebook with 13 pages or more you can also type numbers, like `3, 5-7`. The file is named after them ("Quiz - page 3.pdf"), and it holds nothing of the other pages. An endless canvas has no pages, so it is always one page.
 
 PenLab shows "Preparing “Name” as PDF… stay in PenLab until it's ready" while it works. Stay in the app until it finishes.
 

@@ -284,6 +284,7 @@ class PdfBackground(
     pdfRenderWidth(wantedWidth, aspectOf(pdfPage), cache.maxSize().toLong() / PDF_PAGES_THAT_MUST_FIT)
 
   private fun render(pdfPage: Int, width: Int) {
+    if (closed) return // the view can draw one more frame after the notebook closed: that crashed (the thread is gone)
     pending += pdfPage
     thread.execute {
       val bitmap =

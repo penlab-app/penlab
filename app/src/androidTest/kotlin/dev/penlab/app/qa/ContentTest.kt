@@ -15,6 +15,12 @@ import java.util.concurrent.CountDownLatch
 import java.util.concurrent.TimeUnit
 import androidx.compose.ui.test.onLast
 import androidx.compose.ui.test.performTextInput
+import androidx.compose.ui.semantics.getOrNull
+import androidx.compose.ui.test.SemanticsMatcher
+import androidx.compose.ui.test.assertIsOff
+import androidx.compose.ui.test.assertIsOn
+import androidx.compose.ui.test.click
+import androidx.compose.ui.test.performTouchInput
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertTrue
@@ -198,6 +204,13 @@ class SharePagesTest : QaTest() {
     return file
   }
 
+  private fun tile(page: Int) = androidx.compose.ui.test.isToggleable() and SemanticsMatcher("page $page") { node ->
+    node.config.getOrNull(androidx.compose.ui.semantics.SemanticsProperties.ContentDescription)?.any { it == "Page $page" || it.startsWith("Page $page,") } == true
+  }
+
+  private fun shell(command: String): String =
+    ParcelFileDescriptor.AutoCloseInputStream(Qa.instrumentation.uiAutomation.executeShellCommand(command)).use { it.readBytes().decodeToString() }
+
   private fun back() {
     Qa.instrumentation.uiAutomation.performGlobalAction(android.accessibilityservice.AccessibilityService.GLOBAL_ACTION_BACK)
     Qa.sleep(900)
@@ -234,10 +247,25 @@ class SharePagesTest : QaTest() {
     app.click("File options")
     app.click("Share", substring = false)
     screen("share-04-which-pages")
-    app.clickInDialog("Some pages")
-    app.compose.onAllNodes(androidx.compose.ui.test.hasSetTextAction()).onLast().performTextInput("2, 4-5")
-    screen("share-05-picked-pages")
-    app.clickInDialog("Share")
+    app.clickInDialog("Choose pages…")
+    app.waitUntilNode(tile(3), "page 3")
+    app.compose.onNode(tile(3)).assertIsOn() // the page on screen is picked already
+    screen("share-05-picker")
+    for (n in listOf(3, 2)) app.compose.onNode(tile(n)).performTouchInput { click() }
+    app.compose.onNode(tile(3)).assertIsOff()
+    // Hold page 4 and drag to page 5.
+    val to = app.compose.onNode(tile(5)).fetchSemanticsNode().boundsInRoot.center
+    val at = app.compose.onNode(tile(4)).fetchSemanticsNode().boundsInRoot
+    app.compose.onNode(tile(4)).performTouchInput {
+      down(center)
+      advanceEventTime(700)
+      moveTo(to - at.topLeft)
+      advanceEventTime(50)
+      up()
+    }
+    for (n in listOf(2, 4, 5)) app.compose.onNode(tile(n)).assertIsOn()
+    screen("share-05b-picked-pages")
+    app.clickInDialog("Share 3 pages")
     val some = waitFile("${info.title} - pages 2, 4-5.pdf")
     screen("share-06-share-sheet-picked")
     assertEquals("three pages", 3, renderPdfPage(some, 0).first)
@@ -255,7 +283,7 @@ class SharePagesTest : QaTest() {
     app.click("File options")
     app.click("Share this page", substring = true)
     screen("share-07-dark-this-page")
-    assertTrue("the page is chosen already", !app.exists("Some pages"))
+    assertTrue("the page is chosen already", !app.exists("Choose pages…"))
     app.clickInDialog("Share")
     val page = onMain { app.canvas.currentPage } + 1
     assertEquals("one page", 1, renderPdfPage(waitFile("${info.title} - page $page.pdf"), 0).first)
@@ -263,8 +291,61 @@ class SharePagesTest : QaTest() {
     app.click("File options")
     app.click("Export PDF", substring = true)
     screen("share-08-dark-export")
-    assertTrue("all, this or some", app.exists("All 3 pages") && app.exists("Some pages"))
+    assertTrue("all, this or some", app.exists("All 3 pages") && app.exists("Choose pages…"))
+    app.clickInDialog("Choose pages…")
+    app.waitUntilNode(tile(1), "page 1")
+    screen("share-09-dark-picker")
+    app.clickInDialog("Back")
     app.clickInDialog("Cancel")
+  }
+
+  @Test
+  fun aLongPdfUprightAndFromTheLibrary() {
+    app.waitLibrary()
+    val info = questions(200)
+    app.open(info)
+    app.selectPen()
+    onMain { app.canvas.scrollToPage(139) }
+    Qa.sleep(1_000)
+    app.at(0.3f, 0.45f).let { app.pen.stroke(Pen.squiggle(it.x, it.y, 400f, 60f)) }
+    app.waitStrokes(1)
+    val shown = onMain { app.canvas.currentPage } + 1
+    app.click("File options")
+    app.click("Share")
+    app.clickInDialog("Choose pages…")
+    app.waitUntilNode(tile(shown), "page $shown")
+    screen("share-10-long-pdf")
+    val pkg = Qa.context.packageName
+    val w = Qa.context.resources.displayMetrics.widthPixels
+    val h = Qa.context.resources.displayMetrics.heightPixels
+    shell("dumpsys gfxinfo $pkg reset")
+    repeat(3) { shell("input swipe ${w / 2} ${h * 7 / 10} ${w / 2} ${h * 4 / 10} 150"); Qa.sleep(500) }
+    repeat(3) { shell("input swipe ${w / 2} ${h * 4 / 10} ${w / 2} ${h * 7 / 10} 150"); Qa.sleep(500) }
+    File(Qa.outDir, "scroll.txt").writeText(shell("dumpsys gfxinfo $pkg").lines().filter { "frames" in it || "percentile" in it }.joinToString("\n"))
+    try {
+      for (turn in listOf(android.app.UiAutomation.ROTATION_FREEZE_0, android.app.UiAutomation.ROTATION_FREEZE_90)) {
+        Qa.instrumentation.uiAutomation.setRotation(turn)
+        Qa.sleep(2_000)
+        if (onMain { app.activity.window.decorView.let { it.height > it.width } }) break
+      }
+      app.waitUntilNode(tile(shown - 8), "the grid after turning")
+      screen("share-11-other-way-up")
+    } finally {
+      Qa.instrumentation.uiAutomation.setRotation(android.app.UiAutomation.ROTATION_UNFREEZE)
+    }
+    Qa.sleep(1_500)
+    app.clickInDialog("Back")
+    app.clickInDialog("Cancel")
+    app.closeNotebook()
+    app.click("Options for ${info.title}")
+    app.click("Share PDF")
+    app.clickInDialog("Choose pages…")
+    app.compose.onAllNodes(androidx.compose.ui.test.hasSetTextAction() and androidx.compose.ui.test.hasAnyAncestor(androidx.compose.ui.test.isDialog())).onLast().performTextInput("$shown")
+    app.waitUntilNode(androidx.compose.ui.test.hasText("Share 1 page"), "one page picked by its number")
+    screen("share-12-library-typed")
+    app.clickInDialog("Share 1 page")
+    assertEquals("one page", 1, renderPdfPage(waitFile("${info.title} - page $shown.pdf"), 0).first)
+    back()
   }
 
   @Test

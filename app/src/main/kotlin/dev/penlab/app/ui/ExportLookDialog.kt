@@ -42,7 +42,6 @@ import androidx.compose.ui.semantics.selected
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
-import dev.penlab.app.export.parsePages
 import dev.penlab.app.ink.InkColors
 import dev.penlab.app.ink.InkTools
 import dev.penlab.app.ink.PageBackground
@@ -56,7 +55,7 @@ import dev.penlab.app.ui.theme.PenLabLayout
 import dev.penlab.app.ui.theme.PenLabShapes
 import dev.penlab.app.ui.theme.PenLabSpacing
 
-private enum class PageChoice { THIS, ALL, SOME }
+private enum class PageChoice { THIS, ALL }
 
 /**
  * Asked before an export or share, only for what there is to choose: which pages ([pageCount] above 1), and for a
@@ -76,15 +75,28 @@ fun ExportLookDialog(
   pageCount: Int = 1,
   /** The page on screen (from 0), or null when the notebook isn't open. */
   currentPage: Int? = null,
+  /** Page pictures for choosing pages by eye; closed by the chooser. */
+  pictures: ((widthPx: Int) -> dev.penlab.app.export.PagePictures)? = null,
 ) {
+  var choosing by remember { mutableStateOf(false) }
+  if (choosing && pictures != null) {
+    PagePickerDialog(
+      pageCount = pageCount,
+      currentPage = currentPage,
+      share = share,
+      askLook = askLook,
+      pictures = pictures,
+      onPick = onPick,
+      onBack = { choosing = false },
+      onDismiss = onDismiss,
+    )
+    return
+  }
   var selectedDark by remember { mutableStateOf(false) }
   var choice by remember { mutableStateOf(PageChoice.ALL) }
-  var typed by remember { mutableStateOf("") }
-  val some = parsePages(typed, pageCount)
   val pages = when (choice) {
     PageChoice.THIS -> currentPage?.let { listOf(it) }
     PageChoice.ALL -> null
-    PageChoice.SOME -> some
   }
   val scheme = MaterialTheme.colorScheme
 
@@ -93,7 +105,6 @@ fun ExportLookDialog(
     subtitle = if (pageCount > 1) null else "Choose how this dark-page notebook should look in the exported PDF.",
     onDismiss = onDismiss,
     primaryLabel = if (share) "Share" else "Export PDF",
-    primaryEnabled = choice != PageChoice.SOME || some != null,
     onPrimaryClick = { onPick(selectedDark, pages) },
     secondaryLabel = "Cancel",
     onSecondaryClick = onDismiss,
@@ -106,15 +117,7 @@ fun ExportLookDialog(
       ) {
         PenLabChoiceChip("All $pageCount pages", choice == PageChoice.ALL, { choice = PageChoice.ALL })
         if (currentPage != null) PenLabChoiceChip("This page (${currentPage + 1})", choice == PageChoice.THIS, { choice = PageChoice.THIS })
-        PenLabChoiceChip("Some pages", choice == PageChoice.SOME, { choice = PageChoice.SOME })
-      }
-      if (choice == PageChoice.SOME) {
-        PenLabTextField(typed, { typed = it }, "Pages", placeholder = "3, 5-7")
-        Text(
-          text = if (some == null) "Pages 1 to $pageCount, for example 3, 5-7" else if (some.size == 1) "1 page" else "${some.size} pages",
-          color = if (some == null && typed.isNotBlank()) scheme.error else scheme.onSurfaceVariant,
-          style = MaterialTheme.typography.bodySmall,
-        )
+        PenLabChoiceChip("Choose pages…", false, { choosing = true })
       }
     }
     if (!askLook) return@PenLabDialog

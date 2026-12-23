@@ -38,6 +38,7 @@ import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.withFrameNanos
 import androidx.compose.ui.Alignment
@@ -68,6 +69,7 @@ import dev.penlab.app.ui.theme.PenLabSpacing
 import dev.penlab.app.ui.theme.PenLabTextStyles
 import kotlin.math.max
 import kotlin.math.min
+import kotlinx.coroutines.launch
 
 /** From this many pages on, page numbers can be typed as well: scrolling to page 140 is no fun. */
 private const val TYPED_FROM = 13
@@ -97,6 +99,7 @@ fun PagePickerDialog(
   var typed by remember { mutableStateOf(pageNumbers(picked.toList())) }
   var dark by remember { mutableStateOf(false) }
   val grid = rememberLazyGridState(initialFirstVisibleItemIndex = currentPage ?: 0)
+  val scope = rememberCoroutineScope()
   val pick: (Set<Int>) -> Unit = {
     picked = it
     typed = pageNumbers(it.sorted())
@@ -130,7 +133,15 @@ fun PagePickerDialog(
         value = typed,
         onChange = { text ->
           typed = text
-          if (text.isBlank()) picked = emptySet() else parsePages(text, pageCount)?.let { picked = it.toSet() }
+          if (text.isBlank()) {
+            picked = emptySet()
+          } else {
+            parsePages(text, pageCount)?.toSet()?.let { now ->
+              // Show the page just typed, so it can be checked by eye.
+              (now - picked).minOrNull()?.let { page -> scope.launch { grid.scrollToItem(page) } }
+              picked = now
+            }
+          }
         },
         label = if (typedWrong) "Pages 1 to $pageCount, like 3, 5-7" else "Or type page numbers, like 3, 5-7",
       )

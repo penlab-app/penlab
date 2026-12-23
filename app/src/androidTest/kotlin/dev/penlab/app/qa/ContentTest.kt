@@ -342,6 +342,7 @@ class SharePagesTest : QaTest() {
     app.clickInDialog("Choose pages…")
     app.compose.onAllNodes(androidx.compose.ui.test.hasSetTextAction() and androidx.compose.ui.test.hasAnyAncestor(androidx.compose.ui.test.isDialog())).onLast().performTextInput("$shown")
     app.waitUntilNode(androidx.compose.ui.test.hasText("Share 1 page"), "one page picked by its number")
+    app.waitUntilNode(tile(shown), "the typed page in the grid")
     screen("share-12-library-typed")
     app.clickInDialog("Share 1 page")
     assertEquals("one page", 1, renderPdfPage(waitFile("${info.title} - page $shown.pdf"), 0).first)

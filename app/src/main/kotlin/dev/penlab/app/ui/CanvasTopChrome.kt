@@ -400,6 +400,9 @@ fun FileQuickMenuPopover(
 fun FileOptionsPopover(
   onExportPdf: () -> Unit,
   onShare: () -> Unit,
+  /** The page on screen, from 1, for "Share this page"; null when there is only one, or none (an endless canvas). */
+  thisPage: Int? = null,
+  onSharePage: () -> Unit = {},
   onPresentMode: () -> Unit,
   onOpenSettings: () -> Unit,
   /** Null when no external display is connected: then the entry is hidden. */
@@ -430,15 +433,25 @@ fun FileOptionsPopover(
         PenLabMenuItem(label = "Search handwriting", icon = PenLabIcons.Search, onClick = onSearch, iconWell = true)
       }
       PenLabMenuSectionTitle("Share this notebook")
+      if (thisPage != null) {
+        PenLabMenuItem(
+          label = "Share this page",
+          subtitle = "Only page $thisPage, as a PDF",
+          icon = PenLabIcons.Pdf,
+          onClick = onSharePage,
+          iconWell = true,
+        )
+      }
       PenLabMenuItem(
         label = "Export PDF",
-        subtitle = "Every page as one PDF: Files, Drive, …",
+        subtitle = if (thisPage == null) "As a PDF: Files, Drive, …" else "All pages or some: Files, Drive, …",
         icon = PenLabIcons.Save,
         onClick = onExportPdf,
         iconWell = true,
       )
       PenLabMenuItem(
         label = "Share",
+        subtitle = if (thisPage == null) null else "All pages or some, as one PDF",
         icon = PenLabIcons.Export,
         onClick = onShare,
         iconWell = true,

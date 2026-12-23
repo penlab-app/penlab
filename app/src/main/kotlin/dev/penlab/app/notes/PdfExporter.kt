@@ -96,6 +96,8 @@ object PdfExporter {
     imagesDir: File? = null,
     dark: Boolean = false,
     crypto: dev.penlab.app.security.NotebookCrypto? = null,
+    /** Page numbers from 0, in order; null for all. Nothing of the other pages goes into the file. */
+    pages: List<Int>? = null,
   ) {
     this.dark = dark
     slideMs = 0L
@@ -110,7 +112,7 @@ object PdfExporter {
     try {
       val t0 = android.os.SystemClock.uptimeMillis()
       if (info.kind == NotebookKind.A4) {
-        writePages(document, renderer, info, strokes, pageStyle, pdfSource)
+        writePages(document, renderer, info, strokes, pageStyle, pdfSource, pages)
       } else {
         writeCanvas(document, renderer, strokes)
       }
@@ -130,6 +132,7 @@ object PdfExporter {
     strokes: List<InkStroke>,
     pageStyle: PageStyle,
     pdfSource: File?,
+    pages: List<Int>?,
   ) {
     val layout = PageLayout.paged(info.pageWidthMm, info.pageHeightMm, info.pageCount, info.bookmarks, info.pdfPages)
     val pointsPerUnit = POINTS_PER_MM / PageLayout.UNITS_PER_MM
@@ -144,8 +147,10 @@ object PdfExporter {
     val descriptor = pdfSource?.takeIf { it.exists() }?.let { ParcelFileDescriptor.open(it, ParcelFileDescriptor.MODE_READ_ONLY) }
     val source = descriptor?.let { PdfRenderer(it) }
     try {
-      for (pageIndex in 0 until layout.count) {
-        val page = document.startPage(PdfDocument.PageInfo.Builder(width, height, pageIndex + 1).create())
+      val chosen = pages?.filter { it in 0 until layout.count } ?: (0 until layout.count).toList()
+      require(chosen.isNotEmpty()) { "none of the chosen pages exist" }
+      for ((place, pageIndex) in chosen.withIndex()) {
+        val page = document.startPage(PdfDocument.PageInfo.Builder(width, height, place + 1).create())
         val canvas = page.canvas
         canvas.drawColor(paperColor)
 
@@ -178,8 +183,10 @@ object PdfExporter {
         canvas.save()
         canvas.concat(matrix)
         // Photos and text under the ink, text in its paper colour.
-        for (item in currentItems) if (item.cy >= top && item.cy < top + layout.pitch) currentPainter?.draw(canvas, item) { inkColor(it) }
-        val onPage = strokes.filter { val middle = it.bounds.centerY(); middle >= top && middle < top + layout.pitch }
+        // With chosen pages, what lies wholly in the gap below the page is left out: it would be in the file unseen.
+        val bottom = if (pages == null) Float.MAX_VALUE else top + layout.pageHeight
+        for (item in currentItems) if (item.cy >= top && item.cy < top + layout.pitch && item.bounds().top < bottom) currentPainter?.draw(canvas, item) { inkColor(it) }
+        val onPage = strokes.filter { val middle = it.bounds.centerY(); middle >= top && middle < top + layout.pitch && it.bounds.top < bottom }
         drawStrokes(canvas, renderer, onPage, matrix)
         canvas.restore()
         inkMs += android.os.SystemClock.uptimeMillis() - inkStart

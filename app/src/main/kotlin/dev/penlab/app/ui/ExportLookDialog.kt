@@ -6,6 +6,7 @@ import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -41,11 +42,13 @@ import androidx.compose.ui.semantics.selected
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
+import dev.penlab.app.export.parsePages
 import dev.penlab.app.ink.InkColors
 import dev.penlab.app.ink.InkTools
 import dev.penlab.app.ink.PageBackground
 import dev.penlab.app.ink.PageLayout
 import dev.penlab.app.ink.PageStyle
+import dev.penlab.app.ui.components.PenLabChoiceChip
 import dev.penlab.app.ui.components.PenLabDialog
 import dev.penlab.app.ui.theme.LocalPenLabColors
 import dev.penlab.app.ui.theme.PenLabComponentTokens
@@ -53,29 +56,68 @@ import dev.penlab.app.ui.theme.PenLabLayout
 import dev.penlab.app.ui.theme.PenLabShapes
 import dev.penlab.app.ui.theme.PenLabSpacing
 
+private enum class PageChoice { THIS, ALL, SOME }
+
 /**
- * Asked before exporting a dark-page note: crisp white paper with dark ink (for printing or
- * handing in), or the dark page as it appears on screen. PDF notebooks stay white and skip this.
+ * Asked before an export or share, only for what there is to choose: which pages ([pageCount] above 1), and for a
+ * dark-page note crisp white paper with dark ink (for printing or handing in) or the dark page as it appears on screen
+ * ([askLook]). PDF notebooks stay white and skip the second.
  */
 @Composable
 fun ExportLookDialog(
-  onPick: (dark: Boolean) -> Unit,
+  /** [pages]: from 0, or null for all of them. */
+  onPick: (dark: Boolean, pages: List<Int>?) -> Unit,
   onDismiss: () -> Unit,
   /** The notebook's own paper, so the previews show what will be exported (not always lined paper). */
   paper: ExportPaper = ExportPaper(),
+  askLook: Boolean = true,
+  share: Boolean = false,
+  /** 1 leaves the pages question out. */
+  pageCount: Int = 1,
+  /** The page on screen (from 0), or null when the notebook isn't open. */
+  currentPage: Int? = null,
 ) {
   var selectedDark by remember { mutableStateOf(false) }
+  var choice by remember { mutableStateOf(PageChoice.ALL) }
+  var typed by remember { mutableStateOf("") }
+  val some = parsePages(typed, pageCount)
+  val pages = when (choice) {
+    PageChoice.THIS -> currentPage?.let { listOf(it) }
+    PageChoice.ALL -> null
+    PageChoice.SOME -> some
+  }
   val scheme = MaterialTheme.colorScheme
 
   PenLabDialog(
-    title = "Export PDF",
-    subtitle = "Choose how this dark-page notebook should look in the exported PDF.",
+    title = if (share) "Share as PDF" else "Export PDF",
+    subtitle = if (pageCount > 1) null else "Choose how this dark-page notebook should look in the exported PDF.",
     onDismiss = onDismiss,
-    primaryLabel = "Export PDF",
-    onPrimaryClick = { onPick(selectedDark) },
+    primaryLabel = if (share) "Share" else "Export PDF",
+    primaryEnabled = choice != PageChoice.SOME || some != null,
+    onPrimaryClick = { onPick(selectedDark, pages) },
     secondaryLabel = "Cancel",
     onSecondaryClick = onDismiss,
   ) {
+    if (pageCount > 1) {
+      FlowRow(
+        modifier = Modifier.fillMaxWidth().selectableGroup(),
+        horizontalArrangement = Arrangement.spacedBy(PenLabSpacing.sm),
+        verticalArrangement = Arrangement.spacedBy(PenLabSpacing.sm),
+      ) {
+        PenLabChoiceChip("All $pageCount pages", choice == PageChoice.ALL, { choice = PageChoice.ALL })
+        if (currentPage != null) PenLabChoiceChip("This page (${currentPage + 1})", choice == PageChoice.THIS, { choice = PageChoice.THIS })
+        PenLabChoiceChip("Some pages", choice == PageChoice.SOME, { choice = PageChoice.SOME })
+      }
+      if (choice == PageChoice.SOME) {
+        PenLabTextField(typed, { typed = it }, "Pages", placeholder = "3, 5-7")
+        Text(
+          text = if (some == null) "Pages 1 to $pageCount, for example 3, 5-7" else if (some.size == 1) "1 page" else "${some.size} pages",
+          color = if (some == null && typed.isNotBlank()) scheme.error else scheme.onSurfaceVariant,
+          style = MaterialTheme.typography.bodySmall,
+        )
+      }
+    }
+    if (!askLook) return@PenLabDialog
     Row(
       modifier = Modifier.fillMaxWidth().selectableGroup(),
       horizontalArrangement = Arrangement.spacedBy(PenLabSpacing.md),

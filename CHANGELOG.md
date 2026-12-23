@@ -6,6 +6,16 @@ All notable changes to PenLab are listed here. The format follows
 
 ## [Unreleased]
 
+## [0.1.10] - 2026-12-23
+
+### Added
+
+- Share or export only some pages. **⋮ › Share this page** sends the page on screen straight to the share sheet; **Share** and **Export PDF** ask for all pages, this page, or pages you choose by their pictures: tap them, hold and drag for a run, or type numbers such as `3, 5-7` in a long notebook. The file name says which pages it holds, and nothing of the other pages is in the file.
+
+### Fixed
+
+- Closing a PDF notebook while a page was still being drawn could crash the app.
+
 ## [0.1.9] - 2026-12-13
 
 ### Added
@@ -174,7 +184,8 @@ First public test release.
 - Bug / idea form that sends a report through the share sheet.
 - Updates from inside the app (Settings › Updates) and plugins installed from a file.
 
-[Unreleased]: https://github.com/penlab-app/penlab/compare/v0.1.7...HEAD
+[Unreleased]: https://github.com/penlab-app/penlab/compare/v0.1.10...HEAD
+[0.1.10]: https://github.com/penlab-app/penlab/compare/v0.1.9...v0.1.10
 [0.1.7]: https://github.com/penlab-app/penlab/compare/v0.1.6...v0.1.7
 [0.1.6]: https://github.com/penlab-app/penlab/compare/v0.1.5...v0.1.6
 [0.1.5]: https://github.com/penlab-app/penlab/compare/v0.1.4...v0.1.5

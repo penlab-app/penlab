@@ -13,6 +13,14 @@ import dev.penlab.app.search.SearchGroups
 import java.io.File
 import java.util.concurrent.CountDownLatch
 import java.util.concurrent.TimeUnit
+import androidx.compose.ui.test.onLast
+import androidx.compose.ui.test.performTextInput
+import androidx.compose.ui.semantics.getOrNull
+import androidx.compose.ui.test.SemanticsMatcher
+import androidx.compose.ui.test.assertIsOff
+import androidx.compose.ui.test.assertIsOn
+import androidx.compose.ui.test.click
+import androidx.compose.ui.test.performTouchInput
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertTrue
@@ -106,11 +114,11 @@ class PdfImportTest : QaTest() {
 /** PDF export: the same rendering as Export PDF, into the copy's cache (no save picker), checked with PdfRenderer. */
 @Area("PDF export")
 class PdfExportTest : QaTest() {
-  private fun export(info: NotebookInfo, dark: Boolean, name: String): File {
+  private fun export(info: NotebookInfo, dark: Boolean, name: String, pages: List<Int>? = null): File {
     val file = File(Qa.context.cacheDir, name).apply { delete() }
     val latch = CountDownLatch(1)
     var ok = false
-    onMain { app.qa.renderPdf(info, file, dark) { ok = it; latch.countDown() } }
+    onMain { app.qa.renderPdf(info, file, dark, pages) { ok = it; latch.countDown() } }
     assertTrue("export finished", latch.await(30, TimeUnit.SECONDS))
     assertTrue("export succeeded", ok && file.length() > 0)
     return file
@@ -133,6 +141,17 @@ class PdfExportTest : QaTest() {
       PdfRenderer(fd).use { r -> r.openPage(0).use { p -> assertEquals("A4 width in points", 595, p.width.toDouble(), 2.0) } }
     }
 
+    // One page only: that page as before, and nothing of the other one in the file.
+    Qa.sleep(300)
+    val one = export(app.info(pdf.id), dark = false, "qa-export-one.pdf", listOf(0))
+    val (onePages, only) = renderPdfPage(one, 0)
+    assertEquals("one page", 1, onePages)
+    assertTrue("the same page as in the full export", only.sameAs(first))
+    val second = export(app.info(pdf.id), dark = false, "qa-export-two.pdf", listOf(1))
+    val (_, twoFull) = renderPdfPage(out, 1)
+    assertTrue("page 2 alone is page 2", renderPdfPage(second, 0).second.sameAs(twoFull))
+    for (f in listOf(out, one, second)) f.copyTo(File(Qa.outDir, f.name), overwrite = true) // looked into on the laptop
+
     // A plain notebook on dark paper, exported as "Dark page".
     val plain = app.newNotebook("QA export plain")
     app.selectPen()
@@ -142,6 +161,199 @@ class PdfExportTest : QaTest() {
     val (_, darkPage) = renderPdfPage(dark, 0)
     assertTrue("a dark export has a dark page", darkPixels(darkPage) > darkPage.width * darkPage.height / 2)
     Qa.save(darkPage, "pdf-03-export-dark")
+  }
+}
+
+/**
+ * Share and Export for some pages only, through the real menus: a made-up PDF with one question per student, each
+ * answered in ink, and the file handed to the share sheet read back.
+ */
+@Area("Share some pages")
+class SharePagesTest : QaTest() {
+  private val sent get() = File(Qa.context.cacheDir, "exports")
+
+  private fun screen(name: String) {
+    Qa.sleep(700)
+    Qa.instrumentation.uiAutomation.takeScreenshot()?.let { Qa.save(it.copy(Bitmap.Config.ARGB_8888, false), name) }
+  }
+
+  private fun questions(count: Int): NotebookInfo {
+    val file = File(Qa.context.cacheDir, "Student questions.pdf")
+    val doc = android.graphics.pdf.PdfDocument()
+    for (n in 1..count) {
+      val page = doc.startPage(android.graphics.pdf.PdfDocument.PageInfo.Builder(595, 842, n).create())
+      val paint = android.graphics.Paint().apply { textSize = 26f }
+      page.canvas.drawText("Question $n (student $n)", 60f, 90f, paint)
+      paint.textSize = 18f
+      page.canvas.drawText("Find the area under y = ${n}x + ${n + 1} from 0 to $n.", 60f, 130f, paint)
+      doc.finishPage(page)
+    }
+    file.outputStream().use { doc.writeTo(it) }
+    doc.close()
+    val latch = CountDownLatch(1)
+    var made: NotebookInfo? = null
+    onMain { app.qa.importFile(Uri.fromFile(file), file.name, "") { made = it; latch.countDown() } }
+    assertTrue("the import finished", latch.await(20, TimeUnit.SECONDS))
+    return checkNotNull(made)
+  }
+
+  private fun waitFile(name: String): File {
+    val file = File(sent, name)
+    waitUntil("“$name” to be written, there: ${sent.list()?.toList()}", 15_000) { file.length() > 0 }
+    Qa.sleep(1_500) // the share sheet opens
+    return file
+  }
+
+  private fun tile(page: Int) = androidx.compose.ui.test.isToggleable() and SemanticsMatcher("page $page") { node ->
+    node.config.getOrNull(androidx.compose.ui.semantics.SemanticsProperties.ContentDescription)?.any { it == "Page $page" || it.startsWith("Page $page,") } == true
+  }
+
+  private fun shell(command: String): String =
+    ParcelFileDescriptor.AutoCloseInputStream(Qa.instrumentation.uiAutomation.executeShellCommand(command)).use { it.readBytes().decodeToString() }
+
+  private fun back() {
+    Qa.instrumentation.uiAutomation.performGlobalAction(android.accessibilityservice.AccessibilityService.GLOBAL_ACTION_BACK)
+    Qa.sleep(900)
+  }
+
+  @Test
+  fun onePageThenAFew() {
+    app.waitLibrary()
+    sent.deleteRecursively()
+    val info = questions(5)
+    app.open(info)
+    app.selectPen()
+    for (page in 0 until 5) {
+      onMain { app.canvas.scrollToPage(page) }
+      Qa.sleep(300)
+      app.at(0.3f, 0.45f).let { app.pen.stroke(Pen.squiggle(it.x, it.y, 300f + 60f * page, 50f)) }
+      app.waitStrokes(page + 1)
+    }
+    onMain { app.canvas.scrollToPage(2) }
+    Qa.sleep(1_500)
+    val shown = onMain { app.canvas.currentPage } + 1
+    app.click("File options")
+    screen("share-01-menu")
+    app.click("Share this page", substring = true)
+    val one = waitFile("${info.title} - page $shown.pdf")
+    screen("share-02-share-sheet-one-page")
+    val (pages, picture) = renderPdfPage(one, 0, 1200)
+    assertEquals("only the page on screen", 1, pages)
+    assertTrue("with its question and its ink", darkPixels(picture) > 500)
+    Qa.save(picture, "share-03-the-file")
+    one.copyTo(File(Qa.outDir, "one.pdf"), overwrite = true)
+    back()
+
+    app.click("File options")
+    app.click("Share", substring = false)
+    screen("share-04-which-pages")
+    app.clickInDialog("Choose pages…")
+    app.waitUntilNode(tile(3), "page 3")
+    app.compose.onNode(tile(3)).assertIsOn() // the page on screen is picked already
+    screen("share-05-picker")
+    for (n in listOf(3, 2)) app.compose.onNode(tile(n)).performTouchInput { click() }
+    app.compose.onNode(tile(3)).assertIsOff()
+    // Hold page 4 and drag to page 5.
+    val to = app.compose.onNode(tile(5)).fetchSemanticsNode().boundsInRoot.center
+    val at = app.compose.onNode(tile(4)).fetchSemanticsNode().boundsInRoot
+    app.compose.onNode(tile(4)).performTouchInput {
+      down(center)
+      advanceEventTime(700)
+      moveTo(to - at.topLeft)
+      advanceEventTime(50)
+      up()
+    }
+    for (n in listOf(2, 4, 5)) app.compose.onNode(tile(n)).assertIsOn()
+    screen("share-05b-picked-pages")
+    app.clickInDialog("Share 3 pages")
+    val some = waitFile("${info.title} - pages 2, 4-5.pdf")
+    screen("share-06-share-sheet-picked")
+    assertEquals("three pages", 3, renderPdfPage(some, 0).first)
+    some.copyTo(File(Qa.outDir, "some.pdf"), overwrite = true)
+    assertTrue("the first file is still there for the app it was sent to", one.exists())
+    back()
+  }
+
+  @Test
+  fun aDarkNoteAsksOnlyForItsLook() {
+    assertTrue("new notes are dark", dev.penlab.app.ui.theme.Accent.isDarkPage)
+    val info = app.newNotebook("QA dark pages")
+    onMain { app.canvas.insertPage(1); app.canvas.insertPage(2) }
+    waitUntil("three pages") { app.canvas.pageLayout?.count == 3 }
+    app.click("File options")
+    app.click("Share this page", substring = true)
+    screen("share-07-dark-this-page")
+    assertTrue("the page is chosen already", !app.exists("Choose pages…"))
+    app.clickInDialog("Share")
+    val page = onMain { app.canvas.currentPage } + 1
+    assertEquals("one page", 1, renderPdfPage(waitFile("${info.title} - page $page.pdf"), 0).first)
+    back()
+    app.click("File options")
+    app.click("Export PDF", substring = true)
+    screen("share-08-dark-export")
+    assertTrue("all, this or some", app.exists("All 3 pages") && app.exists("Choose pages…"))
+    app.clickInDialog("Choose pages…")
+    app.waitUntilNode(tile(1), "page 1")
+    screen("share-09-dark-picker")
+    app.clickInDialog("Back")
+    app.clickInDialog("Cancel")
+  }
+
+  @Test
+  fun aLongPdfUprightAndFromTheLibrary() {
+    app.waitLibrary()
+    val info = questions(200)
+    app.open(info)
+    app.selectPen()
+    onMain { app.canvas.scrollToPage(139) }
+    Qa.sleep(1_000)
+    app.at(0.3f, 0.45f).let { app.pen.stroke(Pen.squiggle(it.x, it.y, 400f, 60f)) }
+    app.waitStrokes(1)
+    val shown = onMain { app.canvas.currentPage } + 1
+    app.click("File options")
+    app.click("Share")
+    app.clickInDialog("Choose pages…")
+    app.waitUntilNode(tile(shown), "page $shown")
+    screen("share-10-long-pdf")
+    val pkg = Qa.context.packageName
+    val w = Qa.context.resources.displayMetrics.widthPixels
+    val h = Qa.context.resources.displayMetrics.heightPixels
+    shell("dumpsys gfxinfo $pkg reset")
+    repeat(3) { shell("input swipe ${w / 2} ${h * 7 / 10} ${w / 2} ${h * 4 / 10} 150"); Qa.sleep(500) }
+    repeat(3) { shell("input swipe ${w / 2} ${h * 4 / 10} ${w / 2} ${h * 7 / 10} 150"); Qa.sleep(500) }
+    File(Qa.outDir, "scroll.txt").writeText(shell("dumpsys gfxinfo $pkg").lines().filter { "frames" in it || "percentile" in it }.joinToString("\n"))
+    try {
+      for (turn in listOf(android.app.UiAutomation.ROTATION_FREEZE_0, android.app.UiAutomation.ROTATION_FREEZE_90)) {
+        Qa.instrumentation.uiAutomation.setRotation(turn)
+        Qa.sleep(2_000)
+        if (onMain { app.activity.window.decorView.let { it.height > it.width } }) break
+      }
+      app.waitUntilNode(tile(shown - 8), "the grid after turning")
+      screen("share-11-other-way-up")
+    } finally {
+      Qa.instrumentation.uiAutomation.setRotation(android.app.UiAutomation.ROTATION_UNFREEZE)
+    }
+    Qa.sleep(1_500)
+    app.clickInDialog("Back")
+    app.clickInDialog("Cancel")
+    app.closeNotebook()
+    app.click("Options for ${info.title}")
+    app.click("Share PDF")
+    app.clickInDialog("Choose pages…")
+    app.compose.onAllNodes(androidx.compose.ui.test.hasSetTextAction() and androidx.compose.ui.test.hasAnyAncestor(androidx.compose.ui.test.isDialog())).onLast().performTextInput("$shown")
+    app.waitUntilNode(androidx.compose.ui.test.hasText("Share 1 page"), "one page picked by its number")
+    app.waitUntilNode(tile(shown), "the typed page in the grid")
+    screen("share-12-library-typed")
+    app.clickInDialog("Share 1 page")
+    assertEquals("one page", 1, renderPdfPage(waitFile("${info.title} - page $shown.pdf"), 0).first)
+    back()
+  }
+
+  @Test
+  fun noPageChoiceWithoutPages() {
+    app.newNotebook("QA endless", NotebookKind.INFINITE)
+    app.click("File options")
+    assertTrue("an endless canvas has no page to share", !app.exists("Share this page", substring = true))
   }
 }
 

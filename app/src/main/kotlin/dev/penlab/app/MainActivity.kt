@@ -801,26 +801,37 @@ class MainActivity : ComponentActivity() {
             launchForOwnResult { savePdf.launch(it) }
           }
         }
-        var askExportLook by remember { mutableStateOf<Pair<NotebookInfo, Boolean>?>(null) }
-        val startExport: (NotebookInfo, Boolean) -> Unit = { info, share ->
+        var askExport by remember { mutableStateOf<ExportQuestion?>(null) }
+        // The page on screen and only that one ([onlyThisPage]) needs no question about pages: it is done once per student.
+        val startExport: (NotebookInfo, Boolean, Boolean) -> Unit = { info, share, onlyThisPage ->
           val target = open?.info?.takeIf { it.id == info.id } ?: info
           if (!dev.penlab.app.security.FolderGuardRules.canShareOrExport(target.folder, folderGuards, folderGuardSession)) {
             exportMessage = "Unlock this folder first."
           } else {
             save()
             // PDF notebooks are light on screen and export light; a dark note asks which look to keep.
-            if (target.pdfPages.isNotEmpty() || !Accent.isDarkPage) buildExport(target, false, share)
-            else askExportLook = target to share
+            val askLook = target.pdfPages.isEmpty() && Accent.isDarkPage
+            val current = open?.takeIf { it.info.id == target.id }?.canvas?.takeIf { it.pageLayout != null }?.currentPage
+            val pageCount = if (target.kind == NotebookKind.A4) target.pageCount else 1 // an endless canvas has no pages
+            val pages = current?.takeIf { onlyThisPage }?.let { listOf(it) }
+            if (askLook || (pages == null && pageCount > 1)) askExport = ExportQuestion(target, share, askLook, pages, pageCount, current)
+            else buildExport(target, false, share, pages)
           }
         }
-        askExportLook?.let { (info, share) ->
+        askExport?.let { ask ->
+          val info = ask.info
           dev.penlab.app.ui.ExportLookDialog(
             paper = dev.penlab.app.ui.ExportPaper(info.pageStyle, info.pageWidthMm, info.pageHeightMm, info.rulingMm),
-            onPick = { dark ->
-              askExportLook = null
-              buildExport(info, dark, share)
+            askLook = ask.askLook,
+            share = ask.share,
+            pageCount = if (ask.pages == null) ask.pageCount else 1,
+            currentPage = ask.currentPage,
+            pictures = { widthPx -> pagePictures(info, dark = ask.askLook, widthPx) },
+            onPick = { dark, pages ->
+              askExport = null
+              buildExport(info, dark, ask.share, ask.pages ?: pages)
             },
-            onDismiss = { askExportLook = null },
+            onDismiss = { askExport = null },
           )
         }
         if (noDeviceLockDialog) {
@@ -1204,8 +1215,8 @@ class MainActivity : ComponentActivity() {
             onMove = { info, folder ->
               moveNotebookGuarded(info, folder, reopenIfClosed = false)
             },
-            onExport = { startExport(it, false) },
-            onShare = { startExport(it, true) },
+            onExport = { startExport(it, false, false) },
+            onShare = { startExport(it, true, false) },
             onTurn = ::turnNotebook,
             coverFile = { info, dark -> coverFileFor(info, dark) },
             sort = viewSettings.librarySort,
@@ -1283,8 +1294,9 @@ class MainActivity : ComponentActivity() {
               onRenameNotebook = ::renameOpenNotebook,
               onMoveNotebook = ::moveOpenNotebook,
               onTurnNotebook = if (current.info.kind == NotebookKind.A4 && current.info.pdfPages.isEmpty()) ::turnOpenNotebook else null,
-              onExport = { startExport(current.info, false) },
-              onShare = { startExport(current.info, true) },
+              onExport = { startExport(current.info, false, false) },
+              onShare = { startExport(current.info, true, false) },
+              onSharePage = { startExport(current.info, true, true) },
               onOpenSettings = { settingsOpen = true },
               onGetPlugins = {
                 catalogAtStart = true
@@ -1957,36 +1969,38 @@ class MainActivity : ComponentActivity() {
    * Step 1 of an export or share: builds the PDF into a cache file while PenLab is on screen.
    * Step 2 (afterwards) is the "save as" picker, or the share sheet when [share] is true.
    */
-  private fun buildExport(info: NotebookInfo, dark: Boolean, share: Boolean) {
+  private fun buildExport(info: NotebookInfo, dark: Boolean, share: Boolean, pages: List<Int>?) {
     if (!dev.penlab.app.security.FolderGuardRules.canShareOrExport(info.folder, folderGuards, folderGuardSession)) {
       exportMessage = "Unlock this folder first."
       return
     }
-    Log.i("Export", "build: ${info.title} share=$share dark=$dark")
-    exportMessage = "Preparing “${info.title}” as PDF… stay in PenLab until it's ready"
+    val title = dev.penlab.app.export.exportTitle(info.title, pages)
+    Log.i("Export", "build: $title share=$share dark=$dark")
+    exportMessage = "Preparing “$title” as PDF… stay in PenLab until it's ready"
     val dir = File(cacheDir, "exports").apply { mkdirs() }
-    dir.listFiles()?.forEach { it.delete() }
-    val file = File(dir, info.title.replace(Regex("[\\\\/:*?\"<>|]"), "_").ifBlank { "Notebook" } + ".pdf")
-    renderPdf(info, file, dark) { ok ->
+    // Pages sent one after the other: an app may still be reading the one before, so only older files go.
+    val old = System.currentTimeMillis() - EXPORT_KEEP_MS
+    dir.listFiles()?.forEach { if (it.lastModified() < old) it.delete() }
+    val file = File(dir, title.replace(Regex("[\\\\/:*?\"<>|]"), "_").ifBlank { "Notebook" } + ".pdf")
+    renderPdf(info, file, dark, pages) { ok ->
       Log.i("Export", "built ok=$ok size=${file.length()} share=$share")
       if (!ok) {
         file.delete()
         exportMessage = "Export failed"
       } else if (share) {
         exportMessage = null // takes "Preparing…" down
-        sharePdf(info, file)
+        sharePdf(info, file, title)
       } else {
         exportMessage = null // takes "Preparing…" down
         exporting = info
         exportFile = file
-        saveRequest = "${info.title}.pdf"
+        saveRequest = "$title.pdf"
       }
     }
   }
 
   /** Draws the notebook into [file] on the worker thread; [done] runs on the main thread. */
-  private fun renderPdf(info: NotebookInfo, file: File, dark: Boolean, done: (Boolean) -> Unit) {
-    val openNow = open?.takeIf { it.info.id == info.id && it.loaded }
+  private fun renderPdf(info: NotebookInfo, file: File, dark: Boolean, pages: List<Int>? = null, done: (Boolean) -> Unit) {
     val write: (List<InkStroke>, PageStyle, List<PageItem>) -> Unit = { strokes, style, items ->
       io.execute {
         val ok =
@@ -1997,7 +2011,7 @@ class MainActivity : ComponentActivity() {
             val rawPdf = notebooks.pdfFile(info)
             val (readablePdf, tempPdf) = if (rawPdf.exists()) libraryCrypto.prepareReadablePdf(info.id, rawPdf, File(cacheDir, "dec-pdf")) else (rawPdf to false)
             try {
-              val source = AppExportSource(info, strokes, items, style, readablePdf, notebooks.imagesDir(info), dark, unitsPerMm, nbCrypto)
+              val source = AppExportSource(info, strokes, items, style, readablePdf, notebooks.imagesDir(info), dark, unitsPerMm, nbCrypto, pages)
               val written =
                 exporter != null &&
                   file.outputStream().use { out -> plugins.guardedBlocking(exporter.plugin) { exporter.capability.export(source, out) } } is PluginRegistry.Call.Ok
@@ -2012,9 +2026,34 @@ class MainActivity : ComponentActivity() {
         main.post { done(ok) }
       }
     }
+    withExportContent(info, write)
+  }
+
+  /** Small pictures of [info]'s pages, open or not, for choosing which to share. */
+  private fun pagePictures(info: NotebookInfo, dark: Boolean, widthPx: Int): dev.penlab.app.export.PagePictures {
+    val pictures = dev.penlab.app.export.PagePictures(info, dark, widthPx)
+    withExportContent(info) { strokes, style, items ->
+      io.execute {
+        val painter = dev.penlab.app.ink.ItemPainter(notebooks.imagesDir(info), notebooks.cryptoFor(info))
+        val raw = notebooks.pdfFile(info)
+        val (pdf, copy) =
+          try {
+            if (raw.exists()) libraryCrypto.prepareReadablePdf(info.id, raw, File(cacheDir, "dec-pdf")) else (null to false)
+          } catch (e: Exception) {
+            Log.w("Export", "no PDF for the page pictures", e)
+            null to false
+          }
+        pictures.show(dev.penlab.app.export.PageContent(strokes, items, style, pdf, copy, painter))
+      }
+    }
+    return pictures
+  }
+
+  /** What an export of [info] draws: as on screen when it is open, else as saved. Hidden layers stay out, like out of sight. */
+  private fun withExportContent(info: NotebookInfo, write: (List<InkStroke>, PageStyle, List<PageItem>) -> Unit) {
+    val openNow = open?.takeIf { it.info.id == info.id && it.loaded }
     if (openNow != null) {
       val snapshot = openNow.canvas.snapshot()
-      // Hidden layers stay out of the PDF, like out of sight.
       val hidden = openNow.canvas.layers.hidden
       write(snapshot.strokes.filter { it.layer !in hidden }, snapshot.pageStyle, snapshot.items)
     } else {
@@ -2352,7 +2391,7 @@ class MainActivity : ComponentActivity() {
   }
 
   /** Opens Android's share sheet for the finished PDF (WhatsApp, Drive, mail, ...). */
-  private fun sharePdf(info: NotebookInfo, file: File) {
+  private fun sharePdf(info: NotebookInfo, file: File, title: String) {
     if (!dev.penlab.app.security.FolderGuardRules.canShareOrExport(info.folder, folderGuards, folderGuardSession)) {
       file.delete()
       exportMessage = "Unlock this folder first."
@@ -2363,12 +2402,12 @@ class MainActivity : ComponentActivity() {
       Intent(Intent.ACTION_SEND).apply {
         type = "application/pdf"
         putExtra(Intent.EXTRA_STREAM, uri)
-        putExtra(Intent.EXTRA_SUBJECT, info.title)
-        clipData = android.content.ClipData.newRawUri(info.title, uri)
+        putExtra(Intent.EXTRA_SUBJECT, title)
+        clipData = android.content.ClipData.newRawUri(title, uri)
         addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
       }
     launchForOwnResult {
-      startActivity(Intent.createChooser(send, "Share “${info.title}” as PDF"))
+      startActivity(Intent.createChooser(send, "Share “$title” as PDF"))
     }
   }
 
@@ -3736,7 +3775,7 @@ class MainActivity : ComponentActivity() {
       }
 
     /** Export PDF without the save picker: the same rendering, into [file]. */
-    fun renderPdf(info: NotebookInfo, file: File, dark: Boolean, done: (Boolean) -> Unit) = this@MainActivity.renderPdf(info, file, dark, done)
+    fun renderPdf(info: NotebookInfo, file: File, dark: Boolean, pages: List<Int>? = null, done: (Boolean) -> Unit) = this@MainActivity.renderPdf(info, file, dark, pages, done)
 
     fun searchLibrary(query: String, onResults: (SearchGroups) -> Unit) = librarySearch.search(query, library, folders, onResults)
 
@@ -3813,6 +3852,7 @@ private fun NoteScreen(
   onTurnNotebook: (() -> Unit)?,
   onExport: () -> Unit,
   onShare: () -> Unit,
+  onSharePage: () -> Unit,
   onOpenSettings: () -> Unit,
   /** Opens Settings straight at "Get plugins" (offered in the More panel while it has no plugin entries). */
   onGetPlugins: () -> Unit,
@@ -4938,6 +4978,11 @@ private fun NoteScreen(
               closeOverlays(topBarToo = true)
               onShare()
             },
+            thisPage = canvas.pageLayout?.takeIf { it.count > 1 }?.let { canvas.currentPage + 1 },
+            onSharePage = {
+              closeOverlays(topBarToo = true)
+              onSharePage()
+            },
             onPresentMode = {
               enterPresent()
             },
@@ -5581,3 +5626,15 @@ private suspend fun showExportMessage(
   }
 }
 
+/** What an export or share still has to ask: the look of a dark note, and the pages unless [pages] is set already. */
+private class ExportQuestion(
+  val info: NotebookInfo,
+  val share: Boolean,
+  val askLook: Boolean,
+  val pages: List<Int>?,
+  val pageCount: Int,
+  val currentPage: Int?,
+)
+
+/** How long an exported file stays for the app it was shared with. */
+private const val EXPORT_KEEP_MS = 30 * 60_000L

@@ -24,6 +24,8 @@ class AppExportSource(
   override val dark: Boolean,
   private val unitsPerMm: Float,
   val crypto: dev.penlab.app.security.NotebookCrypto? = null,
+  /** The pages to write (from 0), or null for all of them. */
+  val pages: List<Int>? = null,
 ) : ExportSource {
   override val notebookId get() = info.id
   override val title get() = info.title

@@ -36,12 +36,15 @@ From inside a notebook open the **⋮** menu; from the library use a card's ⋮ 
 
 - **Export PDF** saves a PDF file. Android's save dialog opens so you can choose where it goes: the tablet's storage, a USB drive, or **Google Drive** if it is listed in the dialog's menu.
 - **Share** (in the notebook) or **Share PDF** (on a card) opens Android's share sheet so you can send the PDF with a chat or email app.
+- **Share this page** (in a notebook with more than one page) sends only the page on screen. Use it to give each student their own page.
+
+**Export PDF** and **Share** ask which pages you want: all of them, this page, or **Choose pages…**. That shows a picture of every page: tap the ones you want, or hold a page and drag to pick several. In a notebook with 13 pages or more you can also type numbers, like `3, 5-7`. The file is named after them ("Quiz - page 3.pdf"), and it holds nothing of the other pages. An endless canvas has no pages, so it is always one page.
 
 PenLab shows "Preparing “Name” as PDF… stay in PenLab until it's ready" while it works. Stay in the app until it finishes.
 
 What you get:
 
-- Every page, at its real size, so it prints at the size you wrote it.
+- Every page you chose, at its real size, so it prints at the size you wrote it.
 - Your ink stays **vector**, so it is sharp at any zoom.
 - PDF pages you imported are included as pictures (200 dots per inch), with your ink on top.
 - Ink on **hidden layers** is left out.

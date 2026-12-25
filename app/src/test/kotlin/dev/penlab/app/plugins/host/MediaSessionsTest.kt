@@ -50,6 +50,66 @@ class MediaSessionsTest {
     assertTrue(persisted.isEmpty())
   }
 
+  /** Steps the watch [seconds] times with [levelsPerSecond] levels in between; the recording it ended, if any. */
+  private fun run(seconds: Int, levelsPerSecond: Int): MediaSession? {
+    repeat(seconds) {
+      repeat(levelsPerSecond) { now += 100; sessions.level("p", 0.2f) }
+      sessions.tick()?.let { return it }
+    }
+    return null
+  }
+
+  @Test
+  fun aRecordingWhosePluginDiedEndsWithinTenSeconds() {
+    open()
+    sessions.started("p", "r1", now)
+    assertNull(run(3600, 10))
+    assertEquals("r1", run(10, 0)?.ref)
+    assertNull(sessions.session)
+    assertEquals(MediaMark.NONE, sessions.markFor("nb") { 0L }) // no ink is stamped with a time that does not exist
+    assertEquals(1, sessions.started("p", "r2", now)) // and recording works again
+  }
+
+  @Test
+  fun aPauseOrAPluginWithoutLevelsIsNotADeadOne() {
+    open()
+    sessions.started("p", "r1", now)
+    assertNull(run(60, 0)) // never sent a level
+    run(2, 10)
+    sessions.paused("p", now)
+    assertNull(run(600, 0))
+    sessions.resumed("p", now)
+    assertNull(run(3, 0)) // the microphone takes a moment
+    assertNull(run(60, 10))
+  }
+
+  @Test
+  fun aRecordingGivenUpTooEarlyComesBackWithItsTime() {
+    open()
+    sessions.started("p", "r1", now)
+    run(5, 10)
+    val before = sessions.elapsedMs()
+    assertNotNull(run(10, 0))
+    now += 1_000
+    sessions.level("p", 0.2f)
+    assertEquals("r1", sessions.session!!.ref)
+    assertEquals(before + 1_000, sessions.elapsedMs())
+    assertNull(run(60, 10))
+  }
+
+  @Test
+  fun anAnsweredStopEndsOnlyTheRecordingItWasFor() {
+    open()
+    sessions.started("p", "r1", now)
+    val first = sessions.session!!
+    sessions.paused("p", now) // the same recording, a new snapshot
+    sessions.endLocally(first)
+    assertNull(sessions.session)
+    sessions.started("p", "r2", now)
+    sessions.endLocally(first)
+    assertEquals("r2", sessions.session!!.ref)
+  }
+
   @Test
   fun onlyOnePluginRecordsAtATime() {
     open()

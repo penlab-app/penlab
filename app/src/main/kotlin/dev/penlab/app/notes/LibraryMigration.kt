@@ -23,6 +23,7 @@ object LibraryMigration {
   private const val STAGING = ".migrating-"
   private const val REMOVING = ".migrated-"
   private const val TRASH = ".trash"
+  private const val KEYS = ".keys"
   private const val FOLDERS = "folders.txt"
   private const val COLORS = "folder-colors.txt"
 
@@ -128,6 +129,9 @@ object LibraryMigration {
    */
   fun run(source: File, target: File): Result {
     if (source.canonicalFile == target.canonicalFile) return Result(0, 0, null)
+    // First, so that no encrypted notebook ever stands there without the file its recovery code opens.
+    val keys = moveKeys(source, target)
+    if (keys != null) return Result(0, 0, keys)
     val main = migrateDir(source, target)
     var renamed = main.renamed
     var error = main.error
@@ -157,6 +161,26 @@ object LibraryMigration {
     }
     return Result(main.moved, renamed, error, trashedMoved)
   }
+
+  /**
+   * Copies the encrypted folders' recovery files (`.keys/<guard>.json`) that [target] does not have. Without them a new tablet can
+   * never open those notebooks, whatever code is typed. The originals stay: they are small, and only this copy proves them
+   * superfluous. Returns what went wrong, or null. Also run at every start, for libraries that were moved without them once.
+   */
+  fun moveKeys(source: File, target: File): String? =
+    try {
+      for (key in File(source, KEYS).listFiles { f -> f.isFile && f.name.endsWith(".json") }.orEmpty()) {
+        val there = File(target, "$KEYS/${key.name}")
+        if (there.exists()) continue
+        there.parentFile?.mkdirs()
+        val copy = File(there.parentFile, key.name + ".tmp")
+        key.copyTo(copy, overwrite = true)
+        if (!copy.readBytes().contentEquals(key.readBytes()) || !copy.renameTo(there)) throw IOException("could not copy the key of an encrypted folder")
+      }
+      null
+    } catch (e: Exception) {
+      e.message ?: e.javaClass.simpleName
+    }
 
   /** Renaming first makes the removal all-or-nothing as far as the library listing is concerned. */
   private fun removeOriginal(dir: File) {

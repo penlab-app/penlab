@@ -49,7 +49,7 @@ class LoadedPage(
  * never holds up the pen. Writes go through [AtomicFile]: the new file is written beside the
  * old one and swapped in only when complete, so a crash mid-save leaves the last good save.
  *
- * A file that cannot be read is renamed to `*.unreadable-<time>` and never overwritten, so a
+ * A file that cannot be read is left as it is and never overwritten, and a save that fails is tried again, so a
  * bug can cost the newest edits at worst, never the notes already saved.
  */
 class PageStore(
@@ -69,6 +69,12 @@ class PageStore(
   /** Called on the main thread when a save fails (storage full, ...); the last good save is kept. */
   var onSaveFailed: () -> Unit = {}
 
+  /** Called on the main thread when what [onSaveFailed] was about has been saved after all. */
+  var onSavedAfterAll: () -> Unit = {}
+
+  /** Called on the main thread when the saved page is there but cannot be read; the file is left as it is and nothing is loaded. */
+  var onUnreadable: (Exception) -> Unit = {}
+
   /** Called on the main thread when an encrypted page cannot be decrypted; the file is left untouched. */
   var onDecryptionFailed: (dev.penlab.app.security.NotebookDecryptionException) -> Unit = {}
 
@@ -84,39 +90,47 @@ class PageStore(
     return openCommitted(base)
   }
 
-  /** Reads the page in the background and hands it to [onLoaded] on the main thread (null if none). */
+  /**
+   * Reads the page in the background and hands it to [onLoaded] on the main thread (null if there is none yet). A page that is
+   * there but cannot be read is not "none": an empty page in its place would be saved over it. Then [onUnreadable] or
+   * [onDecryptionFailed] is called instead.
+   */
   fun load(onLoaded: (LoadedPage?) -> Unit) {
     io.execute {
-      var decryptError: dev.penlab.app.security.NotebookDecryptionException? = null
-      val page =
-        try {
-          val started = android.os.SystemClock.uptimeMillis()
-          val saved = openDecryptedStream(file, fileName).use { PageFile.read(it) }
-          val read = android.os.SystemClock.uptimeMillis()
-          val history =
-            try {
-              openDecryptedStream(historyFile, historyFileName).use { HistoryFile.read(it) }.takeIf { it.matches(saved.strokes) }
-            } catch (_: Exception) {
-              null // no history yet, or unreadable: undo just starts fresh
-            }
-          saved.toLoadedPage(history).also {
-            Log.i(PERF, "load: read ${read - started} ms, strokes ${android.os.SystemClock.uptimeMillis() - read} ms, ${it.strokes.size} strokes")
-          }
-        } catch (_: FileNotFoundException) {
-          null // first run: nothing saved yet
-        } catch (e: dev.penlab.app.security.NotebookDecryptionException) {
-          // NEVER rename or overwrite an encrypted file we couldn't decrypt (key loss / recovery needed).
-          Log.w(TAG, "Encrypted page could not be decrypted; leaving file untouched")
-          decryptError = e
-          null
-        } catch (e: Exception) {
-          Log.e(TAG, "Saved page could not be read; keeping it aside", e)
-          file.baseFile.renameTo(File(file.baseFile.path + ".unreadable-" + System.currentTimeMillis()))
-          null
+      // Writing that did not reach the disk yet is newer than the file.
+      UNSAVED[file.baseFile.path]?.let { kept ->
+        if (!saveNow(kept)) {
+          val page = kept.toSavedPage().let { it.toLoadedPage(kept.savedHistory(it)) }
+          main.post { onLoaded(page) }
+          return@execute
         }
-      val err = decryptError
-      if (err != null) main.post { onDecryptionFailed(err) }
-      else main.post { onLoaded(page) }
+      }
+      val read = readForRewrite(exists = { file.baseFile.exists() }) {
+        val started = android.os.SystemClock.uptimeMillis()
+        val saved = openDecryptedStream(file, fileName).use { PageFile.read(it) }
+        val read = android.os.SystemClock.uptimeMillis()
+        val history =
+          try {
+            openDecryptedStream(historyFile, historyFileName).use { HistoryFile.read(it) }.takeIf { it.matches(saved.strokes) }
+          } catch (_: Exception) {
+            null // no history yet, or unreadable: undo just starts fresh
+          }
+        saved.toLoadedPage(history).also {
+          Log.i(PERF, "load: read ${read - started} ms, strokes ${android.os.SystemClock.uptimeMillis() - read} ms, ${it.strokes.size} strokes")
+        }
+      }
+      when (read) {
+        is PageRead.Read -> main.post { onLoaded(read.page) }
+        PageRead.Missing -> main.post { onLoaded(null) }
+        is PageRead.Locked -> {
+          Log.w(TAG, "Encrypted page could not be decrypted; leaving file untouched")
+          main.post { onDecryptionFailed(read.error) }
+        }
+        is PageRead.Unreadable -> {
+          Log.e(TAG, "Saved page could not be read; leaving file untouched", read.error)
+          main.post { onUnreadable(read.error) }
+        }
+      }
     }
   }
 
@@ -213,40 +227,47 @@ class PageStore(
     }
   }
 
-  /** Writes the snapshot on the calling thread (for imports, which already run in the background). */
-  fun saveNow(snapshot: PageSnapshot) {
-    run {
-      val started = android.os.SystemClock.uptimeMillis()
-      val c = crypto
-      if (c != null) {
+  /**
+   * Writes the snapshot on the calling thread (for imports, which already run in the background). False when it failed: the last
+   * good save is kept, and so is the snapshot, which is tried again until it is written.
+   */
+  fun saveNow(snapshot: PageSnapshot): Boolean {
+    val path = file.baseFile.path
+    val started = android.os.SystemClock.uptimeMillis()
+    try {
+      val saved = snapshot.toSavedPage()
+      val converted = android.os.SystemClock.uptimeMillis()
+      if (crypto != null) {
+        val bytes = java.io.ByteArrayOutputStream()
+        PageFile.write(saved, bytes)
+        crypto.writeBytes(file.baseFile, fileName, bytes.toByteArray())
+      } else {
+        val stream = file.startWrite()
         try {
-          val saved = snapshot.toSavedPage()
-          val converted = android.os.SystemClock.uptimeMillis()
-          val baos = java.io.ByteArrayOutputStream()
-          PageFile.write(saved, baos)
-          c.writeBytes(file.baseFile, fileName, baos.toByteArray())
-          snapshot.history?.let { (undo, redo) -> saveHistory(SavedHistory(saved.strokes.size, undo.map { it.toSaved() }, redo.map { it.toSaved() }, PageFile.strokesHash(saved.strokes))) }
-          Log.i(PERF, "save: convert ${converted - started} ms, write ${android.os.SystemClock.uptimeMillis() - converted} ms, ${snapshot.strokes.size} strokes, ${file.baseFile.length() / 1024} KB")
+          PageFile.write(saved, stream)
+          file.finishWrite(stream)
         } catch (e: Exception) {
-          Log.e(TAG, "Saving failed; the previous save is kept", e)
-          main.post { onSaveFailed() }
+          file.failWrite(stream)
+          throw e
         }
-        return
       }
-      val stream = file.startWrite()
-      try {
-        val saved = snapshot.toSavedPage()
-        val converted = android.os.SystemClock.uptimeMillis()
-        PageFile.write(saved, stream)
-        file.finishWrite(stream)
-        snapshot.history?.let { (undo, redo) -> saveHistory(SavedHistory(saved.strokes.size, undo.map { it.toSaved() }, redo.map { it.toSaved() }, PageFile.strokesHash(saved.strokes))) }
-        Log.i(PERF, "save: convert ${converted - started} ms, write ${android.os.SystemClock.uptimeMillis() - converted} ms, ${snapshot.strokes.size} strokes, ${file.baseFile.length() / 1024} KB")
-      } catch (e: Exception) {
-        Log.e(TAG, "Saving failed; the previous save is kept", e)
-        file.failWrite(stream)
-        main.post { onSaveFailed() }
-      }
+      snapshot.savedHistory(saved)?.let(::saveHistory)
+      Log.i(PERF, "save: convert ${converted - started} ms, write ${android.os.SystemClock.uptimeMillis() - converted} ms, ${snapshot.strokes.size} strokes, ${file.baseFile.length() / 1024} KB")
+    } catch (e: Exception) {
+      Log.e(TAG, "Saving failed; the previous save is kept, and this one is tried again", e)
+      if (UNSAVED.put(path, snapshot) == null) main.post { onSaveFailed() }
+      main.postDelayed({ tryAgain(snapshot) }, RETRY_MS)
+      return false
     }
+    if (UNSAVED.remove(path) != null) main.post { onSavedAfterAll() }
+    return true
+  }
+
+  /** Writes [snapshot] again unless a newer one took its place or its notebook has been deleted since. */
+  private fun tryAgain(snapshot: PageSnapshot) = io.execute {
+    val path = file.baseFile.path
+    if (UNSAVED[path] !== snapshot) return@execute
+    if (file.baseFile.parentFile?.isDirectory == true) saveNow(snapshot) else UNSAVED.remove(path)
   }
 
   private fun saveHistory(history: SavedHistory) {
@@ -274,6 +295,16 @@ class PageStore(
   companion object {
     private const val TAG = "PageStore"
     private const val PERF = "PenLabPerf"
+
+    /** How long to wait before a save that failed is tried again. */
+    private const val RETRY_MS = 5_000L
+
+    /**
+     * Pages that could not be written (storage full), by file, kept until they are: also after their notebook was closed. They
+     * live as long as PenLab does.
+     */
+    private val UNSAVED = java.util.concurrent.ConcurrentHashMap<String, PageSnapshot>()
+
     /**
      * ONE thread for every PageStore, not one each (audit BUG-14). A notebook gets a new PageStore each time it is opened;
      * with a thread per store, closing a notebook and reopening it at once could read the file before the old store had
@@ -335,6 +366,10 @@ internal inline fun <T> readForRewrite(exists: () -> Boolean, read: () -> T): Pa
   } catch (e: Exception) {
     PageRead.Unreadable(e)
   }
+
+/** The undo steps to save beside [saved], or null when there are none to save. */
+private fun PageSnapshot.savedHistory(saved: SavedPage): SavedHistory? =
+  history?.let { (undo, redo) -> SavedHistory(saved.strokes.size, undo.map { it.toSaved() }, redo.map { it.toSaved() }, PageFile.strokesHash(saved.strokes)) }
 
 // ---- Strokes <-> plain numbers -------------------------------------------------------------
 

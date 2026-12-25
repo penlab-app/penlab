@@ -25,6 +25,27 @@ class NotebookCrypto(
   fun writeBytes(file: File, relPath: String, plaintext: ByteArray) =
     EncryptedFileCodec.writeFileAtomic(file, "$notebookId/$relPath", plaintext, writeKey())
 
+  /** Whether what is written now gets encrypted. */
+  val encrypts: Boolean get() = writeKey() != null
+
+  /**
+   * Encrypts what an older PenLab left readable in the encrypted notebook at [dir] (fills, PDF crops, pasted photos). Each file is
+   * read back before it is swapped in; one that fails stays as it was. Null if the folder is not encrypted. Not on the main thread.
+   */
+  fun encryptLeftovers(dir: File): MigrationResult? =
+    writeKey()?.let { (guardId, key) -> FolderEncryptionMigration.encryptNotebooks(listOf(dir), guardId, key) }
+
+  /** Puts the finished [file] at [target]. Only an encrypted folder needs it in memory: a scanned book can be larger than that. */
+  fun moveIn(file: File, target: File, relPath: String) {
+    if (encrypts) {
+      writeBytes(target, relPath, file.readBytes())
+      file.delete()
+    } else if (!file.renameTo(target)) {
+      file.copyTo(target, overwrite = true)
+      file.delete()
+    }
+  }
+
   /** True if [file] on disk begins with the `PLEN` magic header. */
   fun isEncryptedFile(file: File): Boolean = EncryptedFileCodec.isEncrypted(file)
 }
@@ -63,5 +84,24 @@ class LibraryCrypto(
     val tmp = File(scratchDir, "${UUID.randomUUID()}.pdf")
     tmp.writeBytes(plain)
     return tmp to true
+  }
+}
+
+/**
+ * A notebook's pictures (`images/<name>`), read and written as its folder wants them. [crypto] is null only where a notebook has
+ * no keys at all (tests).
+ */
+class NotebookPictures(val dir: File, private val crypto: NotebookCrypto?) {
+  fun write(name: String, bytes: ByteArray) {
+    dir.mkdirs()
+    val file = File(dir, name)
+    if (crypto != null) crypto.writeBytes(file, "images/$name", bytes) else file.writeBytes(bytes)
+  }
+
+  fun read(name: String): ByteArray = File(dir, name).let { crypto?.readBytes(it, "images/$name") ?: it.readBytes() }
+
+  /** Brings the picture [name] over from another notebook. The bytes on the disk are no use here: they are tied to that notebook. */
+  fun adopt(name: String, from: NotebookPictures) {
+    if (from.dir != dir && !File(dir, name).exists()) write(name, from.read(name))
   }
 }

@@ -375,6 +375,30 @@ class MainActivity : ComponentActivity() {
   /** The library's contents, newest first. Loaded off the main thread. */
   private var library by mutableStateOf<List<NotebookInfo>>(emptyList())
 
+  /** What changed since [library] was read; [newest] asks it. */
+  private val latestInfos = dev.penlab.app.notes.LatestInfos()
+
+  /** The notebook as it is now: open, changed a moment ago, or as in [info], which may come from an older [library]. */
+  private fun newest(info: NotebookInfo): NotebookInfo = open?.info?.takeIf { it.id == info.id } ?: latestInfos.of(info.id) ?: info
+
+  /** [info] is how its notebook is from now on: known at once, on the disk a moment later. */
+  private fun keepInfo(info: NotebookInfo) {
+    latestInfos.changed(info)
+    io.execute { writeKept(info) }
+  }
+
+  /** The same from the file thread, written before it returns. */
+  private fun writeInfo(info: NotebookInfo) {
+    latestInfos.changed(info)
+    writeKept(info)
+  }
+
+  private fun writeKept(info: NotebookInfo) {
+    if (notebooks.write(info)) latestInfos.written(info)
+    // Storage full: the pages are tried again too (PageStore), and pages without their count would be hidden.
+    else main.postDelayed({ io.execute { latestInfos.of(info.id)?.takeIf { it in latestInfos.waiting() }?.let(::writeKept) } }, 5_000L)
+  }
+
   /** The first read of the library has finished: before it, an empty [library] only means "not loaded yet". */
   private var libraryLoaded by mutableStateOf(false)
 
@@ -1210,7 +1234,7 @@ class MainActivity : ComponentActivity() {
               }
             },
             onRename = { info, title ->
-              requireUnlocked(info.folder) { updateInfo(info.copy(title = title.trim().ifEmpty { info.title })) }
+              requireUnlocked(info.folder) { updateInfo(newest(info).copy(title = title.trim().ifEmpty { info.title })) }
             },
             onMove = { info, folder ->
               moveNotebookGuarded(info, folder, reopenIfClosed = false)
@@ -1260,7 +1284,9 @@ class MainActivity : ComponentActivity() {
           LaunchedEffect(current.canvas, effectiveDarkPage) {
             current.canvas.setDarkPage(effectiveDarkPage)
           }
-          key(current.info.id) {
+          // The canvas, not the notebook: the open notebook can be opened again (a plugin's result), with a new canvas. By its id the
+          // old one stayed on the screen, and what was written on it was never saved.
+          key(current.canvas) {
             val recentNotebooks =
               remember(current.info, tabs, library, folderGuards) {
                 val safeLibrary = dev.penlab.app.security.FolderGuardRules.continueAndRecentCandidates(library, folderGuards)
@@ -1336,7 +1362,7 @@ class MainActivity : ComponentActivity() {
             if (cropRequest != null && cropRequest.first === current) {
               PdfCropDialog(
                 uri = cropRequest.second,
-                imagesDir = notebooks.imagesDir(current.info),
+                pictures = dev.penlab.app.security.NotebookPictures(notebooks.imagesDir(current.info), notebooks.cryptoFor(current.info)),
                 darkPage = effectiveDarkPage,
                 onPlaced = { fileName, adaptToDarkPaper ->
                   pdfCropRequest = null
@@ -1367,6 +1393,7 @@ class MainActivity : ComponentActivity() {
     MediaHost.sessions.endLocally()
     MediaHost.sessions.clearPlayback()
     main.removeCallbacks(mediaPlaybackStale)
+    main.removeCallbacks(mediaAlive)
     cancelIdleCheck()
     cancelRunningPlugin()
     super.onDestroy()
@@ -1391,13 +1418,15 @@ class MainActivity : ComponentActivity() {
     if (notebook.info.recordings == list) return
     notebook.info = notebook.info.copy(recordings = list)
     val info = notebook.info
-    io.execute { notebooks.write(info) }
+    keepInfo(info)
   }
 
   /** Something in [MediaHost.sessions] changed (main thread): refresh the pill, and the glow on the page. */
   private fun onMediaChanged() {
     val sessions = MediaHost.sessions
     mediaSession = sessions.session
+    main.removeCallbacks(mediaAlive)
+    if (mediaSession != null) main.postDelayed(mediaAlive, MEDIA_ALIVE_MS)
     val playback = sessions.playback
     if (playback === shownPlayback) return
     val previous = shownPlayback
@@ -1414,6 +1443,20 @@ class MainActivity : ComponentActivity() {
     main.postDelayed(mediaPlaybackStale, MediaSessions.PLAYBACK_STALE_MS)
   }
 
+  /** While a recording is live: is its plugin still there ([MediaSessions.tick])? Otherwise the time would count on over nothing. */
+  private val mediaAlive =
+    object : Runnable {
+      override fun run() {
+        val gone = MediaHost.sessions.tick()
+        if (gone == null) {
+          if (MediaHost.sessions.session != null) main.postDelayed(this, MEDIA_ALIVE_MS)
+          return
+        }
+        val name = plugins.mediaPlugins().firstOrNull { it.plugin.id == gone.pluginId }?.capability?.label ?: "The recorder"
+        exportMessage = "“$name” $RECORDER_GONE, so the recording has probably ended. What it recorded until then is kept: open Recordings to save it."
+      }
+    }
+
   /**
    * A media plugin to talk to: the one that records right now, else the first that is on. Null when none is on (marked ink is then plain ink).
    */
@@ -1429,9 +1472,14 @@ class MainActivity : ComponentActivity() {
    * so the pill never sticks; [endsSession] says that a failure of this very call must do so too (Stop).
    */
   private fun mediaCall(entry: PluginRegistry.Entry<ExternalMedia>, endsSession: Boolean = false, block: suspend (ExternalMedia) -> String?) {
+    val live = MediaHost.sessions.session?.takeIf { it.pluginId == entry.plugin.id }
     lifecycleScope.launch {
       when (val call = plugins.guarded(entry.plugin) { block(entry.capability) }) {
-        is PluginRegistry.Call.Ok -> call.value?.let { exportMessage = it }
+        is PluginRegistry.Call.Ok -> {
+          call.value?.let { exportMessage = it }
+          // Stop was answered. A plugin that restarted meanwhile knows of no recording and reports no end, so end it here.
+          if (endsSession) live?.let { main.postDelayed({ MediaHost.sessions.endLocally(it) }, STOP_REPORT_MS) }
+        }
         is PluginRegistry.Call.Failed -> {
           if (MediaHost.sessions.session?.pluginId == entry.plugin.id && (endsSession || call.pluginDisabled)) MediaHost.sessions.endLocally()
           if (!call.pluginDisabled) exportMessage = "“${entry.capability.label}” could not be reached."
@@ -1625,6 +1673,7 @@ class MainActivity : ComponentActivity() {
     migrating = true
     io.execute {
       if (!LibraryMigration.pending(location.privateLibrary)) {
+        LibraryMigration.moveKeys(location.privateLibrary, location.root) // moved before keys were moved too
         main.post { migrating = false }
         return@execute
       }
@@ -1666,6 +1715,7 @@ class MainActivity : ComponentActivity() {
   private fun refreshLibrary(reloadGuards: Boolean = false) {
     val reloadedGuards = if (reloadGuards) folderGuardStore.load() else null
     val recoveries = folderKeyRing.discoverPendingRecoveries()
+    val onDisk = latestInfos.onDisk()
     val list = notebooks.list()
     val folderList = (notebooks.folders() + recoveries.map { it.folder }).distinct().sorted()
     val colors = notebooks.folderColors()
@@ -1677,7 +1727,7 @@ class MainActivity : ComponentActivity() {
         enforceIdleLocks()
       }
       pendingRecoveries = recoveries
-      library = list
+      library = latestInfos.over(list, onDisk)
       libraryLoaded = true
       folders = folderList
       folderColors = colors
@@ -1698,7 +1748,7 @@ class MainActivity : ComponentActivity() {
       val made = notebooks.create(title, folder, kind, style)
       // Landscape: the same A4 sheet turned sideways.
       val info = if (landscape) made.copy(pageWidthMm = 297f, pageHeightMm = 210f) else made
-      if (info != made) notebooks.write(info)
+      if (info != made) writeInfo(info)
       refreshLibrary()
       main.post { openNotebook(info) }
     }
@@ -1806,6 +1856,9 @@ class MainActivity : ComponentActivity() {
     } catch (e: Exception) {
       Log.e("Import", "Could not import $fileName", e)
       null
+    } catch (e: OutOfMemoryError) {
+      Log.e("Import", "$fileName is too large for an encrypted folder", e)
+      null
     }
   }
 
@@ -1875,10 +1928,8 @@ class MainActivity : ComponentActivity() {
     }
 
   private fun updateInfo(info: NotebookInfo) {
-    io.execute {
-      notebooks.write(info)
-      refreshLibrary()
-    }
+    keepInfo(info)
+    io.execute { refreshLibrary() }
   }
 
   private fun deleteNotebook(info: NotebookInfo) {
@@ -1903,10 +1954,13 @@ class MainActivity : ComponentActivity() {
     trashItems = null // "Reading the trash…" until the list arrives
     trashOpen = true
     io.execute {
-      val items = dev.penlab.app.security.FolderGuardRules.visibleTrashed(notebooks.trashed(), folderGuards, folderGuardSession)
+      val items = visibleTrash()
       main.post { trashItems = items }
     }
   }
+
+  /** What the trash shows: nothing from a folder that is locked now. */
+  private fun visibleTrash() = dev.penlab.app.security.FolderGuardRules.visibleTrashed(notebooks.trashed(), folderGuards, folderGuardSession)
 
   /** Puts a trashed notebook back (its own folder if it still exists, else the top level) and says where it went. */
   private fun restoreFromTrash(item: TrashedNotebook) {
@@ -1914,7 +1968,7 @@ class MainActivity : ComponentActivity() {
     io.execute {
       val result = notebooks.restoreFromTrash(item.info.id)
       refreshLibrary()
-      val items = notebooks.trashed()
+      val items = visibleTrash()
       main.post {
         trashItems = items
         trashMessage =
@@ -1940,7 +1994,7 @@ class MainActivity : ComponentActivity() {
     io.execute {
       val ok = notebooks.deleteForever(item.info.id)
       dev.penlab.app.ui.Covers.forget(item.info.id)
-      val items = notebooks.trashed()
+      val items = visibleTrash()
       main.post {
         trashItems = items
         trashMessage = if (ok) "Deleted “${item.info.title}” for good." else "Couldn’t delete “${item.info.title}”."
@@ -1951,12 +2005,18 @@ class MainActivity : ComponentActivity() {
   private fun emptyTrash() {
     val ids = trashItems.orEmpty().map { it.info.id }
     io.execute {
-      notebooks.emptyTrash()
+      // What a locked folder keeps to itself was not in the question, so it is not deleted either.
+      val hidden = notebooks.trashed().mapTo(HashSet()) { it.info.id } - visibleTrash().mapTo(HashSet()) { it.info.id }
+      notebooks.emptyTrash(keep = hidden)
       ids.forEach(dev.penlab.app.ui.Covers::forget)
-      val items = notebooks.trashed()
+      val items = visibleTrash()
       main.post {
         trashItems = items
-        trashMessage = if (items.isEmpty()) "The trash is empty." else "Some notebooks couldn’t be removed."
+        trashMessage = when {
+          items.isNotEmpty() -> "Some notebooks couldn’t be removed."
+          hidden.isNotEmpty() -> "Empty, except for what is in locked folders."
+          else -> "The trash is empty."
+        }
       }
     }
   }
@@ -2026,7 +2086,7 @@ class MainActivity : ComponentActivity() {
         main.post { done(ok) }
       }
     }
-    withExportContent(info, write)
+    withExportContent(info, failed = { done(false) }, write)
   }
 
   /** Small pictures of [info]'s pages, open or not, for choosing which to share. */
@@ -2049,15 +2109,28 @@ class MainActivity : ComponentActivity() {
     return pictures
   }
 
+  /** See [dev.penlab.app.security.NotebookCrypto.encryptLeftovers]; nothing to do in a folder that is not encrypted. */
+  private fun encryptLeftovers(info: NotebookInfo) {
+    val crypto = notebooks.cryptoFor(info)?.takeIf { it.encrypts } ?: return
+    io.execute {
+      if (isMigratingFolder(info.folder) || info.id in migratingNotebookIds) return@execute
+      val done = crypto.encryptLeftovers(notebooks.notebookDir(info)) ?: return@execute
+      if (done.filesMigrated > 0 || !done.ok) Log.i("Crypto", "encrypted ${done.filesMigrated} files left readable, error=${done.error}")
+    }
+  }
+
   /** What an export of [info] draws: as on screen when it is open, else as saved. Hidden layers stay out, like out of sight. */
-  private fun withExportContent(info: NotebookInfo, write: (List<InkStroke>, PageStyle, List<PageItem>) -> Unit) {
+  private fun withExportContent(info: NotebookInfo, failed: () -> Unit = {}, write: (List<InkStroke>, PageStyle, List<PageItem>) -> Unit) {
     val openNow = open?.takeIf { it.info.id == info.id && it.loaded }
     if (openNow != null) {
       val snapshot = openNow.canvas.snapshot()
       val hidden = openNow.canvas.layers.hidden
       write(snapshot.strokes.filter { it.layer !in hidden }, snapshot.pageStyle, snapshot.items)
     } else {
-      notebooks.pageStore(info).load { page -> write(page?.strokes.orEmpty().filter { it.layer !in info.hiddenLayers }, page?.pageStyle ?: info.pageStyle, page?.items.orEmpty()) }
+      val store = notebooks.pageStore(info)
+      store.onUnreadable = { failed() } // never an empty PDF in place of notes that could not be read
+      store.onDecryptionFailed = { failed() }
+      store.load { page -> write(page?.strokes.orEmpty().filter { it.layer !in info.hiddenLayers }, page?.pageStyle ?: info.pageStyle, page?.items.orEmpty()) }
     }
   }
 
@@ -2456,7 +2529,7 @@ class MainActivity : ComponentActivity() {
       turnOpenNotebook()
       return
     }
-    val latest = library.firstOrNull { it.id == info.id } ?: info
+    val latest = newest(library.firstOrNull { it.id == info.id } ?: info)
     if (latest.id in turningIds) return
     val shape = turnNotebookInfo(latest, System.currentTimeMillis()) ?: return
     turningIds += latest.id
@@ -2474,7 +2547,7 @@ class MainActivity : ComponentActivity() {
       onComplete = {
         val turned = shape.copy(turn = record)
         io.execute {
-          notebooks.write(turned)
+          writeInfo(turned)
           writeCover(turned)
           refreshLibrary()
           main.post {
@@ -2495,8 +2568,10 @@ class MainActivity : ComponentActivity() {
     )
   }
 
-  /** Opens [info] in a new canvas and loads its strokes in the background. */
-  private fun openNotebook(info: NotebookInfo, jumpTo: RectF? = null, targetPage: Int? = null) {
+  /** Opens [card]'s notebook in a new canvas and loads its strokes in the background. */
+  private fun openNotebook(card: NotebookInfo, jumpTo: RectF? = null, targetPage: Int? = null) {
+    if (open?.info?.id == card.id) save() // its details as they are this moment
+    val info = newest(card)
     if (isMigratingFolder(info.folder) || info.id in migratingNotebookIds) {
       exportMessage = "Encryption update in progress. Please wait a moment."
       return
@@ -2593,7 +2668,12 @@ class MainActivity : ComponentActivity() {
     open = notebook
     notebook.pages?.onSaveFailed = {
       // Never fail silently: the notes on screen are not on disk.
-      exportMessage = "Couldn't save “${notebook.info.title}”. Is the tablet's storage full? Your last save is safe."
+      exportMessage = "“${notebook.info.title}” is not saved yet: the tablet's storage may be full. Free some space and leave PenLab open, it keeps trying."
+    }
+    notebook.pages?.onSavedAfterAll = { exportMessage = "“${notebook.info.title}” is saved now." }
+    notebook.pages?.onUnreadable = {
+      if (open === notebook) closeOpenNotebookForMigration()
+      exportMessage = "“${notebook.info.title}” could not be read. Its file was left as it is, nothing was deleted."
     }
     notebook.pages?.onDecryptionFailed = { err ->
       if (open === notebook) {
@@ -2611,6 +2691,7 @@ class MainActivity : ComponentActivity() {
       if (open !== notebook) return@load // closed again before it finished loading
       val t0 = android.os.SystemClock.uptimeMillis()
       canvas.awaitingLoad = false
+      encryptLeftovers(notebook.info)
       if (page != null) {
         canvas.load(page)
         if (notebook.info.pageStyle != canvas.pageStyle) {
@@ -2685,7 +2766,7 @@ class MainActivity : ComponentActivity() {
     val turnedSnapshot = PageSnapshot(moved.strokes, snapshot.pageStyle, FloatArray(9).also { android.graphics.Matrix().getValues(it) }, moved.items)
     store.saveFresh(turnedSnapshot) {
       io.execute {
-        notebooks.write(turned)
+        writeInfo(turned)
         writeCover(turned)
         refreshLibrary()
         main.post {
@@ -2888,7 +2969,7 @@ class MainActivity : ComponentActivity() {
       now = System.currentTimeMillis(),
     )
     val info = notebook.info
-    io.execute { notebooks.write(info) }
+    keepInfo(info)
   }
 
   /** Handwriting search reads new or changed lines in the background (after every save). */
@@ -2952,6 +3033,7 @@ class MainActivity : ComponentActivity() {
     current.pdf?.close()
     current.search?.close()
     open = null
+    io.execute { refreshLibrary() }
   }
 
   private fun updateSecureFlag() {
@@ -3016,7 +3098,8 @@ class MainActivity : ComponentActivity() {
    * Moves [info] to [targetFolder], encrypting all notebook files when moving into an encrypted
    * folder and decrypting all files **before** updating metadata when moving out.
    */
-  private fun moveNotebookGuarded(info: NotebookInfo, targetFolder: String, reopenIfClosed: Boolean) {
+  private fun moveNotebookGuarded(card: NotebookInfo, targetFolder: String, reopenIfClosed: Boolean) {
+    val info = newest(card)
     val targetClean = cleanFolder(targetFolder)
     if (targetClean == info.folder) return
     if (info.id in migratingNotebookIds || isMigratingFolder(info.folder) || isMigratingFolder(targetClean)) {
@@ -3039,7 +3122,7 @@ class MainActivity : ComponentActivity() {
           }
           io.execute {
             if (targetClean.isNotEmpty()) notebooks.createFolder(targetClean)
-            notebooks.write(updated)
+            writeInfo(updated)
             if (!dev.penlab.app.security.FolderGuardRules.shouldWriteCover(targetClean, folderGuards)) {
               deleteNotebookCoversSync(updated)
             }
@@ -3080,7 +3163,7 @@ class MainActivity : ComponentActivity() {
 
           val updated = info.copy(folder = targetClean, modified = System.currentTimeMillis())
           if (targetClean.isNotEmpty()) notebooks.createFolder(targetClean)
-          notebooks.write(updated)
+          writeInfo(updated)
           if (!dev.penlab.app.security.FolderGuardRules.shouldWriteCover(targetClean, folderGuards)) {
             deleteNotebookCoversSync(updated)
           }
@@ -3096,7 +3179,7 @@ class MainActivity : ComponentActivity() {
                   dev.penlab.app.security.FolderEncryptionMigration.encryptNotebooks(listOf(dir), sourceGuardId, srcKey)
                 }
               }
-              notebooks.write(info)
+              writeInfo(info)
               refreshLibrary()
               main.post {
                 migratingNotebookIds = migratingNotebookIds - info.id
@@ -3192,6 +3275,11 @@ class MainActivity : ComponentActivity() {
         }
 
         inBackground {
+          // Both names are locked while the details are rewritten: under its new one the folder had no key yet, and they went to
+          // the disk readable.
+          if (nextGuards != prevGuards) {
+            folderGuards = dev.penlab.app.security.FolderGuards.during(prevGuards, nextGuards)
+          }
           notebooks.renameFolder(cleanFrom, cleanTo)
           if (nextGuards != prevGuards) {
             folderGuardStore.save(nextGuards)
@@ -3556,9 +3644,10 @@ class MainActivity : ComponentActivity() {
             open?.search?.close()
             open = null
           }
+          val target = newest(existing) // with the pages it had when it was closed just now
           io.execute {
-            val newPageIdx = existing.pageCount
-            val updated = existing.copy(pageCount = existing.pageCount + 1, modified = System.currentTimeMillis())
+            val newPageIdx = target.pageCount
+            val updated = target.copy(pageCount = target.pageCount + 1, modified = System.currentTimeMillis())
             val layout = PageLayout.paged(updated.pageWidthMm, updated.pageHeightMm, updated.pageCount, updated.bookmarks, updated.pdfPages)
             val yTop = layout.top(newPageIdx)
             val imagesDir = notebooks.imagesDir(updated)
@@ -3580,7 +3669,7 @@ class MainActivity : ComponentActivity() {
               },
               onComplete = {
                 io.execute {
-                  notebooks.write(updated) // the extra page only once its ink is saved
+                  writeInfo(updated) // the extra page only once its ink is saved
                   refreshLibrary()
                   main.post { openNotebook(updated, targetPage = newPageIdx) }
                 }
@@ -3590,7 +3679,7 @@ class MainActivity : ComponentActivity() {
             )
           }
         } else {
-          val jumpPage = outcome.pageIndex.takeIf { it >= 0 }?.coerceAtMost((existing.pageCount - 1).coerceAtLeast(0))
+          val jumpPage = outcome.pageIndex.takeIf { it >= 0 }?.coerceAtMost((newest(existing).pageCount - 1).coerceAtLeast(0))
           openNotebook(existing, targetPage = jumpPage)
         }
       } else {
@@ -3603,7 +3692,7 @@ class MainActivity : ComponentActivity() {
           if (outcome.folder.isNotEmpty()) notebooks.createFolder(outcome.folder)
           val made = notebooks.create(outcome.title, outcome.folder, NotebookKind.A4, style)
           val info = if (outcome.landscape) made.copy(pageWidthMm = 297f, pageHeightMm = 210f) else made
-          if (info != made) notebooks.write(info)
+          if (info != made) writeInfo(info)
           if (outcome.items.isNotEmpty() || outcome.strokes.isNotEmpty()) {
             val layout = PageLayout.paged(info.pageWidthMm, info.pageHeightMm, info.pageCount, info.bookmarks, info.pdfPages)
             val imagesDir = notebooks.imagesDir(info)
@@ -3673,7 +3762,7 @@ class MainActivity : ComponentActivity() {
         notebooks.list().filter { it.folder == "Stress tests" }.forEach { notebooks.delete(it) }
         val made = notebooks.create("Stress $stressPages x $perPage", "Stress tests", NotebookKind.A4, PageStyle.LINED)
         val info = made.copy(pageCount = stressPages)
-        notebooks.write(info)
+        writeInfo(info)
         refreshLibrary()
         main.post {
           openNotebook(info)
@@ -3792,6 +3881,13 @@ class MainActivity : ComponentActivity() {
 }
 
 private const val AUTOSAVE_DELAY_MS = 400L
+
+/** How often a live recording's plugin is checked ([MediaSessions.tick] counts these). */
+private const val MEDIA_ALIVE_MS = 1_000L
+
+/** How long after an answered Stop a plugin may take to report the end itself. */
+private const val STOP_REPORT_MS = 3_000L
+
 private const val COVER_FILE = "cover.jpg"
 private const val DARK_COVER_FILE = "cover-dark.jpg"
 private const val MAX_TABS = 3
@@ -5594,6 +5690,9 @@ private fun Modifier.besideSelection(
   }
 }
 
+/** In the message about a recorder whose process ended; that one stays until OK. */
+private const val RECORDER_GONE = "stopped answering"
+
 /**
  * Shows an export message, and clears it only after it has been seen. (Clearing it first changed
  * the effect's key, which cancelled the snackbar at once: no export message ever appeared.)
@@ -5611,15 +5710,17 @@ private suspend fun showExportMessage(
     return
   }
   val waiting = message.startsWith("Preparing") || message.startsWith("Running")
-  val action = if (waiting && onAction != null) actionLabel else null
+  // Somebody who is writing would miss a message that goes by itself, and lose the rest of the lecture.
+  val untilOk = message.contains(RECORDER_GONE)
+  val action = if (waiting && onAction != null) actionLabel else if (untilOk) "OK" else null
   messages.currentSnackbarData?.dismiss()
   val result =
     messages.showSnackbar(
       message = message,
       actionLabel = action,
-      duration = if (waiting) SnackbarDuration.Indefinite else SnackbarDuration.Short,
+      duration = if (waiting || untilOk) SnackbarDuration.Indefinite else SnackbarDuration.Short,
     )
-  if (result == SnackbarResult.ActionPerformed) {
+  if (result == SnackbarResult.ActionPerformed && !untilOk) {
     onAction?.invoke()
   } else {
     onShown()

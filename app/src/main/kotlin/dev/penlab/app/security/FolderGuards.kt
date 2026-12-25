@@ -18,6 +18,12 @@ data class FolderGuards(
   val encryptedGuardIds: Map<String, String> = emptyMap(),
 ) {
 
+  companion object {
+    /** While a folder's notebooks go from their names in [before] to those in [after]: both are locked, with their keys. */
+    fun during(before: FolderGuards, after: FolderGuards) =
+      FolderGuards(before.lockedRoots + after.lockedRoots, before.encryptedGuardIds + after.encryptedGuardIds)
+  }
+
   /** Returns the governing locked root path containing [folder], or null if [folder] is not guarded. */
   fun guardRootOf(folder: String): String? {
     val clean = cleanFolder(folder)

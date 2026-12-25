@@ -6,6 +6,21 @@ All notable changes to PenLab are listed here. The format follows
 
 ## [Unreleased]
 
+## [0.1.11] - 2026-12-25
+
+### Fixed
+
+- Pages added just before a notebook was closed could be missing when it was opened again at once, or after its locked folder was unlocked.
+- When a save fails because the storage is full, PenLab keeps the writing and tries again until it is saved, and says so.
+- A notebook whose file can't be read no longer opens as an empty one. PenLab says so and leaves the file alone, and an export of it fails instead of making an empty PDF.
+- Locked folders: moving the library to Documents/PenLab now takes the recovery key along, also for a library that was moved earlier.
+- Locked folders: **Empty trash** leaves notebooks from a locked folder alone, and the trash no longer lists them after you restore or delete another one.
+- Encrypted folders: fills, PDF crops, pasted photos and the names of a renamed folder's notebooks are encrypted like the rest. What an older version left readable is encrypted when you open the notebook. A photo copied out of an encrypted notebook can be read where you paste it.
+- Importing a very large PDF no longer closes the app.
+- A plugin's new page goes after pages you have just added, not over them.
+- When a plugin opened the notebook you were already in, the old page stayed on the screen and what you wrote on it was not saved.
+- PenLab notices when a lecture recorder has stopped by itself, so the recording pill no longer shows a recording that has ended. The message about it stays until you press OK.
+
 ## [0.1.10] - 2026-12-23
 
 ### Added
@@ -184,7 +199,8 @@ First public test release.
 - Bug / idea form that sends a report through the share sheet.
 - Updates from inside the app (Settings › Updates) and plugins installed from a file.
 
-[Unreleased]: https://github.com/penlab-app/penlab/compare/v0.1.10...HEAD
+[Unreleased]: https://github.com/penlab-app/penlab/compare/v0.1.11...HEAD
+[0.1.11]: https://github.com/penlab-app/penlab/compare/v0.1.10...v0.1.11
 [0.1.10]: https://github.com/penlab-app/penlab/compare/v0.1.9...v0.1.10
 [0.1.7]: https://github.com/penlab-app/penlab/compare/v0.1.6...v0.1.7
 [0.1.6]: https://github.com/penlab-app/penlab/compare/v0.1.5...v0.1.6

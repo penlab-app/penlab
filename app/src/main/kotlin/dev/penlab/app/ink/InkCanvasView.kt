@@ -643,10 +643,10 @@ class InkCanvasView(
   @androidx.annotation.WorkerThread
   private fun saveFillPicture(dir: java.io.File, bitmap: android.graphics.Bitmap): String? =
     try {
-      dir.mkdirs()
-      val file = java.io.File(dir, "fill-${java.util.UUID.randomUUID()}.png")
-      file.outputStream().use { bitmap.compress(android.graphics.Bitmap.CompressFormat.PNG, 100, it) }
-      file.name
+      val name = "fill-${java.util.UUID.randomUUID()}.png"
+      val png = java.io.ByteArrayOutputStream().also { bitmap.compress(android.graphics.Bitmap.CompressFormat.PNG, 100, it) }
+      dev.penlab.app.security.NotebookPictures(dir, crypto).write(name, png.toByteArray())
+      name
     } catch (e: Exception) {
       null
     }
@@ -3899,15 +3899,15 @@ class InkCanvasView(
       m.mapRect(SharedClipboard.bounds)
     }
     SharedClipboard.unitsPerMm = itemMm
-    val source = SharedClipboard.imagesDir
-    if (source != null && imagesDir != null && source != imagesDir) {
+    val here = imagesDir?.let { dev.penlab.app.security.NotebookPictures(it, crypto) }
+    val source = SharedClipboard.pictures
+    if (source != null && here != null) {
       for (item in SharedClipboard.items) {
         if (item !is ImageItem) continue
-        val target = java.io.File(imagesDir, item.fileName)
-        if (!target.exists()) runCatching { target.parentFile?.mkdirs(); java.io.File(source, item.fileName).copyTo(target) }
+        runCatching { here.adopt(item.fileName, source) }.onFailure { android.util.Log.e("Clipboard", "Could not bring a picture along", it) }
       }
     }
-    SharedClipboard.imagesDir = imagesDir
+    SharedClipboard.pictures = here
   }
 
   val hasClipboard: Boolean
@@ -4833,7 +4833,7 @@ class InkCanvasView(
     clipboardItems = items.filter { it.id in selectedItems }
     clipboardBounds.set(selectionBounds)
     SharedClipboard.unitsPerMm = itemMm
-    SharedClipboard.imagesDir = imagesDir
+    SharedClipboard.pictures = imagesDir?.let { dev.penlab.app.security.NotebookPictures(it, crypto) }
     onClipboardChanged(true)
   }
 
@@ -5598,6 +5598,6 @@ object SharedClipboard {
   /** Page units per millimetre where it was copied (to rescale when pasted elsewhere). */
   var unitsPerMm = 0f
 
-  /** The images folder its photos are in. */
-  var imagesDir: java.io.File? = null
+  /** Where its photos are, with the key they may need. */
+  var pictures: dev.penlab.app.security.NotebookPictures? = null
 }

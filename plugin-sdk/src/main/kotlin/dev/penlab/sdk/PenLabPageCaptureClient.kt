@@ -4,7 +4,6 @@ import android.content.ComponentName
 import android.content.Context
 import android.content.Intent
 import android.content.ServiceConnection
-import android.os.Binder
 import android.os.Bundle
 import android.os.Handler
 import android.os.IBinder
@@ -36,13 +35,20 @@ import java.util.concurrent.atomic.AtomicBoolean
  * ```
  *
  * The client stays bound from [connect] to [release]. If PenLab's process restarts meanwhile, the capture is started again
- * on the same Surface once PenLab is back; if PenLab then refuses, [onLost] is called. With no PenLab, or a PenLab older
+ * on the same Surface once PenLab is back. [onLost] is called when it refuses, is not back within a few seconds, was updated, or
+ * ended the capture itself (your plugin was switched off). With no PenLab, or a PenLab older
  * than page capture, [connect] returns false and [probe] answers [PenLabBridge.PAGE_CAPTURE_UNAVAILABLE].
  */
 class PenLabPageCaptureClient(private val context: Context, private val pluginId: String) {
-  /** Sent with every call: PenLab watches it and lets go of the Surface when this process dies. */
-  private val owner = Binder()
   private val lock = Object()
+  private val watch = CaptureWatch() // guarded by [lock]
+  private val main = Handler(Looper.getMainLooper())
+
+  /** Sent with every call: PenLab watches it, lets go of the Surface when this process dies, and says on it when it ends the capture. */
+  private val owner =
+    object : IPenLabCaptureOwner.Stub() {
+      override fun ended(code: Int) = lost(code) { watch.lost() }
+    }
   /**
    * Held around every start and stop sent to PenLab (never while waiting for [lock]'s callbacks on the main thread), so a
    * restart after PenLab came back cannot reach PenLab after a [stop]: whichever goes second sees what the first did.
@@ -55,8 +61,9 @@ class PenLabPageCaptureClient(private val context: Context, private val pluginId
   private var active: Triple<Surface, Int, Int>? = null
 
   /**
-   * Called (on a background thread) when a capture that was running can no longer be drawn: PenLab came back after its
-   * process died but refused the capture again (its screen is not open, say). The code is one of `PAGE_CAPTURE_*`.
+   * Called once (on a background thread) when a capture that was running is no longer drawn, so the Surface gets no new pictures:
+   * PenLab ended it (your plugin was switched off), did not come back within a few seconds after its process died, was updated, or
+   * came back and refused (its screen is not open, say). The code is one of `PAGE_CAPTURE_*`. End the recording and say why.
    */
   @Volatile var onLost: ((code: Int) -> Unit)? = null
 
@@ -95,7 +102,10 @@ class PenLabPageCaptureClient(private val context: Context, private val pluginId
     synchronized(sendLock) {
       val h = synchronized(lock) { host } ?: return PenLabBridge.PAGE_CAPTURE_UNAVAILABLE
       val code = send(h, surface, width, height)
-      synchronized(lock) { active = if (code == PenLabBridge.PAGE_CAPTURE_OK) Triple(surface, width, height) else null }
+      synchronized(lock) {
+        active = if (code == PenLabBridge.PAGE_CAPTURE_OK) Triple(surface, width, height) else null
+        if (active != null) watch.started() else watch.stopped()
+      }
       return code
     }
   }
@@ -103,10 +113,10 @@ class PenLabPageCaptureClient(private val context: Context, private val pluginId
   /** Asks PenLab to stop drawing; returns once it no longer draws into the Surface (or PenLab is gone). */
   fun stop() {
     // Cleared first, outside sendLock: a restart waiting to send sees it and does not start again.
-    synchronized(lock) { active = null }
+    synchronized(lock) { active = null; watch.stopped() }
     synchronized(sendLock) {
       // Again under sendLock: a start() that was sending meanwhile has set it after the first clear.
-      val h = synchronized(lock) { active = null; host } ?: return
+      val h = synchronized(lock) { active = null; watch.stopped(); host } ?: return
       runCatching { h.stop(pluginId, owner) }
     }
   }
@@ -131,6 +141,15 @@ class PenLabPageCaptureClient(private val context: Context, private val pluginId
     return try { h.start(pluginId, args, owner) } catch (e: Exception) { PenLabBridge.PAGE_CAPTURE_UNAVAILABLE }
   }
 
+  /** Tells [onLost], on a thread of its own, if [really] (asked under [lock]) says that a running capture was lost. */
+  private fun lost(code: Int, really: () -> Boolean) {
+    synchronized(lock) {
+      if (!really()) return
+      active = null
+    }
+    Thread({ onLost?.invoke(code) }, "penlab-page-capture-lost").start()
+  }
+
   /** Called with [lock] held. */
   private fun bind(): Boolean {
     val c =
@@ -150,22 +169,31 @@ class PenLabPageCaptureClient(private val context: Context, private val pluginId
             // PenLab came back after its process died while capturing: draw into the same Surface again. What to restart is
             // read again under sendLock: a stop() since then has cleared it, and its own stop is sent after this, not before.
             if (hasRestart) {
-              val lost =
+              val refusal =
                 synchronized(sendLock) {
                   val restart = synchronized(lock) { active?.takeIf { host === h } } ?: return@Thread
                   val code = send(h, restart.first, restart.second, restart.third)
-                  if (code == PenLabBridge.PAGE_CAPTURE_OK) return@Thread
-                  synchronized(lock) { if (active === restart) active = null }
+                  if (code == PenLabBridge.PAGE_CAPTURE_OK) {
+                    synchronized(lock) { if (active === restart) watch.started() }
+                    return@Thread
+                  }
                   code
                 }
-              onLost?.invoke(lost)
+              lost(refusal) { watch.lost() }
             }
           }, "penlab-page-capture").start()
         }
 
         override fun onServiceDisconnected(name: ComponentName) {
           // PenLab's process died. Android reconnects by itself while we stay bound; onServiceConnected starts again.
+          val number = synchronized(lock) { host = null; watch.disconnected() }
+          main.postDelayed({ lost(PenLabBridge.PAGE_CAPTURE_UNAVAILABLE) { watch.timedOut(number) } }, CaptureWatch.PATIENCE_MS)
+        }
+
+        /** PenLab was updated: this connection never comes back. */
+        override fun onBindingDied(name: ComponentName) {
           synchronized(lock) { host = null }
+          lost(PenLabBridge.PAGE_CAPTURE_UNAVAILABLE) { watch.lost() }
         }
       }
     val bound =

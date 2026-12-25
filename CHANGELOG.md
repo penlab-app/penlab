@@ -6,6 +6,8 @@ All notable changes to PenLab are listed here. The format follows
 
 ## [Unreleased]
 
+## [0.1.11] - 2026-12-25
+
 ### Fixed
 
 - Pages added just before a notebook was closed could be missing when it was opened again at once, or after its locked folder was unlocked.
@@ -197,7 +199,8 @@ First public test release.
 - Bug / idea form that sends a report through the share sheet.
 - Updates from inside the app (Settings › Updates) and plugins installed from a file.
 
-[Unreleased]: https://github.com/penlab-app/penlab/compare/v0.1.10...HEAD
+[Unreleased]: https://github.com/penlab-app/penlab/compare/v0.1.11...HEAD
+[0.1.11]: https://github.com/penlab-app/penlab/compare/v0.1.10...v0.1.11
 [0.1.10]: https://github.com/penlab-app/penlab/compare/v0.1.9...v0.1.10
 [0.1.7]: https://github.com/penlab-app/penlab/compare/v0.1.6...v0.1.7
 [0.1.6]: https://github.com/penlab-app/penlab/compare/v0.1.5...v0.1.6

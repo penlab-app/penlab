@@ -192,7 +192,7 @@ class NotebookStore(
   }
 
   /** Saves changed details (title, folder, page count, bookmarks, ...). */
-  fun write(info: NotebookInfo) {
+  fun write(info: NotebookInfo): Boolean {
     val props = Properties().apply {
       setProperty("title", info.title)
       setProperty("folder", info.folder)
@@ -214,25 +214,27 @@ class NotebookStore(
       info.turn?.let { setProperty("turn", it.encode()) }
     }
     val targetFile = File(File(library, info.id), META)
-    val nbCrypto = cryptoFor(info)
-    if (nbCrypto != null) {
-      try {
-        val baos = java.io.ByteArrayOutputStream()
-        props.store(baos, "PenLab notebook")
-        nbCrypto.writeBytes(targetFile, META, baos.toByteArray())
-      } catch (e: Exception) {
-        Log.e(TAG, "Could not save notebook details", e)
+    return try {
+      val nbCrypto = cryptoFor(info)
+      if (nbCrypto != null) {
+        val bytes = java.io.ByteArrayOutputStream()
+        props.store(bytes, "PenLab notebook")
+        nbCrypto.writeBytes(targetFile, META, bytes.toByteArray())
+      } else {
+        val file = AtomicFile(targetFile)
+        val out = file.startWrite()
+        try {
+          props.store(out, "PenLab notebook")
+          file.finishWrite(out)
+        } catch (e: Exception) {
+          file.failWrite(out)
+          throw e
+        }
       }
-      return
-    }
-    val file = AtomicFile(targetFile)
-    val out = file.startWrite()
-    try {
-      props.store(out, "PenLab notebook")
-      file.finishWrite(out)
+      true
     } catch (e: Exception) {
-      file.failWrite(out)
       Log.e(TAG, "Could not save notebook details", e)
+      false
     }
   }
 
@@ -296,9 +298,14 @@ class NotebookStore(
 
   /**
    * "Empty trash": removes everything in `.trash/`, walking the folder itself rather than the
-   * list of readable notebooks so a broken one cannot stay behind. Returns how many entries went.
+   * list of readable notebooks so a broken one cannot stay behind. What the person was not shown stays: the notebooks in
+   * [keep] (their folder is locked) and any whose details are encrypted and cannot be read here. Returns how many entries went.
    */
-  fun emptyTrash(): Int = trash.listFiles().orEmpty().count { TrashGuard.deleteTree(trash, it) }
+  fun emptyTrash(keep: Set<String> = emptySet()): Int {
+    val readable = trashed().mapTo(HashSet()) { it.info.id }
+    fun hidden(dir: File) = dir.name in keep || (dir.name !in readable && dev.penlab.app.security.EncryptedFileCodec.isEncrypted(File(dir, META)))
+    return trash.listFiles().orEmpty().filterNot(::hidden).count { TrashGuard.deleteTree(trash, it) }
+  }
 
   private fun readTrashedAt(dir: File): Long? =
     try {
@@ -333,13 +340,12 @@ class NotebookStore(
       if (hasPdfBackground && pdf != null) {
         val target = File(dir, PDF)
         if (nbCrypto != null) {
-          nbCrypto.writeBytes(target, PDF, pdf.readBytes())
-          pdf.delete()
+          nbCrypto.moveIn(pdf, target, PDF)
         } else if (!pdf.renameTo(target)) {
           pdf.copyTo(target, overwrite = true)
         }
       }
-    } catch (e: java.io.IOException) {
+    } catch (e: Throwable) { // an encrypted folder can run out of memory with a huge one
       dir.deleteRecursively() // no half-made notebook
       throw e
     }

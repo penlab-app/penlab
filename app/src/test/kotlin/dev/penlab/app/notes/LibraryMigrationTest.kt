@@ -239,4 +239,20 @@ class LibraryMigrationTest {
     assertTrue(LibraryMigration.pending(freshSource))
     readOnly.setWritable(true)
   }
+
+  @Test
+  fun theKeysOfEncryptedFoldersMoveWithTheNotebooks() {
+    notebook(source, "a")
+    File(source, ".keys").mkdirs()
+    File(source, ".keys/guard-1.json").writeText("wrapped key 1")
+    File(source, ".keys/locks.json").writeText("the locks")
+    File(target, ".keys").mkdirs()
+    File(target, ".keys/guard-2.json").writeText("wrapped key 2")
+
+    val result = LibraryMigration.run(source, target)
+
+    assertNull(result.error)
+    assertEquals("without it the recovery code opens nothing", "wrapped key 1", File(target, ".keys/guard-1.json").readText())
+    assertEquals("wrapped key 2", File(target, ".keys/guard-2.json").readText())
+  }
 }

@@ -230,4 +230,14 @@ class TrashTest {
     assertNotNull(File(library, "${live.id}/notebook.properties").takeIf { it.isFile })
     assertEquals(0, store.emptyTrash())
   }
+
+  @Test
+  fun emptyingTheTrashLeavesWhatWasNotShown() {
+    val shown = store.create("Shown", "", NotebookKind.A4, PageStyle.BLANK)
+    val hidden = store.create("In a locked folder", "Private", NotebookKind.A4, PageStyle.BLANK)
+    store.delete(shown)
+    store.delete(hidden)
+    assertEquals(1, store.emptyTrash(keep = setOf(hidden.id)))
+    assertEquals(listOf(hidden.id), store.trashed().map { it.info.id })
+  }
 }

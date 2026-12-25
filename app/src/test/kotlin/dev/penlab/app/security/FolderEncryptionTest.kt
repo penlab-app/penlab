@@ -457,4 +457,64 @@ class FolderEncryptionTest {
       dir.deleteRecursively()
     }
   }
+
+  @Test
+  fun aHugePdfForAPlainFolderIsMovedNotReadIntoMemory() {
+    val root = tempDir("huge-pdf")
+    try {
+      val location = LibraryLocation(File(root, "files").apply { mkdirs() }, File(root, "Documents/PenLab")) { false }
+      val ring = FolderKeyRing(File(root, "folder-keys"), { File(location.root, ".keys") }, SoftwareMasterKey(), pbkdf2Iterations = 10_000)
+      val pdf = File(root, "scan.pdf")
+      java.io.RandomAccessFile(pdf, "rw").use { it.setLength(3L * 1024 * 1024 * 1024) } // sparse: takes no room
+      val made = NotebookStore(location, LibraryCrypto(ring) { FolderGuards() }).createFromImport(
+        dev.penlab.plugin.ImportedNotebook("Scan", 210f, 297f, listOf(dev.penlab.plugin.ImportedPage(backgroundPdfPage = 0)), backgroundPdf = pdf), "",
+      )!!
+      assertEquals(3L * 1024 * 1024 * 1024, NotebookStore(location).pdfFile(made).length())
+    } finally {
+      root.deleteRecursively()
+    }
+  }
+
+  @Test
+  fun aPictureGoesFromOneNotebookToAnotherWhateverTheirFoldersAre() {
+    val root = tempDir("pictures")
+    try {
+      val key = generateAes256Key()
+      fun pictures(id: String, encrypted: Boolean) =
+        NotebookPictures(File(root, "$id/images"), NotebookCrypto(id, writeKey = { if (encrypted) "guard" to key else null }, readKey = { key }))
+      val photo = "a photo".toByteArray()
+      for ((from, to) in listOf(true to false, false to true, true to true, false to false)) {
+        val source = pictures("from-$from-$to", from)
+        val target = pictures("to-$from-$to", to)
+        source.write("p.jpg", photo)
+        target.adopt("p.jpg", source)
+        assertArrayEquals("encrypted $from to $to", photo, target.read("p.jpg"))
+        assertEquals("on the disk as its folder wants it", to, EncryptedFileCodec.isEncrypted(File(target.dir, "p.jpg")))
+      }
+    } finally {
+      root.deleteRecursively()
+    }
+  }
+
+  @Test
+  fun renamingAnEncryptedFolderNeverWritesTheTitlesReadable() {
+    val root = tempDir("rename-encrypted")
+    try {
+      val location = LibraryLocation(File(root, "private"), File(root, "shared").apply { mkdirs() }) { true }
+      val ring = FolderKeyRing(File(root, "folder-keys"), { File(location.root, ".keys") }, SoftwareMasterKey(), pbkdf2Iterations = 10_000)
+      val id = ring.createKeyForFolder("Private").guardId
+      val before = FolderGuards(setOf("Private"), mapOf("Private" to id))
+      val after = before.renamed("Private", "Diary")
+      var guards = before
+      val store = NotebookStore(location, LibraryCrypto(ring) { guards })
+      val made = store.create("Secret title", "Private", NotebookKind.A4, PageStyle.DOTTED)
+      guards = FolderGuards.during(before, after)
+      store.renameFolder("Private", "Diary")
+      assertTrue(EncryptedFileCodec.isEncrypted(File(store.notebookDir(made), "notebook.properties")))
+      guards = after
+      assertEquals("Diary", store.list().single().folder)
+    } finally {
+      root.deleteRecursively()
+    }
+  }
 }

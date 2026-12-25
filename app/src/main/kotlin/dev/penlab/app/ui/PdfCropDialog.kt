@@ -100,7 +100,7 @@ private const val PREVIEW_WIDTH_PX = 1280
 @Composable
 fun PdfCropDialog(
   uri: Uri,
-  imagesDir: File,
+  pictures: dev.penlab.app.security.NotebookPictures,
   onPlaced: (fileName: String, adaptToDarkPaper: Boolean) -> Unit,
   onDismiss: () -> Unit,
   darkPage: Boolean = false,
@@ -500,7 +500,7 @@ fun PdfCropDialog(
                 session.renderCroppedPng(
                   pageIndex = currentPage,
                   crop = cropRect,
-                  imagesDir = imagesDir,
+                  pictures = pictures,
                   onSuccess = { fileName ->
                     placing = false
                     onPlaced(fileName, adaptToDarkPaper)
@@ -762,7 +762,7 @@ private class PdfCropSession(
   fun renderCroppedPng(
     pageIndex: Int,
     crop: NormalizedCropRect,
-    imagesDir: File,
+    pictures: dev.penlab.app.security.NotebookPictures,
     onSuccess: (String) -> Unit,
     onError: (String) -> Unit,
   ) {
@@ -784,10 +784,9 @@ private class PdfCropSession(
                   postTranslate(-bounds.cropLeft.toFloat(), -bounds.cropTop.toFloat())
                 }
               page.render(bitmap, null, matrix, PdfRenderer.Page.RENDER_MODE_FOR_DISPLAY)
-              imagesDir.mkdirs()
-              val outFile = File(imagesDir, "pdf-crop-${UUID.randomUUID()}.png")
-              outFile.outputStream().use { bitmap.compress(Bitmap.CompressFormat.PNG, 100, it) }
-              outFile.name
+              val name = "pdf-crop-${UUID.randomUUID()}.png"
+              pictures.write(name, java.io.ByteArrayOutputStream().also { bitmap.compress(Bitmap.CompressFormat.PNG, 100, it) }.toByteArray())
+              name
             } finally {
               bitmap.recycle()
             }

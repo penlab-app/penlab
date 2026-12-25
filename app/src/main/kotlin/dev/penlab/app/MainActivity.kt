@@ -1952,10 +1952,13 @@ class MainActivity : ComponentActivity() {
     trashItems = null // "Reading the trash…" until the list arrives
     trashOpen = true
     io.execute {
-      val items = dev.penlab.app.security.FolderGuardRules.visibleTrashed(notebooks.trashed(), folderGuards, folderGuardSession)
+      val items = visibleTrash()
       main.post { trashItems = items }
     }
   }
+
+  /** What the trash shows: nothing from a folder that is locked now. */
+  private fun visibleTrash() = dev.penlab.app.security.FolderGuardRules.visibleTrashed(notebooks.trashed(), folderGuards, folderGuardSession)
 
   /** Puts a trashed notebook back (its own folder if it still exists, else the top level) and says where it went. */
   private fun restoreFromTrash(item: TrashedNotebook) {
@@ -1963,7 +1966,7 @@ class MainActivity : ComponentActivity() {
     io.execute {
       val result = notebooks.restoreFromTrash(item.info.id)
       refreshLibrary()
-      val items = notebooks.trashed()
+      val items = visibleTrash()
       main.post {
         trashItems = items
         trashMessage =
@@ -1989,7 +1992,7 @@ class MainActivity : ComponentActivity() {
     io.execute {
       val ok = notebooks.deleteForever(item.info.id)
       dev.penlab.app.ui.Covers.forget(item.info.id)
-      val items = notebooks.trashed()
+      val items = visibleTrash()
       main.post {
         trashItems = items
         trashMessage = if (ok) "Deleted “${item.info.title}” for good." else "Couldn’t delete “${item.info.title}”."
@@ -2004,7 +2007,7 @@ class MainActivity : ComponentActivity() {
       val hidden = notebooks.trashed().mapTo(HashSet()) { it.info.id } - visibleTrash().mapTo(HashSet()) { it.info.id }
       notebooks.emptyTrash(keep = hidden)
       ids.forEach(dev.penlab.app.ui.Covers::forget)
-      val items = notebooks.trashed()
+      val items = visibleTrash()
       main.post {
         trashItems = items
         trashMessage = when {
@@ -2113,7 +2116,7 @@ class MainActivity : ComponentActivity() {
       write(snapshot.strokes.filter { it.layer !in hidden }, snapshot.pageStyle, snapshot.items)
     } else {
       val store = notebooks.pageStore(info)
-      store.onUnreadable = failed // never an empty PDF in place of notes that could not be read
+      store.onUnreadable = { failed() } // never an empty PDF in place of notes that could not be read
       store.onDecryptionFailed = { failed() }
       store.load { page -> write(page?.strokes.orEmpty().filter { it.layer !in info.hiddenLayers }, page?.pageStyle ?: info.pageStyle, page?.items.orEmpty()) }
     }

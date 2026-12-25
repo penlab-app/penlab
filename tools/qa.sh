@@ -266,7 +266,7 @@ A() { "$ADB" -s "$serial" "$@" </dev/null | tr -d '\r'; }
 adb_is_windows() { [[ "$(readlink -f "$(command -v "$ADB")" 2>/dev/null)" == *.exe ]]; }
 host_path() { if adb_is_windows; then wslpath -w "$1"; else printf '%s' "$1"; fi; }
 # The test classes, from the sources (ForceStopTest runs apart: it kills its own process on purpose).
-test_classes() { grep -ho '^class [A-Za-z]*Test\b' "$repo"/app/src/androidTest/kotlin/dev/penlab/app/qa/*.kt | awk '{print $2}' | grep -vx 'ForceStopTest\|QaTest' | sort; }
+test_classes() { grep -ho '^class [A-Za-z]*Test\b' "$repo"/app/src/androidTest/kotlin/dev/penlab/app/qa/*.kt | awk '{print $2}' | grep -vx 'ForceStopTest\|QaTest\|UpdateTest' | sort; }
 
 plan() {
   cat <<EOF

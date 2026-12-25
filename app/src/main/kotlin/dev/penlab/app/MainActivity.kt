@@ -2107,6 +2107,16 @@ class MainActivity : ComponentActivity() {
     return pictures
   }
 
+  /** See [dev.penlab.app.security.NotebookCrypto.encryptLeftovers]; nothing to do in a folder that is not encrypted. */
+  private fun encryptLeftovers(info: NotebookInfo) {
+    val crypto = notebooks.cryptoFor(info)?.takeIf { it.encrypts } ?: return
+    io.execute {
+      if (isMigratingFolder(info.folder) || info.id in migratingNotebookIds) return@execute
+      val done = crypto.encryptLeftovers(notebooks.notebookDir(info)) ?: return@execute
+      if (done.filesMigrated > 0 || !done.ok) Log.i("Crypto", "encrypted ${done.filesMigrated} files left readable, error=${done.error}")
+    }
+  }
+
   /** What an export of [info] draws: as on screen when it is open, else as saved. Hidden layers stay out, like out of sight. */
   private fun withExportContent(info: NotebookInfo, failed: () -> Unit = {}, write: (List<InkStroke>, PageStyle, List<PageItem>) -> Unit) {
     val openNow = open?.takeIf { it.info.id == info.id && it.loaded }
@@ -2679,6 +2689,7 @@ class MainActivity : ComponentActivity() {
       if (open !== notebook) return@load // closed again before it finished loading
       val t0 = android.os.SystemClock.uptimeMillis()
       canvas.awaitingLoad = false
+      encryptLeftovers(notebook.info)
       if (page != null) {
         canvas.load(page)
         if (notebook.info.pageStyle != canvas.pageStyle) {

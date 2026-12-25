@@ -517,4 +517,29 @@ class FolderEncryptionTest {
       root.deleteRecursively()
     }
   }
+
+  @Test
+  fun whatAnOlderVersionLeftReadableIsEncryptedAndStillReads() {
+    val root = tempDir("leftovers")
+    try {
+      val key = generateAes256Key()
+      val dir = File(root, "nb")
+      fun crypto(encrypted: Boolean) = NotebookCrypto("nb", writeKey = { if (encrypted) "guard" to key else null }, readKey = { key })
+      val fill = "a fill".toByteArray()
+      val page = "a page".toByteArray()
+      NotebookPictures(File(dir, "images"), crypto(false)).write("fill-1.png", fill)
+      crypto(true).writeBytes(File(dir, "notebook.graphite"), "notebook.graphite", page)
+
+      assertEquals("nothing happens in a plain folder", null, crypto(false).encryptLeftovers(dir))
+      val done = crypto(true).encryptLeftovers(dir)!!
+      assertTrue(done.ok)
+      assertEquals("only the readable one", 1, done.filesMigrated)
+      assertTrue(EncryptedFileCodec.isEncrypted(File(dir, "images/fill-1.png")))
+      assertArrayEquals(fill, NotebookPictures(File(dir, "images"), crypto(true)).read("fill-1.png"))
+      assertArrayEquals(page, crypto(true).readBytes(File(dir, "notebook.graphite"), "notebook.graphite"))
+      assertEquals("a second time there is nothing left", 0, crypto(true).encryptLeftovers(dir)!!.filesMigrated)
+    } finally {
+      root.deleteRecursively()
+    }
+  }
 }

@@ -28,6 +28,13 @@ class NotebookCrypto(
   /** Whether what is written now gets encrypted. */
   val encrypts: Boolean get() = writeKey() != null
 
+  /**
+   * Encrypts what an older PenLab left readable in the encrypted notebook at [dir] (fills, PDF crops, pasted photos). Each file is
+   * read back before it is swapped in; one that fails stays as it was. Null if the folder is not encrypted. Not on the main thread.
+   */
+  fun encryptLeftovers(dir: File): MigrationResult? =
+    writeKey()?.let { (guardId, key) -> FolderEncryptionMigration.encryptNotebooks(listOf(dir), guardId, key) }
+
   /** Puts the finished [file] at [target]. Only an encrypted folder needs it in memory: a scanned book can be larger than that. */
   fun moveIn(file: File, target: File, relPath: String) {
     if (encrypts) {

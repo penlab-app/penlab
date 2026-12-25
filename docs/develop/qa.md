@@ -167,3 +167,9 @@ its `\r` line ends. Installs use `adb install -r -t` only, never an on-screen in
 - `MainActivity.qa` (`QaHooks`) is the only seam added for the suite: read-only views and calls into the private
   functions the buttons use (open, close, save, turn, import, export to a file, library search). It changes no behaviour.
 - Add an area: a new class with `@Area("Name")` extending `QaTest`, and the name in `AREAS` in `tools/qa.sh`.
+
+## Notes survive an update
+
+`tools/update-test.sh --serial <serial> --old <old .qa app.apk>` makes a library with an old version of the `.qa` copy, installs the new
+one over it, kills it ten times while it saves a big notebook, and checks that all ink, pages, bookmarks, folders and the trash are still
+there. At most the line written in the moment of a kill may be missing. It takes about three minutes.

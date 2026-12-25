@@ -61,6 +61,7 @@ class UpdateTest : QaTest() {
     val count = openBig()
     app.selectPen()
     line(0.7f)
+    app.waitStrokes(count + 1) // without the line there is nothing to save, and the kill proves nothing
     onMain { app.qa.save() }
     Thread.sleep(Qa.args.getString("qaDelay", "0").toLong())
     setBigCount(count)

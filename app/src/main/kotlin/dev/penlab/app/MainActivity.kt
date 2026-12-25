@@ -1284,7 +1284,9 @@ class MainActivity : ComponentActivity() {
           LaunchedEffect(current.canvas, effectiveDarkPage) {
             current.canvas.setDarkPage(effectiveDarkPage)
           }
-          key(current.info.id) {
+          // The canvas, not the notebook: the open notebook can be opened again (a plugin's result), with a new canvas. By its id the
+          // old one stayed on the screen, and what was written on it was never saved.
+          key(current.canvas) {
             val recentNotebooks =
               remember(current.info, tabs, library, folderGuards) {
                 val safeLibrary = dev.penlab.app.security.FolderGuardRules.continueAndRecentCandidates(library, folderGuards)
@@ -1451,7 +1453,7 @@ class MainActivity : ComponentActivity() {
           return
         }
         val name = plugins.mediaPlugins().firstOrNull { it.plugin.id == gone.pluginId }?.capability?.label ?: "The recorder"
-        exportMessage = "“$name” stopped answering, so the recording has probably ended. What it recorded until then is kept: open Recordings to save it."
+        exportMessage = "“$name” $RECORDER_GONE, so the recording has probably ended. What it recorded until then is kept: open Recordings to save it."
       }
     }
 
@@ -5688,6 +5690,9 @@ private fun Modifier.besideSelection(
   }
 }
 
+/** In the message about a recorder whose process ended; that one stays until OK. */
+private const val RECORDER_GONE = "stopped answering"
+
 /**
  * Shows an export message, and clears it only after it has been seen. (Clearing it first changed
  * the effect's key, which cancelled the snackbar at once: no export message ever appeared.)
@@ -5705,15 +5710,17 @@ private suspend fun showExportMessage(
     return
   }
   val waiting = message.startsWith("Preparing") || message.startsWith("Running")
-  val action = if (waiting && onAction != null) actionLabel else null
+  // Somebody who is writing would miss a message that goes by itself, and lose the rest of the lecture.
+  val untilOk = message.contains(RECORDER_GONE)
+  val action = if (waiting && onAction != null) actionLabel else if (untilOk) "OK" else null
   messages.currentSnackbarData?.dismiss()
   val result =
     messages.showSnackbar(
       message = message,
       actionLabel = action,
-      duration = if (waiting) SnackbarDuration.Indefinite else SnackbarDuration.Short,
+      duration = if (waiting || untilOk) SnackbarDuration.Indefinite else SnackbarDuration.Short,
     )
-  if (result == SnackbarResult.ActionPerformed) {
+  if (result == SnackbarResult.ActionPerformed && !untilOk) {
     onAction?.invoke()
   } else {
     onShown()

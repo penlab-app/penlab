@@ -18,7 +18,7 @@ new=$(ls "$repo"/app/build/outputs/apk/debug/*.apk | head -1)
 tests=$(ls "$repo"/app/build/outputs/apk/androidTest/debug/*.apk | head -1)
 bt=$(ls -d "${ANDROID_HOME:-$HOME/Android/Sdk}"/build-tools/* | sort -V | tail -1)
 for apk in "$old" "$new"; do
-  "$bt/aapt2" dump badging "$apk" | grep -q "^package: name='$QA'" || { echo "$apk is not $QA: refusing" >&2; exit 1; }
+  [ "$("$bt/aapt2" dump badging "$apk" | sed -n "s/^package: name='\([^']*\)'.*/\1/p")" = "$QA" ] || { echo "$apk is not $QA: refusing" >&2; exit 1; }
 done
 A() { adb -s "$serial" "$@" </dev/null; }
 mkdir -p "$out"
@@ -55,4 +55,8 @@ done
 run check-2 everythingIsThere update-check -e qaWipe 0
 A pull "/sdcard/Android/data/$QA/files/qa/update-rounds.txt" "$out/" >/dev/null
 cat "$out/update-rounds.txt"
+# Lines 1 and 2 were written before the first kill. The kills only count if some came before the file was written and some after it.
+rounds=$(awk 'NR > 2 { split($1, b, "="); split($2, n, "="); if (n[2] > b[2]) kept++; else lost++ } END { print kept + 0, lost + 0 }' "$out/update-rounds.txt")
+echo "last line kept / lost: $rounds"
+case " $rounds" in *" 0"*) echo "FAIL: the kills did not land on both sides of a save, so they prove nothing"; exit 1 ;; esac
 passed check-2 && echo "PASS" || { echo "FAIL after the kills, see $out/check-2.txt"; exit 1; }

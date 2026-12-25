@@ -16,7 +16,8 @@ All notable changes to PenLab are listed here. The format follows
 - Encrypted folders: fills, PDF crops, pasted photos and the names of a renamed folder's notebooks are encrypted like the rest. What an older version left readable is encrypted when you open the notebook. A photo copied out of an encrypted notebook can be read where you paste it.
 - Importing a very large PDF no longer closes the app.
 - A plugin's new page goes after pages you have just added, not over them.
-- PenLab notices when a lecture recorder has stopped by itself, so the recording pill no longer shows a recording that has ended.
+- When a plugin opened the notebook you were already in, the old page stayed on the screen and what you wrote on it was not saved.
+- PenLab notices when a lecture recorder has stopped by itself, so the recording pill no longer shows a recording that has ended. The message about it stays until you press OK.
 
 ## [0.1.10] - 2026-12-23
 

@@ -1391,6 +1391,7 @@ class MainActivity : ComponentActivity() {
     MediaHost.sessions.endLocally()
     MediaHost.sessions.clearPlayback()
     main.removeCallbacks(mediaPlaybackStale)
+    main.removeCallbacks(mediaAlive)
     cancelIdleCheck()
     cancelRunningPlugin()
     super.onDestroy()
@@ -1422,6 +1423,8 @@ class MainActivity : ComponentActivity() {
   private fun onMediaChanged() {
     val sessions = MediaHost.sessions
     mediaSession = sessions.session
+    main.removeCallbacks(mediaAlive)
+    if (mediaSession != null) main.postDelayed(mediaAlive, MEDIA_ALIVE_MS)
     val playback = sessions.playback
     if (playback === shownPlayback) return
     val previous = shownPlayback
@@ -1438,6 +1441,20 @@ class MainActivity : ComponentActivity() {
     main.postDelayed(mediaPlaybackStale, MediaSessions.PLAYBACK_STALE_MS)
   }
 
+  /** While a recording is live: is its plugin still there ([MediaSessions.tick])? Otherwise the time would count on over nothing. */
+  private val mediaAlive =
+    object : Runnable {
+      override fun run() {
+        val gone = MediaHost.sessions.tick()
+        if (gone == null) {
+          if (MediaHost.sessions.session != null) main.postDelayed(this, MEDIA_ALIVE_MS)
+          return
+        }
+        val name = plugins.mediaPlugins().firstOrNull { it.plugin.id == gone.pluginId }?.capability?.label ?: "The recorder"
+        exportMessage = "“$name” stopped answering, so the recording has probably ended. What it recorded until then is kept: open Recordings to save it."
+      }
+    }
+
   /**
    * A media plugin to talk to: the one that records right now, else the first that is on. Null when none is on (marked ink is then plain ink).
    */
@@ -1453,9 +1470,14 @@ class MainActivity : ComponentActivity() {
    * so the pill never sticks; [endsSession] says that a failure of this very call must do so too (Stop).
    */
   private fun mediaCall(entry: PluginRegistry.Entry<ExternalMedia>, endsSession: Boolean = false, block: suspend (ExternalMedia) -> String?) {
+    val live = MediaHost.sessions.session?.takeIf { it.pluginId == entry.plugin.id }
     lifecycleScope.launch {
       when (val call = plugins.guarded(entry.plugin) { block(entry.capability) }) {
-        is PluginRegistry.Call.Ok -> call.value?.let { exportMessage = it }
+        is PluginRegistry.Call.Ok -> {
+          call.value?.let { exportMessage = it }
+          // Stop was answered. A plugin that restarted meanwhile knows of no recording and reports no end, so end it here.
+          if (endsSession) live?.let { main.postDelayed({ MediaHost.sessions.endLocally(it) }, STOP_REPORT_MS) }
+        }
         is PluginRegistry.Call.Failed -> {
           if (MediaHost.sessions.session?.pluginId == entry.plugin.id && (endsSession || call.pluginDisabled)) MediaHost.sessions.endLocally()
           if (!call.pluginDisabled) exportMessage = "“${entry.capability.label}” could not be reached."
@@ -2059,7 +2081,7 @@ class MainActivity : ComponentActivity() {
         main.post { done(ok) }
       }
     }
-    withExportContent(info, write)
+    withExportContent(info, failed = { done(false) }, write)
   }
 
   /** Small pictures of [info]'s pages, open or not, for choosing which to share. */
@@ -2083,14 +2105,17 @@ class MainActivity : ComponentActivity() {
   }
 
   /** What an export of [info] draws: as on screen when it is open, else as saved. Hidden layers stay out, like out of sight. */
-  private fun withExportContent(info: NotebookInfo, write: (List<InkStroke>, PageStyle, List<PageItem>) -> Unit) {
+  private fun withExportContent(info: NotebookInfo, failed: () -> Unit = {}, write: (List<InkStroke>, PageStyle, List<PageItem>) -> Unit) {
     val openNow = open?.takeIf { it.info.id == info.id && it.loaded }
     if (openNow != null) {
       val snapshot = openNow.canvas.snapshot()
       val hidden = openNow.canvas.layers.hidden
       write(snapshot.strokes.filter { it.layer !in hidden }, snapshot.pageStyle, snapshot.items)
     } else {
-      notebooks.pageStore(info).load { page -> write(page?.strokes.orEmpty().filter { it.layer !in info.hiddenLayers }, page?.pageStyle ?: info.pageStyle, page?.items.orEmpty()) }
+      val store = notebooks.pageStore(info)
+      store.onUnreadable = failed // never an empty PDF in place of notes that could not be read
+      store.onDecryptionFailed = { failed() }
+      store.load { page -> write(page?.strokes.orEmpty().filter { it.layer !in info.hiddenLayers }, page?.pageStyle ?: info.pageStyle, page?.items.orEmpty()) }
     }
   }
 
@@ -3840,6 +3865,13 @@ class MainActivity : ComponentActivity() {
 }
 
 private const val AUTOSAVE_DELAY_MS = 400L
+
+/** How often a live recording's plugin is checked ([MediaSessions.tick] counts these). */
+private const val MEDIA_ALIVE_MS = 1_000L
+
+/** How long after an answered Stop a plugin may take to report the end itself. */
+private const val STOP_REPORT_MS = 3_000L
+
 private const val COVER_FILE = "cover.jpg"
 private const val DARK_COVER_FILE = "cover-dark.jpg"
 private const val MAX_TABS = 3

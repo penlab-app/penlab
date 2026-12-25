@@ -85,6 +85,11 @@ class MediaSessions(
   @Volatile private var sessionMarked = false // a stroke carries this recording's index
   @Volatile private var seekedIndex = -1
   private var lastLevelAt: Long? = null
+  private var levels = 0 // under [lock]: how many levels the live recording has sent
+  private var levelsSeen = 0 // under [lock]: [levels] at the last [tick]
+  private var silentTicks = 0 // under [lock]
+  /** A recording [tick] gave up on: if its plugin reports a level after all, it is live again. Under [lock]. */
+  private var givenUp: MediaSession? = null
 
   /** A notebook was opened: recordings that start now belong to it. */
   fun bindNotebook(binding: NotebookBinding?) {
@@ -119,6 +124,7 @@ class MediaSessions(
       // A start in the future, or long ago, is a wrong clock: use the moment PenLab heard of it.
       val start = if (startMs > now || startMs < now - MAX_BACKDATE_MS) now else startMs
       session = MediaSession(pluginId, nb.id, index, ref, MediaTimeline(start))
+      forgetLevels()
       level = 0f
     }
     listener()
@@ -138,6 +144,7 @@ class MediaSessions(
   fun stopped(pluginId: String) {
     var ghost: Pair<NotebookBinding, String>? = null
     synchronized(lock) {
+      if (givenUp?.pluginId == pluginId) givenUp = null
       val s = session ?: return
       if (s.pluginId != pluginId) return
       val binding = sessionBinding
@@ -152,11 +159,52 @@ class MediaSessions(
   /** Forgets the live recording without the plugin's say-so (PenLab could not reach it to stop it, or the plugin was switched off). */
   fun endLocally() {
     synchronized(lock) {
+      givenUp = null
       if (session == null) return
       session = null
       level = 0f
     }
     listener()
+  }
+
+  /** [endLocally], but only if [expected] is still the live recording (its plugin may have ended it, or begun the next one, meanwhile). */
+  fun endLocally(expected: MediaSession) {
+    synchronized(lock) { if (session?.ref != expected.ref || session?.pluginId != expected.pluginId) return }
+    endLocally()
+  }
+
+  /**
+   * Called once a second while a recording is live. A plugin that records sends its microphone's level about ten times a second, so
+   * [SILENT_TICKS] steps without one mean that its process is gone. Then the recording ends here (nothing more is stamped into
+   * the ink) and is returned, for the user to be told. Never while paused, and never for a plugin that has sent no level at all.
+   *
+   * Steps are counted, not time: if Android had stopped PenLab itself for a while, the first step after it must not end a recording
+   * that is fine.
+   */
+  fun tick(): MediaSession? {
+    val ended: MediaSession
+    synchronized(lock) {
+      val s = session ?: return null
+      if (s.paused || levels == 0 || levels != levelsSeen) {
+        levelsSeen = levels
+        silentTicks = 0
+        return null
+      }
+      if (++silentTicks < SILENT_TICKS) return null
+      ended = s
+      givenUp = s
+      session = null
+      level = 0f
+    }
+    listener()
+    return ended
+  }
+
+  private fun forgetLevels() {
+    levels = 0
+    levelsSeen = 0
+    silentTicks = 0
+    givenUp = null
   }
 
   fun playbackPosition(pluginId: String, recordingIndex: Int, positionMs: Long, playing: Boolean) {
@@ -190,13 +238,25 @@ class MediaSessions(
   /** The microphone level; values arriving faster than [MIN_LEVEL_GAP_MS] apart are dropped (the contract says ~10 a second). */
   fun level(pluginId: String, value: Float) {
     val now = clock()
+    var back = false
     synchronized(lock) {
+      givenUp?.let {
+        if (session == null && it.pluginId == pluginId) {
+          session = it
+          givenUp = null
+          silentTicks = 0
+          back = true
+        }
+      }
       if (session?.pluginId != pluginId) return
+      levels++
       sessionReported = true
-      if (lastLevelAt?.let { now - it < MIN_LEVEL_GAP_MS } == true) return
-      lastLevelAt = now
-      level = if (value.isNaN()) 0f else value.coerceIn(0f, 1f)
+      if (lastLevelAt?.let { now - it < MIN_LEVEL_GAP_MS } != true) {
+        lastLevelAt = now
+        level = if (value.isNaN()) 0f else value.coerceIn(0f, 1f)
+      }
     }
+    if (back) listener()
   }
 
   /**
@@ -235,6 +295,9 @@ class MediaSessions(
 
     /** A recording that ends this soon after it started, having reported nothing and marked nothing, was a failed start (see [stopped]). */
     const val GHOST_WINDOW_MS = 10_000L
+
+    /** So many [tick]s (seconds) without a level end a recording. */
+    const val SILENT_TICKS = 6
 
     /** Level reports closer than this are dropped. */
     const val MIN_LEVEL_GAP_MS = 50L

@@ -22,6 +22,7 @@ import dev.penlab.app.plugins.external.PrefsConsentStore
 import dev.penlab.app.projector.PageRenderer
 import dev.penlab.app.projector.ProjectorSink
 import dev.penlab.app.projector.ProjectorSnapshot
+import dev.penlab.sdk.IPenLabCaptureOwner
 import dev.penlab.sdk.IPenLabPageCapture
 import dev.penlab.sdk.PenLabBridge
 
@@ -160,6 +161,8 @@ object PageCaptureHost {
       val gone = synchronized(this) { sessions.stopUnless { it in mayCapture } } ?: return@execute
       Log.i(TAG, "The capturing plugin was switched off: page capture stopped")
       release(gone.payload, gone.owner)
+      // The plugin must know: it would go on repeating the last picture, with the microphone on.
+      runCatching { IPenLabCaptureOwner.Stub.asInterface(gone.owner).ended(PenLabBridge.PAGE_CAPTURE_SWITCHED_OFF) }
     }
   }
 
